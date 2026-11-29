@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const authUrl = new URL("https://github.com/login/oauth/authorize");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("scope", "repo read:user");
+  authUrl.searchParams.set("scope", "repo workflow read:user");
   authUrl.searchParams.set("state", createOAuthState(verified.user.id, "github"));
 
   return NextResponse.json({ authorizationUrl: authUrl.toString() });
