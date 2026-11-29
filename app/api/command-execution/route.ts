@@ -19,7 +19,7 @@ function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-async function getGithubContext(userId: string) {
+async function getGithubContext(userId: string, repoOverride?: string) {
   const admin = getSupabaseAdmin();
   const { data, error } = await admin
     .from("github_connections")
@@ -27,8 +27,9 @@ async function getGithubContext(userId: string) {
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw new Error("Could not read the connected GitHub account.");
-  if (!data?.selected_repo) throw new Error("Connect GitHub and select the KYVORIX repository before running commands.");
-  if (data.selected_repo.toLowerCase() !== RUNNER_REPOSITORY.toLowerCase()) {
+  if (!repoOverride && !data?.selected_repo) throw new Error("Connect GitHub and select the KYVORIX repository before running commands.");
+  const repo = repoOverride ?? data?.selected_repo ?? "";
+  if (repo.toLowerCase() !== RUNNER_REPOSITORY.toLowerCase()) {
     throw new Error(`Select the KYVORIX runner repository (${RUNNER_REPOSITORY}) in Settings → GitHub.`);
   }
   const credential = await resolveGithubConnectionCredential({
@@ -36,13 +37,13 @@ async function getGithubContext(userId: string) {
     encryptedOAuthToken: data.access_token,
   });
   if (!credential) throw new Error("Reconnect GitHub to authorize the command runner.");
-  return { token: credential.token, repo: data.selected_repo };
+  return { token: credential.token, repo };
 }
 
 async function githubJson(url: string, token: string, init?: RequestInit) {
   const response = await fetch(url, {
     ...init,
-    headers: { ...githubApiHeaders(token, Boolean(init?.body)), ...(init?.headers ?? {}) },
+    headers: githubApiHeaders(token, Boolean(init?.body)),
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
   });
@@ -54,8 +55,44 @@ export async function POST(req: NextRequest) {
   const auth = await requireVerifiedUser(req);
   if (auth.response) return auth.response;
 
-  let body: { tasks?: unknown; title?: unknown };
+  let body: { action?: unknown; id?: unknown; tasks?: unknown; title?: unknown };
   try { body = await req.json(); } catch { return errorResponse("Invalid command task request.", 400); }
+
+  if (body.action === "cancel") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!isUuid(id)) return errorResponse("A valid command task ID is required.", 400);
+    const admin = getSupabaseAdmin();
+    const { data: job, error: readError } = await admin
+      .from("command_execution_jobs")
+      .select("id,status,repo_full_name,workflow_run_id")
+      .eq("id", id)
+      .eq("user_id", auth.user.id)
+      .maybeSingle();
+    if (readError) return errorResponse("Could not read the command task.", 503);
+    if (!job) return errorResponse("Command task not found.", 404);
+    if (!["queued", "running"].includes(job.status)) return NextResponse.json({ status: job.status });
+    if (!job.workflow_run_id) return errorResponse("The runner is still starting. Refresh and try cancellation again shortly.", 409);
+    let github: { token: string; repo: string };
+    try { github = await getGithubContext(auth.user.id, job.repo_full_name); }
+    catch { return errorResponse("Reconnect GitHub before cancelling this command task.", 409); }
+    const cancelled = await githubJson(
+      `https://api.github.com/repos/${job.repo_full_name}/actions/runs/${job.workflow_run_id}/cancel`,
+      github.token,
+      { method: "POST" }
+    );
+    if (![202, 204].includes(cancelled.response.status)) {
+      return errorResponse(cancelled.response.status === 403
+        ? "GitHub cancellation is not permitted. The connected GitHub App needs Actions: write permission."
+        : `GitHub could not cancel this task (HTTP ${cancelled.response.status}).`, 503);
+    }
+    await admin.from("command_execution_jobs").update({
+      status: "cancelled",
+      completed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq("id", id).eq("user_id", auth.user.id);
+    return NextResponse.json({ status: "cancelled" }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (body.action !== undefined) return errorResponse("Unsupported command task action.", 400);
 
   const tasks = normalizeCommandTasks(body.tasks);
   if (!tasks) return errorResponse("Choose one or more approved development tasks. Arbitrary shell commands are not accepted.", 400);
@@ -196,19 +233,19 @@ export async function GET(req: NextRequest) {
 
   if (["queued", "running"].includes(job.status)) {
     try {
-      const github = await getGithubContext(auth.user.id);
+      const github = await getGithubContext(auth.user.id, job.repo_full_name);
       let run: any = null;
       if (job.workflow_run_id) {
-        const fetched = await githubJson(`https://api.github.com/repos/${RUNNER_REPOSITORY}/actions/runs/${job.workflow_run_id}`, github.token);
+        const fetched = await githubJson(`https://api.github.com/repos/${job.repo_full_name}/actions/runs/${job.workflow_run_id}`, github.token);
         if (fetched.response.ok) run = fetched.payload;
       } else {
-        const fetched = await githubJson(`https://api.github.com/repos/${RUNNER_REPOSITORY}/actions/runs?event=repository_dispatch&per_page=100`, github.token);
+        const fetched = await githubJson(`https://api.github.com/repos/${job.repo_full_name}/actions/runs?event=repository_dispatch&per_page=100`, github.token);
         const runs = Array.isArray(fetched.payload?.workflow_runs) ? fetched.payload.workflow_runs : [];
         run = runs.find((item: any) => item.name === `KYVORIX Command ${id}`) ?? null;
       }
 
       if (run) {
-        const jobsResponse = await githubJson(`https://api.github.com/repos/${RUNNER_REPOSITORY}/actions/runs/${run.id}/jobs?per_page=100`, github.token);
+        const jobsResponse = await githubJson(`https://api.github.com/repos/${job.repo_full_name}/actions/runs/${run.id}/jobs?per_page=100`, github.token);
         const jobs = Array.isArray(jobsResponse.payload?.jobs) ? jobsResponse.payload.jobs : [];
         const progress = jobs.flatMap((item: any) => (Array.isArray(item.steps) ? item.steps : []).map((step: any) => ({
           name: String(step.name ?? "Runner step").slice(0, 120),
