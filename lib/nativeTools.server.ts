@@ -68,11 +68,12 @@ const WEB_FETCH_TOOL: NativeToolDefinition = {
 };
 const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
   name: "kyvorix_run_development_tasks",
-  description: "Run one or more approved development tasks in the isolated KYVORIX GitHub Actions runner. This tool accepts only task IDs: build, lint, live-progress, action-engine, durable-missions, git-status, diff-check. Never invent shell commands or pass command strings. Environment Access must be ON in Settings. GitHub pushes, Main merges and production deployments are never performed by this tool and require separate approval.",
+  description: "Run approved development tasks in an isolated GitHub Actions runner for any repository the signed-in user can access. Supported task IDs: clone, install, build, lint, test, inspect, git-status, diff-check, live-progress, action-engine, durable-missions. Never pass shell commands. The target repository must contain .github/workflows/kyvorix-environment-runner.yml. Environment Access must be ON. This tool never pushes code, merges branches, or deploys production.",
   parameters: {
     type: "object",
     properties: {
-      tasks: { type: "array", items: { type: "string" }, description: "One to seven approved task IDs: build, lint, live-progress, action-engine, durable-missions, git-status, diff-check." },
+      tasks: { type: "array", items: { type: "string" }, description: "One or more approved task IDs: clone, install, build, lint, test, inspect, git-status, diff-check, live-progress, action-engine, durable-missions." },
+      repository: { type: "string", description: "Optional target GitHub repository in owner/name format. Defaults to the user's selected repository." },
       title: { type: "string", description: "Short task label, maximum 120 characters." }
     },
     required: ["tasks"],
@@ -332,6 +333,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
         const queued = await queueCommandExecutionForUser({
           userId,
           tasks,
+          repository: typeof args.repository === "string" ? args.repository : undefined,
           title: typeof args.title === "string" ? args.title : undefined,
         });
         return {
