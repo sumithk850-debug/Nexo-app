@@ -21,11 +21,11 @@ const expectedRoutes = {
     ],
   },
   "spadec-3.5": {
-    model: "particle-ai/particle-1:free",
+    model: "gemma-4-26b-a4b-it",
     fallbacks: ["google/gemma-4-31b-it:free", "openai/gpt-oss-20b:free"],
   },
   "galex-4.0": {
-    model: "particle-ai/particle-1:free",
+    model: "gemma-4-31b-it",
     fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"],
   },
   "brainex-10.8": {
@@ -40,7 +40,7 @@ const expectedRoutes = {
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
-  const expectedProvider = id === "craft-v3" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
+  const expectedProvider = id === "craft-v3" || id === "spadec-3.5" || id === "galex-4.0" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
   assert(config.provider === expectedProvider, `${id} provider route is incorrect`);
   assert(config.model === expected.model, `${id} primary route is incorrect`);
   assert(JSON.stringify(config.fallbackModels ?? []) === JSON.stringify(expected.fallbacks), `${id} fallback order is incorrect`);
@@ -50,8 +50,10 @@ for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
   assert((config.fallbackModels?.length ?? 0) > 0, `${id} must have at least one safe fallback`);
 }
+const spadec = getModelToolCapability("spadec-3.5");
+assert(spadec.displayName === "Gemma 4 26B A4B", "Second model must expose the Gemma 4 26B A4B identity");
 const galex = getModelToolCapability("galex-4.0");
-assert(galex.displayName === "Galex 4.5", "Galex must expose the 4.5 public identity");
+assert(galex.displayName === "Gemma 4 31B", "Third model must expose the Gemma 4 31B identity");
 assert(galex.modelId === "galex-4.0" && galex.maxCalls >= 6, "Galex internal compatibility id and tool budget must remain valid");
 
 assert(CRAFT_V3_PRO_ENGINE_CONFIG.provider === "openrouter", "Craft V3 Pro must use OpenRouter only");
