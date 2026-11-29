@@ -21,7 +21,7 @@ export class CommandExecutionError extends Error {
 async function githubRequest(url: string, token: string, init?: RequestInit) {
   const response = await fetch(url, {
     ...init,
-    headers: { ...githubApiHeaders(token, Boolean(init?.body)), ...(init?.headers ?? {}) },
+    headers: githubApiHeaders(token, Boolean(init?.body)),
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
   });
