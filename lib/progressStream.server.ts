@@ -18,6 +18,7 @@
 // scripts under plain Node.
 
 import {
+  cleanHeadline,
   createProgressMarker,
   progressLabel,
   type ProgressLanguage,
@@ -49,6 +50,7 @@ export interface ProgressTrackerLike {
   /** True when the browser opted in to live progress (and understands the task-summary marker). */
   readonly live: boolean;
   setLanguage(lang: ProgressLanguage): void;
+  setHeadline(headline: string): void;
   start(key: ProgressStepKey, options?: StepOptions): void;
   done(key: ProgressStepKey, options?: { id?: string; detail?: string; reveal?: boolean }): void;
   fail(key: ProgressStepKey, options?: { id?: string; detail?: string }): void;
@@ -58,6 +60,7 @@ export interface ProgressTrackerLike {
 export class NoopProgressTracker implements ProgressTrackerLike {
   readonly live = false;
   setLanguage(): void {}
+  setHeadline(): void {}
   start(): void {}
   done(): void {}
   fail(): void {}
@@ -80,6 +83,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   readonly live = true;
   private steps: InternalStep[] = [];
   private language: ProgressLanguage = "en";
+  private headline?: string;
   private closed = false;
 
   constructor(
@@ -90,6 +94,14 @@ export class ProgressTracker implements ProgressTrackerLike {
   setLanguage(lang: ProgressLanguage): void {
     if (lang === this.language) return;
     this.language = lang;
+    this.flush();
+  }
+
+  setHeadline(headline: string): void {
+    if (this.closed || this.headline) return;
+    const clean = cleanHeadline(headline);
+    if (!clean) return;
+    this.headline = clean;
     this.flush();
   }
 
@@ -183,6 +195,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   snapshot(): ProgressSnapshot {
     return {
       lang: this.language,
+      ...(this.headline ? { headline: this.headline } : {}),
       steps: this.steps
         .filter((step) => step.visible)
         .map((step) => ({
