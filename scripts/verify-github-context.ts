@@ -93,6 +93,12 @@ assert.match(context, /MAX_AUTO_TOTAL_CHARS/, "Automatic reads are bounded");
 assert.match(context, /Never say you cannot access or read the repository/, "The assistant must not claim it cannot read a connected repository");
 assert.doesNotMatch(context, /ask them to name the exact file path/, "The assistant must not push the user to name files for general questions");
 assert.match(context, /fetchedFilePaths = usableFiles\.map/, "Automatically read files are counted as verified reads");
+assert.match(context, /permissions\?\.push === true/, "Effective repository push permission is checked");
+assert.match(context, /VERIFIED WRITE ACCESS/, "Verified write access is exposed to the model");
+assert.match(context, /READ-ONLY ACCESS/, "Read-only connections are not described as writable");
+assert.match(context, /existing proposal workflow/, "The model is directed to the existing user-approved write workflow");
+assert.match(read("app/api/chat/route.ts"), /GITHUB_REPOSITORY_EXECUTION_PROTOCOL/, "Every model receives the shared GitHub write protocol");
+assert.match(read("app/api/chat/route.ts"), /commit\/push requires the user to approve the exact proposal/, "The model must preserve proposal approval");
 assert.match(native, /isRepositoryQuestion\(latest\)/, "Repository questions (including Sinhala) reach the repository tools");
 assert.match(native, /\[\\u0D80-\\u0DFF\]\/\.test\(value\) && isRepositoryQuestion\(value\)/);
 

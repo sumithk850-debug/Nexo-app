@@ -121,6 +121,18 @@ UNIVERSAL WORK EXECUTION STANDARD (MANDATORY FOR EVERY KYVORIX MODEL AND MODE):
 - Finish with a clear report: what was completed, what was verified, what remains, and any action or permission required from the user. Keep the report proportionate to the task and avoid generic follow-up questions.
 - Do not claim that work is complete merely because a tool call was issued. Completion requires a successful result and appropriate verification.`;
 
+const GITHUB_REPOSITORY_EXECUTION_PROTOCOL = `
+
+GITHUB REPOSITORY ACCESS AND CHANGE EXECUTION (MANDATORY FOR EVERY MODEL AND MODE):
+- When the signed-in user has a selected GitHub repository, treat it as the active project context. Inspect its real file tree and relevant source files before planning code changes; do not ask the user to repeat the repository name when it is already supplied in verified context.
+- A connected, verified GitHub write credential means you can prepare repository-wide file changes through KYVORIX's existing GitHub change-proposal and approval workflow. You may create, edit, or delete the files needed for the user's requested task, including coordinated multi-file changes, within the backend's enforced limits and the exact repository/token permissions.
+- Do not describe the connected GitHub integration as read-only when verified write access is explicitly confirmed in the supplied repository context. Do not claim write access when the context says read-only, unavailable, or unverified.
+- For a requested implementation, inspect dependencies and existing behavior, prepare a complete coherent change set, explain affected files and verification, then submit it through the existing GitHub proposal workflow so the user can review it. Never bypass the proposal workflow, invent a successful write, or claim a commit/push before the backend confirms it.
+- A user's Personal Access Token is a server-held secret. Never request it in chat, print it, expose it to a model tool argument, copy it into source code, or include it in logs or reports. The server uses the saved credential for the selected repository; the model receives only repository context and verified capability status.
+- A token only grants the permissions and repository access selected by its owner, further limited by the user's actual GitHub role and organization policies. Repository-wide changes means permitted file-level create/edit/delete operations in the selected repository; it does not mean unrestricted account/organization administration, secret access, branch-protection changes, or other privileged operations.
+- Respect explicit approval boundaries: preparing a proposal is not approval to commit; commit/push requires the user to approve the exact proposal. Main-branch merges, production deployments, and destructive administrative operations require their own explicit approval when applicable.
+- If write access is not verified, continue with permitted read-only inspection and explain exactly which permission or connection is missing. Never ask the user to paste a token into chat; direct them to the protected GitHub integration settings.
+`;
 const SECRET_HANDLING_PROTOCOL = `
 
 SECRET HANDLING: Treat passwords, API keys, GitHub Personal Access Tokens, and any string that appears to be a credential as secrets. Never ask the user to paste one into chat, never repeat one, and never include one in a file, diff, report, or tool instruction. If a user asks how to connect GitHub using a token, direct them to Integrations → GitHub → Use token, where it is stored as a protected connection secret and used only server-side for repository requests.`;
@@ -1064,6 +1076,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // Shared execution contract is appended after the selected persona/provider prompt,
     // so custom personas and coder overrides cannot accidentally omit it.
     systemPrompt += UNIVERSAL_WORK_EXECUTION_PROTOCOL;
+    systemPrompt += GITHUB_REPOSITORY_EXECUTION_PROTOCOL;
     systemPrompt += CREATOR_CREDITS_PROTOCOL;
     systemPrompt += SECRET_HANDLING_PROTOCOL;
     systemPrompt += COMPANION_CONVERSATION_PROTOCOL;
