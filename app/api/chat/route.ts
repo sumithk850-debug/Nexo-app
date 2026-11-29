@@ -1054,7 +1054,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // Put this protocol at the top of the system instructions so it governs
     // both native-tool planning and the final answer, not only the last call.
     if (progress.live && !isAutomaticContinuation) {
-      systemPrompt = `${TASK_SUMMARY_RULE}\\n\\n${systemPrompt}`;
+      systemPrompt = `${TASK_SUMMARY_RULE}\n\n${systemPrompt}`;
     }
 
     if (modelId === "brainex-10.8") {
