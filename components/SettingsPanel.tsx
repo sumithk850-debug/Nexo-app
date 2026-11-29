@@ -234,14 +234,19 @@ export function SettingsPanel({
     if (environmentAccessSaving) return;
     setEnvironmentAccessSaving(true);
     setEnvironmentAccessError("");
-    const result = await saveSettings({
-      ...settings,
-      environment_access_enabled: !settings.environment_access_enabled,
-    }, false);
-    if (!result.success) {
+    try {
+      const result = await saveSettings({
+        ...settings,
+        environment_access_enabled: !settings.environment_access_enabled,
+      }, false);
+      if (!result.success) {
+        setEnvironmentAccessError("Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+      }
+    } catch {
       setEnvironmentAccessError("Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+    } finally {
+      setEnvironmentAccessSaving(false);
     }
-    setEnvironmentAccessSaving(false);
   }
 
   function handleClearHistory() {
