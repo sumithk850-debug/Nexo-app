@@ -77,6 +77,7 @@ async function fetchGithubRead(url: string, accessToken: string): Promise<Respon
 export interface GithubContextResult {
   connected: boolean;
   repoFullName: string | null;
+  canWrite: boolean | null;
   contextBlock: string; // ready to append to the system prompt, empty if nothing to add
   /** Paths whose current content was actually fetched for this chat turn. */
   fetchedFilePaths: string[];
@@ -184,7 +185,7 @@ export async function buildGithubContext(
   latestUserMessage: string
 ): Promise<GithubContextResult> {
   if (!userId) {
-    return { connected: false, repoFullName: null, contextBlock: "", fetchedFilePaths: [] };
+    return { connected: false, repoFullName: null, canWrite: null, contextBlock: "", fetchedFilePaths: [] };
   }
 
   const connection = await getConnection(userId);
@@ -210,11 +211,39 @@ export async function buildGithubContext(
     return {
       connected: true,
       repoFullName,
+      canWrite: null,
       contextBlock: `\n\nThe user has repository "${repoFullName}" selected as active, but its saved secret could not be used. Ask the user to reconnect GitHub in Integrations.`,
       fetchedFilePaths: [],
     };
   }
 
+  // Verify effective push permission. Prefer the scoped GitHub App token,
+  // but use the user's encrypted PAT/OAuth credential if the App is read-only.
+  let canWrite: boolean | null = null;
+  try {
+    const permissionResponse = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
+    if (permissionResponse?.ok) {
+      const permissionData = await permissionResponse.json();
+      canWrite = permissionData?.permissions?.push === true;
+    }
+  } catch {
+    canWrite = null;
+  }
+  if (canWrite !== true && credential.source === "github-app" && connection.access_token) {
+    const userCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (userCredential) {
+      const userPermissionResponse = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, userCredential.token);
+      if (userPermissionResponse?.ok) {
+        const userPermissionData = await userPermissionResponse.json();
+        if (userPermissionData?.permissions?.push === true) {
+          credential = userCredential;
+          canWrite = true;
+        } else if (canWrite === null) {
+          canWrite = false;
+        }
+      }
+    }
+  }
   let tree = await fetchRepoTree(repoFullName, credential.token);
   // An App installation may be valid but not include the selected repository.
   // Retry with the existing encrypted OAuth connection without exposing either
@@ -234,6 +263,7 @@ export async function buildGithubContext(
     return {
       connected: true,
       repoFullName,
+      canWrite: null,
       contextBlock: `\n\nThe user has repository "${repoFullName}" selected as active, but it could not be read right now (permissions or connectivity issue). Let the user know you couldn't access repo contents this turn, rather than assuming or inventing file contents.`,
       fetchedFilePaths: [],
     };
@@ -281,9 +311,16 @@ export async function buildGithubContext(
 
   const treeSummary = summarizeTree(treePaths);
 
+  const writeCapability = canWrite === true
+    ? `VERIFIED WRITE ACCESS: The connected server-held GitHub credential has effective push permission for this selected repository. The AI may prepare repository-wide file create/edit/delete changes through KYVORIX's existing proposal workflow. The user must approve the exact proposal before any commit/push.`
+    : canWrite === false
+      ? `READ-ONLY ACCESS: The selected repository is readable, but the connected credential does not have verified push permission. The AI may inspect files and prepare guidance, but must not claim it can commit or push changes. Explain that the user needs repository Contents: Read and write access and actual GitHub write permission.`
+      : `WRITE ACCESS UNVERIFIED: Repository content was read, but effective push permission could not be verified. Do not claim write capability; check permissions before preparing a change proposal.`;
+
   const contextBlock = `
 
 ===== ACTIVE GITHUB REPOSITORY =====
+${writeCapability}
 The user's active repository is: ${repoFullName}
 Below is the current file structure of this repository (paths only). Use this as ground truth for what files exist — never invent file names or paths that are not listed here.
 
@@ -296,5 +333,5 @@ ${treeSummary}
         : `\n\nThe repository IS connected and its structure is listed above. No file contents are attached to this message. Never say you cannot access or read the repository. Answer from the structure, use any tool results you were given, and if you need a particular file's contents, name the path you would read and ask the user to confirm it (or to mention it) so it can be fetched.`
   }`;
 
-  return { connected: true, repoFullName, contextBlock, fetchedFilePaths };
+  return { connected: true, repoFullName, canWrite, contextBlock, fetchedFilePaths };
 }
