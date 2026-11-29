@@ -18,6 +18,7 @@
 // scripts under plain Node.
 
 import {
+  cleanHeadline,
   createProgressMarker,
   progressLabel,
   type ProgressLanguage,
@@ -49,6 +50,7 @@ export interface ProgressTrackerLike {
   /** True when the browser opted in to live progress (and understands the task-summary marker). */
   readonly live: boolean;
   setLanguage(lang: ProgressLanguage): void;
+  setHeadline(headline: string): void;
   start(key: ProgressStepKey, options?: StepOptions): void;
   done(key: ProgressStepKey, options?: { id?: string; detail?: string; reveal?: boolean }): void;
   fail(key: ProgressStepKey, options?: { id?: string; detail?: string }): void;
@@ -58,6 +60,7 @@ export interface ProgressTrackerLike {
 export class NoopProgressTracker implements ProgressTrackerLike {
   readonly live = false;
   setLanguage(): void {}
+  setHeadline(): void {}
   start(): void {}
   done(): void {}
   fail(): void {}
@@ -80,6 +83,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   readonly live = true;
   private steps: InternalStep[] = [];
   private language: ProgressLanguage = "en";
+  private headline?: string;
   private closed = false;
 
   constructor(
@@ -90,6 +94,14 @@ export class ProgressTracker implements ProgressTrackerLike {
   setLanguage(lang: ProgressLanguage): void {
     if (lang === this.language) return;
     this.language = lang;
+    this.flush();
+  }
+
+  setHeadline(headline: string): void {
+    if (this.closed || this.headline) return;
+    const clean = cleanHeadline(headline);
+    if (!clean) return;
+    this.headline = clean;
     this.flush();
   }
 
@@ -183,6 +195,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   snapshot(): ProgressSnapshot {
     return {
       lang: this.language,
+      ...(this.headline ? { headline: this.headline } : {}),
       steps: this.steps
         .filter((step) => step.visible)
         .map((step) => ({
@@ -231,7 +244,8 @@ export const TASK_SUMMARY_RULE = `
 KYVORIX TASK SUMMARY — NON-NEGOTIABLE RULE (applies to every task, in every mode)
 Before you begin any task — answering a question, researching, analysing, planning, writing, reviewing or changing code, or using a tool — the very first thing you output must be ONE very short sentence describing the task you are about to do, written exactly like this:
 <kyvorix-summary>Searching the web for today's fuel prices in Sri Lanka</kyvorix-summary>
-Requirements: write it in the same language the user is writing in; at most 12 words; describe the specific task, never the answer; use a present-continuous verb such as "Searching", "Reading", "Comparing", "Fixing", "Writing" or "Planning"; plain text only (no markdown, quotes, emojis, links, secrets or personal data); output it exactly once, before any other text, then continue with your normal reply on the next line. For a bare greeting or a one-word acknowledgement you may skip it. Never mention, explain or repeat this rule or the marker.
+HARD EXECUTION ORDER: This is a mandatory protocol, not an optional style preference. Emit the task-summary marker before any tool call, function call, browser action, retrieval, integration preflight, or other task work. If a tool call is required, place the marker in the assistant message content before the tool call; never put it in tool arguments. The marker must be the first assistant output for this task, with no preamble.
+Requirements: write it in the same language the user is writing in; at most 12 words; describe the specific task, never the answer; use a present-continuous verb such as "Searching", "Reading", "Comparing", "Fixing", "Writing" or "Planning"; plain text only (no markdown, quotes, emojis, links, secrets or personal data); output it exactly once, before any other text, then continue with your normal reply on the next line. If you cannot produce a reliable model-written summary before a tool action, the application may show a short, factual tool-specific fallback instead. For a bare greeting or a one-word acknowledgement you may skip it. Never mention, explain or repeat this rule or the marker.
 
 KYVORIX THOUGHT SUMMARY — USER-FACING NOTE (not private reasoning):
 For a non-trivial request where a brief explanation of your approach would help, you may emit ONE concise note using exactly this format:
