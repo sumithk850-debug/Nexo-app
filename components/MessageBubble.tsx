@@ -377,7 +377,7 @@ export function MessageBubble({
             {message.modelLabel || model?.name}
           </p>
         )}
-        {message.progress && (message.progress.steps.length > 0 || message.progress.headline) && (
+        {message.progress && (message.progress.steps.length > 0 || message.progress.headline || message.progress.thoughtSummary) && (
           <ProgressSummary progress={message.progress} streaming={isStreaming} />
         )}
         {message.webResearch && <WebSearchCard research={message.webResearch} />}
