@@ -455,11 +455,11 @@ export function summarizeProgress(
   const seconds = steps.length && endedAt > startedAt ? Math.max(1, Math.round((endedAt - startedAt) / 1000)) : null;
   const meta = steps.length ? ui.stepsDone(steps.length, seconds) : undefined;
   if (failed) return { label: headline ?? ui.failed, state: "failed", count: steps.length, ...(meta ? { meta } : {}) };
-  if (waiting) return { label: headline ?? ui.waiting, state: "waiting", count: steps.length, ...(meta ? { meta } : {}) };
   if (streaming) {
     const running = [...steps].reverse().find((step) => step.status === "running") ?? steps[steps.length - 1];
     return { label: headline ?? (running ? labelFor(running) : ui.working), state: "running", count: steps.length, ...(meta ? { meta } : {}) };
   }
+  if (waiting) return { label: headline ?? ui.waiting, state: "waiting", count: steps.length, ...(meta ? { meta } : {}) };
   const stoppedMidway = steps.some((step) => step.status === "running");
   if (stoppedMidway) return { label: headline ?? ui.stopped, state: "stopped", count: steps.length, ...(meta ? { meta } : {}) };
   const fallback = headline ?? (steps.length ? ui.stepsDone(steps.length, seconds) : progress.thoughtSummary ? ui.thought : ui.working);
