@@ -103,3 +103,17 @@ assert.match(native, /isRepositoryQuestion\(latest\)/, "Repository questions (in
 assert.match(native, /\[\\u0D80-\\u0DFF\]\/\.test\(value\) && isRepositoryQuestion\(value\)/);
 
 console.log("GitHub repository context checks passed: question detection, automatic file reads, large repositories, and honest connection status.");
+
+
+const installRoute = read("app/api/command-execution/install/route.ts");
+const oauthLogin = read("app/api/github/login/route.ts");
+const oauthCallback = read("app/api/github/callback/route.ts");
+const permissionUi = read("components/EnvironmentRunnerSetup.tsx");
+assert.match(installRoute, /readFile\\(join\\(process\\.cwd\\(\\), TEMPLATE_FILE\\)/, "Runner install reads the bundled trusted template");
+assert.doesNotMatch(installRoute, /TEMPLATE_REPOSITORY/, "Runner install does not require cross-repository template access");
+assert.match(oauthLogin, /repo workflow read:user/, "OAuth requests the workflow scope");
+assert.match(oauthCallback, /selected_repo: existingConnection\\?\\.selected_repo/, "OAuth reconnect preserves the selected repository");
+assert.match(oauthCallback, /installation_id: existingConnection\\?\\.installation_id/, "OAuth reconnect preserves the App installation");
+assert.match(permissionUi, /Update GitHub App permissions/, "Permission recovery offers App installation settings");
+assert.match(permissionUi, /Workflows — Read and write/, "Permission recovery explains Workflows permission");
+assert.doesNotMatch(permissionUi, /Save GitHub Token Securely|personal-access-tokens\\/new/, "Retired PAT UI is not shown");
