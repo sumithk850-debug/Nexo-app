@@ -594,6 +594,11 @@ async function main() {
     assert.match(component, /role="dialog"/);
     assert.match(component, /aria-modal="true"/);
     assert.match(component, /Escape/);
+    assert.match(component, /event.key === "Tab"/, "The summary sheet must trap keyboard focus");
+    assert.match(component, /motion-reduce:animate-none/, "Progress animations must respect reduced-motion preferences");
+    assert.match(component, /formatElapsedDuration\(step.startedAt, clock\)/, "Running steps must show live elapsed time");
+    assert.match(component, /summary.meta/, "The collapsed summary must retain step-count and duration metadata");
+    assert.match(component, /aria-label=\{ui.thought\}/, "Thought heading must be localized");
   }
 
   console.log("Live progress checks passed: protocol, tracker, server wrapper, browser resolver, state helpers, and wiring.");
