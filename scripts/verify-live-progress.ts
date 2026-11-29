@@ -55,6 +55,10 @@ async function main() {
   assert.equal(SERVER_RESPONSE_HEADER, CLIENT_RESPONSE_HEADER);
   assert.equal(HTTP_ENVELOPE_OPEN, "<kyvorix-http>");
   assert.equal(HTTP_ENVELOPE_CLOSE, "</kyvorix-http>");
+  assert.match(TASK_SUMMARY_RULE, /NON-NEGOTIABLE RULE/);
+  assert.match(TASK_SUMMARY_RULE, /before any tool call/i);
+  const nativeToolsRoute = read("app/api/native-tools/route.ts");
+  assert.match(nativeToolsRoute, /onTaskSummary:\s*\(summary: string\) => send\(\{ type: "task-summary", summary \}\)/);
 
   // -------------------------------------------------------------------------
   // 2. Marker round trip, validation, and chunk-split safety.
@@ -66,8 +70,10 @@ async function main() {
       { id: "tool:1", key: "tool", label: "GitHub read file ක්‍රියාත්මක කරමින් </kyvorix-progress><b>", detail: "a\nb", status: "running", startedAt: 1200 },
     ],
   };
-  const marker = createProgressMarker(sample);
+  const marker = createProgressMarker({ ...sample, headline: "GitHub repository එක පරීක්ෂා කරමින්" });
   assert.ok(!marker.slice(18, -19).includes("<"), "Marker payload must escape '<'");
+  const headlineRoundTrip = consumeProgressMarkers(marker);
+  assert.equal(headlineRoundTrip.snapshots[0]?.headline, "GitHub repository එක පරීක්ෂා කරමින්", "Task headline must travel in the live progress marker");
   const whole = consumeProgressMarkers(`Hello ${marker} world`);
   assert.equal(whole.content, "Hello  world");
   assert.equal(whole.snapshots.length, 1);
@@ -135,6 +141,8 @@ async function main() {
   {
     const emitted: ProgressSnapshot[] = [];
     const tracker = new ProgressTracker((snapshot) => emitted.push(snapshot), 40);
+    tracker.setHeadline("Reading the selected repository");
+    assert.equal(emitted.at(-1)?.headline, "Reading the selected repository", "Tracker must publish a task headline immediately");
     tracker.start("read");
     tracker.done("read");
     // A lazy step that finishes quickly never appears.
@@ -568,9 +576,13 @@ async function main() {
     assert.match(migration, /messages_progress_size_check/);
     assert.doesNotMatch(migration, /drop |delete |truncate /i, "The migration must not remove data");
 
-    // The unbreakable task-summary rule reaches every model, but only opted-in browsers.
-    assert.match(route, /if \(progress\.live && !isAutomaticContinuation\) \{\s*systemPrompt \+= TASK_SUMMARY_RULE;/, "Every model must receive the task-summary rule when the browser understands it");
-    assert.ok(route.indexOf("systemPrompt += TASK_SUMMARY_RULE") > route.indexOf("NATIVE TOOL RESULT RULE"), "The rule is appended last so it is the most recent instruction");
+    // The unbreakable task-summary rule is placed before native tool planning.
+    const taskRuleIndex = route.indexOf("systemPrompt = `${TASK_SUMMARY_RULE}");
+    const nativeToolPlanningIndex = route.indexOf("runNativeToolLoop({");
+    assert.ok(taskRuleIndex >= 0 && taskRuleIndex < nativeToolPlanningIndex, "The task-summary rule must reach the model before native tool planning");
+    assert.match(route, /onTaskSummary:\s*progress\.live && !isAutomaticContinuation/);
+    const nativeToolSource = read("lib/nativeTools.server.ts");
+    assert.match(nativeToolSource, /input\.onTaskSummary \? TASK_SUMMARY_RULE/, "Native tool preflight must receive the same mandatory rule");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
     assert.match(bubble, /message\.progress\.thoughtSummary/, "Thought-only progress must render its summary panel");
