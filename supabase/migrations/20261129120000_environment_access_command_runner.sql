@@ -12,6 +12,7 @@ create table if not exists public.command_execution_jobs (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   idempotency_key text,
+  title text not null check (char_length(title) between 1 and 120),
   repo_full_name text not null check (repo_full_name ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
   tasks jsonb not null check (jsonb_typeof(tasks) = 'array' and jsonb_array_length(tasks) between 1 and 7),
   status text not null default 'queued'
