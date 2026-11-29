@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, CheckCircle2, Clock3, ExternalLink, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { Activity, Ban, CheckCircle2, Clock3, ExternalLink, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 
 type CommandJob = {
@@ -56,6 +56,7 @@ export function CommandExecutionPanel() {
   const [jobs, setJobs] = useState<CommandJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const hasActive = useMemo(() => jobs.some((job) => ACTIVE.has(job.status)), [jobs]);
@@ -86,6 +87,26 @@ export function CommandExecutionPanel() {
       setRefreshing(false);
     }
   }, []);
+
+  async function cancelJob(job: CommandJob) {
+    if (!job.workflow_run_id || busyId) return;
+    setBusyId(job.id);
+    setError("");
+    try {
+      const response = await authenticatedFetch("/api/command-execution", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel", id: job.id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not cancel this command task.");
+      await loadJobs(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel this command task.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   useEffect(() => { void loadJobs(); }, [loadJobs]);
   useEffect(() => {
@@ -125,11 +146,19 @@ export function CommandExecutionPanel() {
                   <p className="mt-0.5 text-xs text-ink-muted">{statusText(job.status)} · {formatTime(job.created_at)}</p>
                 </div>
               </div>
-              {job.workflow_url && (
-                <a href={job.workflow_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-cyan hover:underline">
-                  Runner logs <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+              <div className="flex items-center gap-3">
+                {ACTIVE.has(job.status) && job.workflow_run_id && (
+                  <button onClick={() => void cancelJob(job)} disabled={busyId !== null} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-500/10 disabled:opacity-50">
+                    {busyId === job.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Ban className="h-3 w-3" />}
+                    Cancel
+                  </button>
+                )}
+                {job.workflow_url && (
+                  <a href={job.workflow_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-cyan hover:underline">
+                    Runner logs <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               {job.tasks.map((task) => (
