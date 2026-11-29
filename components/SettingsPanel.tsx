@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { X, Brain, ScreenShare, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2 } from "lucide-react";
+import { X, Brain, ScreenShare, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2, Terminal } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
@@ -14,6 +14,7 @@ interface UserSettings {
   screen_share_enabled: boolean;
   search_grounding_enabled: boolean;
   code_review_enabled: boolean;
+  environment_access_enabled: boolean;
   response_length: "short" | "balanced" | "detailed";
   language_preference: "auto" | "sinhala" | "english";
   default_model: string;
@@ -25,6 +26,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   screen_share_enabled: false,
   search_grounding_enabled: true,
   code_review_enabled: false,
+  environment_access_enabled: false,
   response_length: "balanced",
   language_preference: "auto",
   default_model: "nexio-1.1",
@@ -57,6 +59,8 @@ export function SettingsPanel({
   const [githubLoading, setGithubLoading] = useState(true);
   const [identityLinking, setIdentityLinking] = useState(false);
   const [identityLinkMessage, setIdentityLinkMessage] = useState("");
+  const [environmentAccessSaving, setEnvironmentAccessSaving] = useState(false);
+  const [environmentAccessError, setEnvironmentAccessError] = useState("");
 
   const loadGithubConnection = useCallback(async () => {
     if (!userId) return;
@@ -106,6 +110,7 @@ export function SettingsPanel({
         screen_share_enabled: data.screen_share_enabled ?? false,
         search_grounding_enabled: data.search_grounding_enabled ?? true,
         code_review_enabled: data.code_review_enabled ?? false,
+        environment_access_enabled: data.environment_access_enabled === true,
         response_length: data.response_length ?? "balanced",
         language_preference: data.language_preference ?? "auto",
         default_model: data.default_model ?? "nexio-1.1",
@@ -223,6 +228,20 @@ export function SettingsPanel({
     } finally {
       setMemorySaving(false);
     }
+  }
+
+  async function handleToggleEnvironmentAccess() {
+    if (environmentAccessSaving) return;
+    setEnvironmentAccessSaving(true);
+    setEnvironmentAccessError("");
+    const result = await saveSettings({
+      ...settings,
+      environment_access_enabled: !settings.environment_access_enabled,
+    }, false);
+    if (!result.success) {
+      setEnvironmentAccessError("Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+    }
+    setEnvironmentAccessSaving(false);
   }
 
   function handleClearHistory() {
@@ -347,6 +366,39 @@ export function SettingsPanel({
                   ? "Saved"
                   : "Save memory"}
               </button>
+            </section>
+
+            {/* Command execution is denied by default and must also be checked server-side. */}
+            <section className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2">
+                  <Terminal className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-ink">Environment Access</h3>
+                    <p className="mt-1 text-xs leading-5 text-ink-muted">
+                      Allow KYVORIX to run approved development tasks in an isolated GitHub Actions runner. This does not authorize GitHub pushes, Main merges, or production deployments.
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-faint">Maximum runtime per task: 4 hours. Default: OFF.</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleToggleEnvironmentAccess}
+                  disabled={!userId || environmentAccessSaving}
+                  className={`relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    settings.environment_access_enabled ? "bg-cyan" : "bg-edge"
+                  }`}
+                  aria-label="Toggle Environment Access"
+                  aria-pressed={settings.environment_access_enabled}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                      settings.environment_access_enabled ? "left-5" : "left-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+              {environmentAccessSaving && <p className="mt-2 text-xs text-ink-muted">Saving permission…</p>}
+              {environmentAccessError && <p role="alert" className="mt-2 text-xs text-red-500">{environmentAccessError}</p>}
             </section>
 
             {/* Web Search Grounding */}
