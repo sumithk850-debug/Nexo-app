@@ -154,7 +154,12 @@ const KEYS = new Set<string>([
 
 export function createProgressMarker(snapshot: ProgressSnapshot): string {
   // "<" is escaped so step text can never be mistaken for another marker.
-  const json = JSON.stringify({ lang: snapshot.lang, steps: snapshot.steps.slice(0, MAX_STEPS) }).replace(/</g, "\\u003c");
+  const json = JSON.stringify({
+    lang: snapshot.lang,
+    steps: snapshot.steps.slice(0, MAX_STEPS),
+    ...(snapshot.headline ? { headline: snapshot.headline } : {}),
+    ...(snapshot.thoughtSummary ? { thoughtSummary: snapshot.thoughtSummary } : {}),
+  }).replace(/</g, "\\u003c");
   return `${PROGRESS_MARKER_OPEN}${json}${PROGRESS_MARKER_CLOSE}`;
 }
 
