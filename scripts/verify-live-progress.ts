@@ -485,7 +485,7 @@ async function main() {
     assert.match(TASK_SUMMARY_RULE, /very first thing you output/);
     assert.match(TASK_SUMMARY_RULE, /<kyvorix-summary>/);
     assert.match(TASK_SUMMARY_RULE, /<kyvorix-thought>/);
-    assert.match(TASK_SUMMARY_RULE, /Do NOT reveal private chain-of-thought/);
+    assert.match(TASK_SUMMARY_RULE, /do NOT reveal private chain-of-thought/i);
     assert.match(TASK_SUMMARY_RULE, /same language the user is writing in/);
     assert.match(TASK_SUMMARY_RULE, /at most 12 words/);
     assert.match(TASK_SUMMARY_RULE, /Never mention, explain or repeat this rule/);
