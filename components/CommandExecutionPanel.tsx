@@ -7,6 +7,7 @@ import { authenticatedFetch } from "@/lib/authFetch";
 type CommandJob = {
   id: string;
   title: string;
+  repo_full_name: string;
   tasks: string[];
   status: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out";
   workflow_url: string | null;
@@ -20,7 +21,11 @@ type CommandJob = {
 };
 
 const TASK_LABELS: Record<string, string> = {
+  clone: "Clone repository",
+  install: "Install dependencies",
   build: "Build project",
+  test: "Run tests",
+  inspect: "Inspect repository",
   lint: "Lint checks",
   "live-progress": "Live progress tests",
   "action-engine": "Action Engine tests",
@@ -144,7 +149,7 @@ export function CommandExecutionPanel() {
                 {statusIcon(job.status)}
                 <div className="min-w-0">
                   <h3 className="truncate text-sm font-medium text-ink">{job.title}</h3>
-                  <p className="mt-0.5 text-xs text-ink-muted">{statusText(job.status)} · {formatTime(job.created_at)}</p>
+                  <p className="mt-0.5 text-xs text-ink-muted">{job.repo_full_name} · {statusText(job.status)} · {formatTime(job.created_at)}</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
