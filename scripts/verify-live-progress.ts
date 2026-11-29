@@ -390,9 +390,9 @@ async function main() {
   const withThought = setProgressThoughtSummary(updated, "en", "Compare the verified evidence before answering.");
   assert.equal(withThought.thoughtSummary, "Compare the verified evidence before answering.");
   assert.equal(withThought.steps.length, updated.steps.length, "Adding a thought note must not change execution steps");
-  const withHeadline = setProgressHeadline(withThought, "en", "Reviewing the requested change");
-  assert.equal(withHeadline.thoughtSummary, withThought.thoughtSummary, "Headline updates must preserve the thought note");
-  const storedThought = prepareProgressForStorage(withHeadline);
+  const thoughtWithHeadline = setProgressHeadline(withThought, "en", "Reviewing the requested change");
+  assert.equal(thoughtWithHeadline.thoughtSummary, withThought.thoughtSummary, "Headline updates must preserve the thought note");
+  const storedThought = prepareProgressForStorage(thoughtWithHeadline);
   assert.equal(storedThought?.thoughtSummary, withThought.thoughtSummary, "Thought notes must survive safe persistence validation");
 
     // Browser-side steps (web research, tool preparation) are upserted by id.
