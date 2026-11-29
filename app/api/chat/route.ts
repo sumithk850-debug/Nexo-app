@@ -136,7 +136,7 @@ GITHUB REPOSITORY ACCESS AND CHANGE EXECUTION (MANDATORY FOR EVERY MODEL AND MOD
 `;
 const SECRET_HANDLING_PROTOCOL = `
 
-SECRET HANDLING: Treat passwords, API keys, GitHub Personal Access Tokens, and any string that appears to be a credential as secrets. Never ask the user to paste one into chat, never repeat one, and never include one in a file, diff, report, or tool instruction. If a user asks how to connect GitHub using a token, direct them to Integrations → GitHub → Use token, where it is stored as a protected connection secret and used only server-side for repository requests.`;
+SECRET HANDLING: Treat passwords, API keys, GitHub Personal Access Tokens, and any string that appears to be a credential as secrets. Never ask the user to paste one into chat, never repeat one, and never include one in a file, diff, report, or tool instruction. If a user asks how to connect GitHub, direct them to Settings → GitHub → Connect GitHub. If a required permission is missing, direct them to the in-app GitHub Permission Setup instructions; never suggest the retired Personal Access Token save flow.`;
 
 const COMPANION_CONVERSATION_PROTOCOL = `
 
