@@ -1,0 +1,149 @@
+name: KYVORIX Universal Environment Runner
+run-name: KYVORIX Environment ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: KYVORIX job identifier
+        required: true
+        type: string
+      tasks:
+        description: Comma-separated approved task IDs
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kyvorix-environment-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  environment:
+    name: Repository environment tasks
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      KYVORIX_JOB_ID: ${{ inputs.job_id }}
+      KYVORIX_TASKS: ${{ inputs.tasks }}
+    steps:
+      - name: Validate request
+        shell: bash
+        run: |
+          node <<'NODE'
+          const id = process.env.KYVORIX_JOB_ID || "";
+          const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
+          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions"]);
+          if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
+          if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
+            throw new Error("Invalid or unsupported task list.");
+          }
+          console.log(JSON.stringify({ jobId: id, tasks }));
+          NODE
+
+      # This workflow is installed in the selected repository itself. Each run
+      # uses a fresh GitHub-hosted VM with read-only repo permissions and no secrets.
+      - name: Clone selected repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
+        run: corepack enable
+
+      - name: Detect package manager
+        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
+        id: package-manager
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const p = fs.existsSync("package.json") ? require("./package.json") : {};
+          const declared = String(p.packageManager || "").split("@")[0];
+          const manager = ["pnpm","yarn","npm"].includes(declared) ? declared
+            : fs.existsSync("pnpm-lock.yaml") ? "pnpm"
+            : fs.existsSync("yarn.lock") ? "yarn" : "npm";
+          const lock = manager === "pnpm" ? "pnpm-lock.yaml" : manager === "yarn" ? "yarn.lock" : "package-lock.json";
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `manager=${manager}\nlock=${fs.existsSync(lock) ? "yes" : "no"}\n`);
+          console.log(`Detected ${manager}; lockfile: ${fs.existsSync(lock) ? "present" : "missing"}`);
+          NODE
+
+      - name: Install dependencies
+        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
+        shell: bash
+        env:
+          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
+          HAS_LOCKFILE: ${{ steps.package-manager.outputs.lock }}
+        run: |
+          case "$PACKAGE_MANAGER" in
+            pnpm) if [ "$HAS_LOCKFILE" = "yes" ]; then pnpm install --frozen-lockfile; else pnpm install; fi ;;
+            yarn) if [ "$HAS_LOCKFILE" = "yes" ]; then yarn install --immutable || yarn install --frozen-lockfile; else yarn install; fi ;;
+            npm) if [ "$HAS_LOCKFILE" = "yes" ]; then npm ci; else npm install; fi ;;
+            *) echo "Unsupported package manager"; exit 1 ;;
+          esac
+
+      - name: Inspect repository
+        if: contains(env.KYVORIX_TASKS, 'inspect')
+        shell: bash
+        run: |
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Default ref: $GITHUB_REF_NAME"
+          echo "Top-level files:"
+          ls -la
+          if [ -f package.json ]; then node -e 'const p=require("./package.json"); console.log(JSON.stringify({name:p.name,scripts:p.scripts||{},packageManager:p.packageManager||null},null,2))'; fi
+
+      - name: Build project
+        if: contains(env.KYVORIX_TASKS, 'build')
+        shell: bash
+        env:
+          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
+        run: |
+          node -e 'const p=require("./package.json"); if (!p.scripts?.build) { console.error("No build script found."); process.exit(2); }'
+          "$PACKAGE_MANAGER" run build
+
+      - name: Run lint
+        if: contains(env.KYVORIX_TASKS, 'lint')
+        shell: bash
+        env:
+          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
+        run: |
+          node -e 'const p=require("./package.json"); if (!p.scripts?.lint) { console.error("No lint script found."); process.exit(2); }'
+          "$PACKAGE_MANAGER" run lint
+
+      - name: Run tests
+        if: contains(env.KYVORIX_TASKS, 'test')
+        shell: bash
+        env:
+          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
+        run: |
+          node -e 'const p=require("./package.json"); if (!p.scripts?.test) { console.error("No test script found."); process.exit(2); }'
+          "$PACKAGE_MANAGER" test
+
+      - name: Inspect Git status
+        if: contains(env.KYVORIX_TASKS, 'git-status')
+        run: git status --short
+
+      - name: Check patch whitespace
+        if: contains(env.KYVORIX_TASKS, 'diff-check')
+        run: git diff --check
+
+      - name: Verify KYVORIX live progress
+        if: contains(env.KYVORIX_TASKS, 'live-progress')
+        run: pnpm test:live-progress
+
+      - name: Verify KYVORIX Action Engine
+        if: contains(env.KYVORIX_TASKS, 'action-engine')
+        run: pnpm test:action-engine
+
+      - name: Verify KYVORIX durable missions
+        if: contains(env.KYVORIX_TASKS, 'durable-missions')
+        run: pnpm test:durable-missions
