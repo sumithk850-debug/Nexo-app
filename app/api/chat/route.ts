@@ -1051,6 +1051,12 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     systemPrompt += SUPABASE_VERCEL_INTEGRATION_PROTOCOL;
     systemPrompt += CLARIFICATION_BOARD_PROTOCOL;
 
+    // Put this protocol at the top of the system instructions so it governs
+    // both native-tool planning and the final answer, not only the last call.
+    if (progress.live && !isAutomaticContinuation) {
+      systemPrompt = `${TASK_SUMMARY_RULE}\n\n${systemPrompt}`;
+    }
+
     if (modelId === "brainex-10.8") {
       systemPrompt += `\n\nBRAINEX DEEP-PLANNING AND EXECUTION STANDARD:
 - Treat complex requests as serious projects: identify the goal, constraints, dependencies, risks, and a short ordered plan before acting.
@@ -1164,6 +1170,20 @@ Structure your review with clear sections and use code examples where helpful.`;
           : {}),
       };
 
+      if (progress.live && !isAutomaticContinuation) {
+        const headline = baseProgressLanguage === "si"
+          ? deterministicSupabaseReadIntent.tool === "list_projects"
+            ? "Supabase projects පරීක්ෂා කරමින්"
+            : deterministicSupabaseReadIntent.tool === "list_tables"
+              ? "Supabase tables පරීක්ෂා කරමින්"
+              : `Supabase ${deterministicSupabaseReadIntent.table ?? "දත්ත"} පරීක්ෂා කරමින්`
+          : deterministicSupabaseReadIntent.tool === "list_projects"
+            ? "Checking Supabase projects"
+            : deterministicSupabaseReadIntent.tool === "list_tables"
+              ? "Inspecting Supabase tables"
+              : `Inspecting Supabase table ${deterministicSupabaseReadIntent.table ?? "data"}`;
+        progress.setHeadline(headline);
+      }
       return new Response(
         `<supabase-tool>${JSON.stringify(payload)}</supabase-tool>`,
         {
@@ -1223,6 +1243,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       groqApiKey,
       maxRounds: 3,
       webResearchAlreadyDone: Boolean(webResearchContext),
+      onTaskSummary: progress.live && !isAutomaticContinuation
+        ? (summary) => progress.setHeadline(summary)
+        : undefined,
     });
 
     if (nativeToolResult.usedTools.length > 0) {
@@ -1237,14 +1260,6 @@ Structure your review with clear sections and use code examples where helpful.`;
     }
 
     systemPrompt += NO_RAW_TOOL_SYNTAX_RULE;
-
-    // Every model, in every mode, opens its reply with a one-sentence task
-    // summary that the browser strips out and shows in the chat Summary. It is
-    // only requested from browsers that understand the marker, and not again
-    // when an interrupted reply is being continued.
-    if (progress.live && !isAutomaticContinuation) {
-      systemPrompt += TASK_SUMMARY_RULE;
-    }
 
     const responseTemperature =
       isSupabaseQuestion ? 0.2 : 1.0;

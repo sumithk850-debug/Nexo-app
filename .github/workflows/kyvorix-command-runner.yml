@@ -1,0 +1,84 @@
+name: KYVORIX Command Runner
+run-name: KYVORIX Command ${{ github.event.client_payload.job_id }}
+
+on:
+  repository_dispatch:
+    types: [kyvorix-command]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kyvorix-command-${{ github.event.client_payload.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  run-approved-tasks:
+    name: Run approved development tasks
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Validate task request
+        env:
+          JOB_ID: ${{ github.event.client_payload.job_id }}
+          TASKS_JSON: ${{ toJSON(github.event.client_payload.tasks) }}
+        run: |
+          node <<'NODE'
+          const id = process.env.JOB_ID ?? "";
+          const tasks = JSON.parse(process.env.TASKS_JSON ?? "null");
+          const allowed = new Set([
+            "build", "lint", "live-progress", "action-engine",
+            "durable-missions", "git-status", "diff-check"
+          ]);
+          if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
+          if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > 7) throw new Error("Invalid task list.");
+          if (new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
+            throw new Error("Task list contains an unsupported operation.");
+          }
+          console.log(`Validated ${tasks.length} approved task(s) for ${id}.`);
+          NODE
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build project
+        if: contains(github.event.client_payload.tasks, 'build')
+        run: pnpm build
+
+      - name: Run lint checks
+        if: contains(github.event.client_payload.tasks, 'lint')
+        run: pnpm lint
+
+      - name: Verify live progress
+        if: contains(github.event.client_payload.tasks, 'live-progress')
+        run: pnpm test:live-progress
+
+      - name: Verify Action Engine
+        if: contains(github.event.client_payload.tasks, 'action-engine')
+        run: pnpm test:action-engine
+
+      - name: Verify durable missions
+        if: contains(github.event.client_payload.tasks, 'durable-missions')
+        run: pnpm test:durable-missions
+
+      - name: Inspect Git status
+        if: contains(github.event.client_payload.tasks, 'git-status')
+        run: git status --short
+
+      - name: Check patch whitespace
+        if: contains(github.event.client_payload.tasks, 'diff-check')
+        run: git diff --check
