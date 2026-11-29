@@ -80,10 +80,23 @@ export async function POST(req: NextRequest) {
     return failure("Could not check whether the runner workflow is already installed.", 503);
   }
 
-  const template = await github(
+  let template = await github(
     `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
     credential.token,
   );
+  if (!template.response.ok && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthTemplate = await github(
+        `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
+        oauthCredential.token,
+      );
+      if (oauthTemplate.response.ok) {
+        credential = oauthCredential;
+        template = oauthTemplate;
+      }
+    }
+  }
   if (!template.response.ok || typeof template.payload?.content !== "string") {
     return failure("Could not load the trusted KYVORIX workflow template. Check that your GitHub connection can read the KYVORIX template repository.", 503);
   }
