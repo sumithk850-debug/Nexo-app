@@ -23,9 +23,9 @@ const DEFAULT_CAPABILITY: ModelToolCapability = {
 
 const CAPABILITIES: Record<string, ModelToolCapability> = {
   "nexio-1.1": { ...DEFAULT_CAPABILITY, modelId: "nexio-1.1", displayName: "Nexio 1.1", maxRounds: 2, maxCalls: 4, maxDocumentationChars: 12_000, maxResultChars: 8_000 },
-  "spadec-3.5": { ...DEFAULT_CAPABILITY, modelId: "spadec-3.5", displayName: "Spadec 3.5", maxRounds: 3, maxCalls: 6 },
-  // The stable internal id is retained for chat/database compatibility; 4.5 is the public identity.
-  "galex-4.0": { ...DEFAULT_CAPABILITY, modelId: "galex-4.0", displayName: "Galex 4.5", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 22_000, maxResultChars: 12_000 },
+  "spadec-3.5": { ...DEFAULT_CAPABILITY, modelId: "spadec-3.5", displayName: "Gemma 4 26B A4B", maxRounds: 3, maxCalls: 6 },
+  // Keep the stable internal id for chat/database compatibility while exposing the new public model name.
+  "galex-4.0": { ...DEFAULT_CAPABILITY, modelId: "galex-4.0", displayName: "Gemma 4 31B", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 22_000, maxResultChars: 12_000 },
   "brainex-10.8": { ...DEFAULT_CAPABILITY, modelId: "brainex-10.8", displayName: "Brainex 10.8", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 24_000, maxResultChars: 14_000 },
   "craft-v3": { ...DEFAULT_CAPABILITY, modelId: "craft-v3", displayName: "Craft V3", maxRounds: 3, maxCalls: 6 },
   "craft-v3-lite": { ...DEFAULT_CAPABILITY, modelId: "craft-v3-lite", displayName: "Craft V3 Lite", maxRounds: 3, maxCalls: 6, maxDocumentationChars: 16_000, maxResultChars: 9_000 },
