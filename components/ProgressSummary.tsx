@@ -6,6 +6,7 @@ import { Check, ChevronRight, Clock3, Loader2, Sparkles, X, XCircle } from "luci
 
 import {
   PROGRESS_UI_TEXT,
+  formatElapsedDuration,
   formatStepDuration,
   summarizeProgress,
   type MessageProgress,
@@ -19,15 +20,17 @@ function StepDot({ step, streaming }: { step: ProgressStep; streaming: boolean }
   const running = step.status === "running" && streaming;
   const stopped = step.status === "running" && !streaming;
   if (step.status === "failed") return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400" aria-hidden="true" />;
+  if (step.status === "waiting") return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full border-2 border-amber-400 bg-amber-400/10" aria-hidden="true" />;
   if (running) return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.55)]" aria-hidden="true" />;
   if (stopped) return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full border border-ink-faint bg-transparent" aria-hidden="true" />;
   return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full bg-ink-faint/80" aria-hidden="true" />;
 }
 
-function StateIcon({ state }: { state: "running" | "done" | "failed" | "stopped" }) {
+function StateIcon({ state }: { state: "running" | "done" | "failed" | "stopped" | "waiting" }) {
   if (state === "running") return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan" aria-hidden="true" />;
   if (state === "failed") return <XCircle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />;
   if (state === "stopped") return <Clock3 className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />;
+  if (state === "waiting") return <Clock3 className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />;
   return <Check className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />;
 }
 
@@ -35,13 +38,14 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ui = PROGRESS_UI_TEXT[progress.lang];
-  const summary = summarizeProgress(progress, streaming);
+  const summary = summarizeProgress(progress, streaming, progress.lang, clock);
   const stepCount = progress.steps.length;
   const headline = progress.headline;
   // The model's one-sentence task summary leads the timeline.
@@ -57,6 +61,12 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
         ...progress.steps,
       ]
     : progress.steps;
+
+  const openSheet = useCallback(() => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setOpen(true);
+    setEntered(false);
+  }, []);
 
   const close = useCallback(() => {
     setEntered(false);
@@ -77,7 +87,20 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        return;
+      }
+      if (event.key === "Tab") {
+        const dialog = closeRef.current?.closest<HTMLElement>('[role="dialog"]');
+        const focusable = dialog?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -91,12 +114,18 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
     if (closeTimer.current) clearTimeout(closeTimer.current);
   }, []);
 
+  useEffect(() => {
+    if (!streaming) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [streaming]);
+
   // Keep the newest step in view while work is still happening.
   useEffect(() => {
     if (!open || !streaming) return;
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [open, streaming, stepCount]);
+  }, [open, streaming, stepCount, progress.steps]);
 
   if (stepCount === 0 && !headline && !progress.thoughtSummary) return null;
 
@@ -105,14 +134,15 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openSheet}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${ui.open}: ${summary.label}`}
-        className="group/progress mb-2 flex max-w-full items-center gap-2 rounded-lg py-1 text-left text-[13px] text-ink-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
+        className="group/progress mb-2 flex w-full max-w-full items-center gap-2 rounded-lg py-1 text-left text-[13px] text-ink-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
       >
         <StateIcon state={summary.state} />
-        <span className="min-w-0 truncate" aria-live="polite">{summary.label}</span>
+        <span className="min-w-0 flex-1 truncate" aria-live="polite">{summary.label}</span>
+        {summary.meta && <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">{summary.meta}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform group-hover/progress:translate-x-0.5" aria-hidden="true" />
       </button>
 
@@ -149,7 +179,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
                   <section aria-label="Thought summary" className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
                     <div className="mb-2 flex items-center gap-2 text-cyan">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
-                      <h3 className="text-xs font-bold">Thought</h3>
+                      <h3 className="text-xs font-bold">{ui.thought}</h3>
                     </div>
                     <p className="break-words text-sm leading-6 text-ink-muted">{progress.thoughtSummary}</p>
                   </section>
@@ -157,7 +187,8 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
                 <ol className="m-0 list-none p-0">
                   {rows.map((step, index) => {
                     const isLast = index === rows.length - 1;
-                    const duration = step.id === "headline" ? null : formatStepDuration(step);
+                    const duration = step.id === "headline" ? null : step.endedAt !== undefined ? formatStepDuration(step) : step.status === "running" && streaming ? formatElapsedDuration(step.startedAt, clock) : null;
+                    const stepState = step.status === "waiting" ? ui.stepWaiting : step.status === "failed" ? ui.stepFailed : null;
                     return (
                       <li key={step.id} className="relative flex gap-4 pb-6 last:pb-1">
                         {!isLast && <span className="absolute left-[4.5px] top-5 h-[calc(100%-0.75rem)] w-px bg-edge" aria-hidden="true" />}
@@ -168,9 +199,9 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
                         )}
                         <div className="min-w-0 flex-1">
                           <p className={`break-words text-[17px] leading-snug ${step.status === "failed" ? "text-rose-200" : "text-ink"}`}>{step.label}</p>
-                          {(step.detail || duration) && (
+                          {(step.detail || duration || stepState) && (
                             <p className="mt-1 break-words text-xs text-ink-faint">
-                              {[step.detail, duration].filter(Boolean).join(" · ")}
+                              {[stepState, step.detail, duration].filter(Boolean).join(" · ")}
                             </p>
                           )}
                         </div>
