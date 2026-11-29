@@ -10,6 +10,7 @@ type CommandJob = {
   tasks: string[];
   status: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out";
   workflow_url: string | null;
+  workflow_run_id: number | null;
   progress: Array<{ name: string; status: string; conclusion: string | null }>;
   last_error: string | null;
   created_at: string;
