@@ -46,6 +46,8 @@ export interface ProgressSnapshot {
   steps: ProgressStep[];
   /** One short sentence the model wrote about the task it is starting (stored form only). */
   headline?: string;
+  /** Brief user-facing approach summary; never private chain-of-thought. */
+  thoughtSummary?: string;
 }
 
 /** Per-message progress held in browser state (steps from every request of the reply). */
@@ -54,6 +56,8 @@ export interface MessageProgress {
   steps: ProgressStep[];
   /** One short sentence the model wrote about the task it is starting. */
   headline?: string;
+  /** Brief user-facing approach summary; never private chain-of-thought. */
+  thoughtSummary?: string;
 }
 
 const FIXED_LABELS: Record<Exclude<ProgressStepKey, "tool">, Record<ProgressLanguage, string>> = {
@@ -151,7 +155,7 @@ function cleanText(value: unknown, max: number): string | undefined {
 
 export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown };
+  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown };
   const lang: ProgressLanguage = candidate.lang === "si" ? "si" : "en";
   if (!Array.isArray(candidate.steps)) return null;
   const steps: ProgressStep[] = [];
@@ -179,7 +183,8 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
     });
   }
   const headline = cleanHeadline(candidate.headline);
-  return { lang, steps, ...(headline ? { headline } : {}) };
+  const thoughtSummary = cleanThoughtSummary(candidate.thoughtSummary);
+  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) };
 }
 
 /** A model-written task sentence, reduced to safe single-line plain text. */
@@ -194,6 +199,20 @@ export function cleanHeadline(value: unknown): string | undefined {
     .slice(0, MAX_HEADLINE_CHARS)
     .trim();
   return cleaned.length >= 2 ? cleaned : undefined;
+}
+
+/** A short, plain-text explanation of the approach, not private reasoning. */
+export function cleanThoughtSummary(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 360)
+    .trim();
+  return cleaned.length >= 8 ? cleaned : undefined;
 }
 
 /** Length of a trailing fragment that could still turn into the given opening tag. */
@@ -266,6 +285,8 @@ export function consumeProgressMarkers(text: string): {
 
 export const SUMMARY_MARKER_OPEN = "<kyvorix-summary>";
 export const SUMMARY_MARKER_CLOSE = "</kyvorix-summary>";
+export const THOUGHT_MARKER_OPEN = "<kyvorix-thought>";
+export const THOUGHT_MARKER_CLOSE = "</kyvorix-thought>";
 
 /**
  * Removes the model's one-sentence task summary from streamed text and returns
@@ -278,6 +299,16 @@ export function consumeSummaryMarkers(text: string): {
 } {
   const result = consumeMarkers<string>(text, SUMMARY_MARKER_OPEN, SUMMARY_MARKER_CLOSE, (raw) => cleanHeadline(raw) ?? null);
   return { content: result.content, headlines: result.items, pending: result.pending };
+}
+
+/** Removes a safe, user-facing approach note from the answer stream. */
+export function consumeThoughtMarkers(text: string): {
+  content: string;
+  thoughts: string[];
+  pending: string;
+} {
+  const result = consumeMarkers<string>(text, THOUGHT_MARKER_OPEN, THOUGHT_MARKER_CLOSE, (raw) => cleanThoughtSummary(raw) ?? null);
+  return { content: result.content, thoughts: result.items, pending: result.pending };
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +328,8 @@ export function applyProgressSnapshot(
   const kept = (previous?.steps ?? []).filter((step) => !step.id.startsWith(prefix));
   const incoming = snapshot.steps.map((step) => ({ ...step, id: `${prefix}${step.id}` }));
   const headline = previous?.headline ?? snapshot.headline;
-  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}) };
+  const thoughtSummary = previous?.thoughtSummary ?? snapshot.thoughtSummary;
+  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) };
 }
 
 /** Adds a step, or replaces the step with the same id, keeping its position. */
@@ -309,13 +341,13 @@ export function upsertProgressStep(
   const steps = previous?.steps ?? [];
   const index = steps.findIndex((existing) => existing.id === step.id);
   const next = index >= 0 ? steps.map((existing, i) => (i === index ? step : existing)) : [...steps, step];
-  return { lang: previous?.lang ?? lang, steps: next, ...(previous?.headline ? { headline: previous.headline } : {}) };
+  return { lang: previous?.lang ?? lang, steps: next, ...(previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}) };
 }
 
 export function removeProgressStep(previous: MessageProgress | undefined, id: string): MessageProgress | undefined {
   if (!previous) return undefined;
   const steps = previous.steps.filter((step) => step.id !== id);
-  return steps.length > 0 || previous.headline ? { ...previous, steps } : undefined;
+  return steps.length > 0 || previous.headline || previous.thoughtSummary ? { ...previous, steps } : undefined;
 }
 
 /** Records the model's one-sentence summary of the task it is starting. */
@@ -325,7 +357,22 @@ export function setProgressHeadline(
   headline: string
 ): MessageProgress {
   const clean = cleanHeadline(headline);
-  return { lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : previous?.headline ? { headline: previous.headline } : {}) };
+  return { lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}) };
+}
+
+/** Records a short user-facing approach summary separately from the answer. */
+export function setProgressThoughtSummary(
+  previous: MessageProgress | undefined,
+  lang: ProgressLanguage,
+  thoughtSummary: string
+): MessageProgress {
+  const clean = cleanThoughtSummary(thoughtSummary);
+  return {
+    lang: previous?.lang ?? lang,
+    steps: previous?.steps ?? [],
+    ...(previous?.headline ? { headline: previous.headline } : {}),
+    ...(clean ? { thoughtSummary: clean } : previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}),
+  };
 }
 
 /**
@@ -347,7 +394,8 @@ export function createLocalSendStep(prefix: string, lang: ProgressLanguage, now:
 export function startProgress(previous: MessageProgress | undefined, prefix: string, lang: ProgressLanguage, now: number, reset: boolean): MessageProgress {
   const base = reset ? [] : (previous?.steps ?? []).filter((step) => !step.id.startsWith(prefix));
   const headline = reset ? undefined : previous?.headline;
-  return { lang, steps: [...base, createLocalSendStep(prefix, lang, now)], ...(headline ? { headline } : {}) };
+  const thoughtSummary = reset ? undefined : previous?.thoughtSummary;
+  return { lang, steps: [...base, createLocalSendStep(prefix, lang, now)], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) };
 }
 
 /**
@@ -358,7 +406,7 @@ export function startProgress(previous: MessageProgress | undefined, prefix: str
 export function withoutLocalSendStep(progress: MessageProgress | undefined): MessageProgress | undefined {
   if (!progress) return undefined;
   const steps = progress.steps.filter((step) => step.key !== "send");
-  return steps.length > 0 || progress.headline ? { ...progress, steps } : undefined;
+  return steps.length > 0 || progress.headline || progress.thoughtSummary ? { ...progress, steps } : undefined;
 }
 
 export interface ProgressSummary {
@@ -414,10 +462,11 @@ const MAX_STORED_PROGRESS_CHARS = 12_000;
  */
 export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null {
   const snapshot = parseProgressSnapshot(raw);
-  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline)) return null;
+  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary)) return null;
   let steps = snapshot.steps;
   const headline = snapshot.headline;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}) });
+  const thoughtSummary = snapshot.thoughtSummary;
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) });
   // Drop the oldest steps if the timeline is unusually long.
   while (steps.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
     steps = steps.slice(1);

@@ -10,8 +10,11 @@ import {
   parseProgressSnapshot,
   prepareProgressForStorage,
   consumeSummaryMarkers,
+  consumeThoughtMarkers,
   cleanHeadline,
+  cleanThoughtSummary,
   setProgressHeadline,
+  setProgressThoughtSummary,
   withoutLocalSendStep,
   progressLabel,
   progressStatusForPhase,
@@ -70,6 +73,27 @@ async function main() {
   assert.equal(whole.snapshots[0].steps[1].detail, "a b", "Control characters must be sanitized");
   assert.ok(whole.snapshots[0].steps[1].label.includes("</kyvorix-progress>"), "Step text must survive without closing the marker early");
   assert.equal(whole.pending, "");
+
+  // Thought summaries are stripped from the answer and sanitized before display.
+  const thoughtText = "Before <kyvorix-thought>Use the verified source and compare the relevant details.</kyvorix-thought>After";
+  const thoughtWhole = consumeThoughtMarkers(thoughtText);
+  assert.equal(thoughtWhole.content, "Before After");
+  assert.deepEqual(thoughtWhole.thoughts, ["Use the verified source and compare the relevant details."]);
+  assert.equal(cleanThoughtSummary("  Short\n\n approach <script>  "), "Short approach script");
+  assert.equal(cleanThoughtSummary("tiny"), undefined);
+  for (let split = 1; split < thoughtText.length; split++) {
+    let buffer = "";
+    let output = "";
+    const notes: string[] = [];
+    for (const piece of [thoughtText.slice(0, split), thoughtText.slice(split)]) {
+      const consumed = consumeThoughtMarkers(buffer + piece);
+      buffer = consumed.pending;
+      output += consumed.content;
+      notes.push(...consumed.thoughts);
+    }
+    assert.equal(output + buffer, "Before After", "Thought marker split corrupted the reply");
+    assert.deepEqual(notes, ["Use the verified source and compare the relevant details."], "Thought marker split lost the note");
+  }
 
   // Every possible split point of a marker inside a text stream must reassemble.
   const text = `Answer part one. ${marker}Answer part two ✓ සිංහල.`;
@@ -363,6 +387,13 @@ async function main() {
     const updated = applyProgressSnapshot(continued, { lang: "en", steps: [{ id: "read", key: "read", label: "Reading your message", status: "done", startedAt: 1001, endedAt: 1500 }] }, "r0:");
     assert.deepEqual(updated.steps.map((step) => step.id), ["r1:answer", "r0:read"].sort((a, b) => updated.steps.findIndex((s) => s.id === a) - updated.steps.findIndex((s) => s.id === b)));
     assert.equal(updated.steps.length, 2);
+  const withThought = setProgressThoughtSummary(updated, "en", "Compare the verified evidence before answering.");
+  assert.equal(withThought.thoughtSummary, "Compare the verified evidence before answering.");
+  assert.equal(withThought.steps.length, updated.steps.length, "Adding a thought note must not change execution steps");
+  const thoughtWithHeadline = setProgressHeadline(withThought, "en", "Reviewing the requested change");
+  assert.equal(thoughtWithHeadline.thoughtSummary, withThought.thoughtSummary, "Headline updates must preserve the thought note");
+  const storedThought = prepareProgressForStorage(thoughtWithHeadline);
+  assert.equal(storedThought?.thoughtSummary, withThought.thoughtSummary, "Thought notes must survive safe persistence validation");
 
     // Browser-side steps (web research, tool preparation) are upserted by id.
     const research: ProgressStep = { id: "pre:research", key: "research", label: progressLabel("research", "en"), status: "running", startedAt: 5 };
@@ -453,6 +484,8 @@ async function main() {
     assert.match(TASK_SUMMARY_RULE, /NON-NEGOTIABLE/);
     assert.match(TASK_SUMMARY_RULE, /very first thing you output/);
     assert.match(TASK_SUMMARY_RULE, /<kyvorix-summary>/);
+    assert.match(TASK_SUMMARY_RULE, /<kyvorix-thought>/);
+    assert.match(TASK_SUMMARY_RULE, /do NOT reveal private chain-of-thought/i);
     assert.match(TASK_SUMMARY_RULE, /same language the user is writing in/);
     assert.match(TASK_SUMMARY_RULE, /at most 12 words/);
     assert.match(TASK_SUMMARY_RULE, /Never mention, explain or repeat this rule/);
@@ -529,6 +562,8 @@ async function main() {
     assert.match(route, /if \(progress\.live && !isAutomaticContinuation\) \{\s*systemPrompt \+= TASK_SUMMARY_RULE;/, "Every model must receive the task-summary rule when the browser understands it");
     assert.ok(route.indexOf("systemPrompt += TASK_SUMMARY_RULE") > route.indexOf("NATIVE TOOL RESULT RULE"), "The rule is appended last so it is the most recent instruction");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
+    assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
+    assert.match(bubble, /message\.progress\.thoughtSummary/, "Thought-only progress must render its summary panel");
     assert.match(page, /taskSummary=\{currentTaskSummary\}/, "The dashboard must show the task summary");
     assert.equal((page.match(/taskSummary=\{currentTaskSummary\}/g) ?? []).length, 2, "Both dashboard components must receive it");
     assert.match(bubble, /<WebSearchCard research=\{message\.webResearch\}/, "The web search card must appear inside the reply");

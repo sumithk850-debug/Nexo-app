@@ -62,7 +62,9 @@ import {
   applyProgressSnapshot,
   consumeProgressMarkers,
   consumeSummaryMarkers,
+  consumeThoughtMarkers,
   setProgressHeadline,
+  setProgressThoughtSummary,
   detectProgressLanguage,
   parseProgressSnapshot,
   progressLabel,
@@ -918,7 +920,7 @@ export default function ChatPage() {
               content: m.content,
               modelId: modelId as NexoModelId | undefined,
               ...(isCoderMessage && modelId ? { modelLabel: getModelDisplayName(modelId, true) } : {}),
-              ...(storedProgress && (storedProgress.steps.length > 0 || storedProgress.headline) ? { progress: { lang: storedProgress.lang, steps: storedProgress.steps, ...(storedProgress.headline ? { headline: storedProgress.headline } : {}) } } : {}),
+              ...(storedProgress && (storedProgress.steps.length > 0 || storedProgress.headline || storedProgress.thoughtSummary) ? { progress: { lang: storedProgress.lang, steps: storedProgress.steps, ...(storedProgress.headline ? { headline: storedProgress.headline } : {}), ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}) } } : {}),
               persisted: true,
             };
           })
@@ -962,7 +964,7 @@ export default function ChatPage() {
       const response = await fetch(`/api/chats/${chatId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, content, modelId, sessionId, ...(progress && (progress.steps.length > 0 || progress.headline) ? { progress } : {}) }),
+        body: JSON.stringify({ role, content, modelId, sessionId, ...(progress && (progress.steps.length > 0 || progress.headline || progress.thoughtSummary) ? { progress } : {}) }),
       });
       const payload = await response.json().catch(() => null);
       return response.ok && typeof payload?.message?.id === "string" ? payload.message.id : undefined;
@@ -1507,6 +1509,7 @@ export default function ChatPage() {
       let actionMarkerBuffer = "";
       let progressMarkerBuffer = "";
       let summaryMarkerBuffer = "";
+      let thoughtMarkerBuffer = "";
       let needsAutomaticContinuation = false;
       let lastCheckpointLength = accumulated.length;
 
@@ -1526,7 +1529,12 @@ export default function ChatPage() {
         summaryMarker.headlines.forEach((headline) =>
           updateProgress(assistantId, (previous) => setProgressHeadline(previous, progressLanguage, headline))
         );
-        const toolMarker = consumeToolCallStreamMarkers(actionMarkerBuffer + summaryMarker.content);
+        const thoughtMarker = consumeThoughtMarkers(thoughtMarkerBuffer + summaryMarker.content);
+        thoughtMarkerBuffer = thoughtMarker.pending;
+        thoughtMarker.thoughts.forEach((thought) =>
+          updateProgress(assistantId, (previous) => setProgressThoughtSummary(previous, progressLanguage, thought))
+        );
+        const toolMarker = consumeToolCallStreamMarkers(actionMarkerBuffer + thoughtMarker.content);
         actionMarkerBuffer = toolMarker.pending;
         if (toolMarker.events.length > 0) {
           setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: [...(m.actionEvents ?? []), ...toolMarker.events] } : m));
@@ -1580,6 +1588,10 @@ export default function ChatPage() {
       if (summaryMarkerBuffer && !summaryMarkerBuffer.startsWith("<kyvorix-summary>")) {
         accumulated += summaryMarkerBuffer;
         summaryMarkerBuffer = "";
+      }
+      if (thoughtMarkerBuffer && !thoughtMarkerBuffer.startsWith("<kyvorix-thought>")) {
+        accumulated += thoughtMarkerBuffer;
+        thoughtMarkerBuffer = "";
       }
       if (progressMarkerBuffer && !progressMarkerBuffer.startsWith("<kyvorix-progress>")) {
         accumulated += progressMarkerBuffer;
