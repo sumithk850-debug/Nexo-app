@@ -7,6 +7,7 @@ import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { RepoSelector } from "./RepoSelector";
+import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";
 
 interface UserSettings {
   custom_persona: string;
@@ -336,7 +337,7 @@ export function SettingsPanel({
                       Disconnect
                     </button>
                   </div>
-                  {userId && <RepoSelector userId={userId} />}
+                  {userId && <><RepoSelector userId={userId} /><EnvironmentRunnerSetup /></>}
                 </>
               ) : (
                 <button
