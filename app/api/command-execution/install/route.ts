@@ -51,13 +51,23 @@ export async function POST(req: NextRequest) {
 
   const repo = normalizeRepositoryFullName(connection.selected_repo);
   if (!repo) return failure("The selected repository name is invalid.", 400);
-  const credential = await resolveGithubConnectionCredential({
+  let credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
   if (!credential) return failure("Reconnect GitHub to install the repository runner.", 409);
 
-  const target = await github(`https://api.github.com/repos/${repo}`, credential.token);
+  let target = await github(`https://api.github.com/repos/${repo}`, credential.token);
+  if (!target.response.ok && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthTarget = await github(`https://api.github.com/repos/${repo}`, oauthCredential.token);
+      if (oauthTarget.response.ok) {
+        credential = oauthCredential;
+        target = oauthTarget;
+      }
+    }
+  }
   if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository.", 403);
   const defaultBranch = String(target.payload?.default_branch ?? "");
   if (!defaultBranch) return failure("GitHub did not return the repository default branch.", 409);
