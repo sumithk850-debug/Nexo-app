@@ -155,7 +155,7 @@ function cleanText(value: unknown, max: number): string | undefined {
 
 export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown };
+  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown };
   const lang: ProgressLanguage = candidate.lang === "si" ? "si" : "en";
   if (!Array.isArray(candidate.steps)) return null;
   const steps: ProgressStep[] = [];
