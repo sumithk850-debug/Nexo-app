@@ -172,9 +172,19 @@ export async function GET(req: NextRequest) {
   const auth = await requireVerifiedUser(req);
   if (auth.response) return auth.response;
   const id = req.nextUrl.searchParams.get("id");
-  if (!id || !isUuid(id)) return errorResponse("A valid command task ID is required.", 400);
-
   const admin = getSupabaseAdmin();
+  if (!id) {
+    const { data: jobs, error: listError } = await admin
+      .from("command_execution_jobs")
+      .select("id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at")
+      .eq("user_id", auth.user.id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (listError) return errorResponse("Could not load command task history.", 503);
+    return NextResponse.json({ jobs: jobs ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (!isUuid(id)) return errorResponse("A valid command task ID is required.", 400);
+
   const { data: job, error } = await admin
     .from("command_execution_jobs")
     .select("id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at")
