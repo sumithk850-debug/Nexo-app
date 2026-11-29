@@ -240,12 +240,23 @@ export async function GET(req: NextRequest) {
         if (fetched.response.ok) run = fetched.payload;
       } else {
         const fetched = await githubJson(`https://api.github.com/repos/${job.repo_full_name}/actions/runs?event=repository_dispatch&per_page=100`, github.token);
+        if (fetched.response.status === 403) {
+          const message = "GitHub status tracking requires Actions: read permission on the connected GitHub App.";
+          await admin.from("command_execution_jobs").update({ last_error: message, updated_at: new Date().toISOString() }).eq("id", id);
+          job.last_error = message;
+          return NextResponse.json({ job }, { headers: { "Cache-Control": "no-store" } });
+        }
         const runs = Array.isArray(fetched.payload?.workflow_runs) ? fetched.payload.workflow_runs : [];
         run = runs.find((item: any) => item.name === `KYVORIX Command ${id}`) ?? null;
       }
 
       if (run) {
         const jobsResponse = await githubJson(`https://api.github.com/repos/${job.repo_full_name}/actions/runs/${run.id}/jobs?per_page=100`, github.token);
+        if (jobsResponse.response.status === 403) {
+          const message = "GitHub step-level progress requires Actions: read permission on the connected GitHub App.";
+          await admin.from("command_execution_jobs").update({ last_error: message, updated_at: new Date().toISOString() }).eq("id", id);
+          job.last_error = message;
+        }
         const jobs = Array.isArray(jobsResponse.payload?.jobs) ? jobsResponse.payload.jobs : [];
         const progress = jobs.flatMap((item: any) => (Array.isArray(item.steps) ? item.steps : []).map((step: any) => ({
           name: String(step.name ?? "Runner step").slice(0, 120),
