@@ -1,0 +1,174 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
+import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const TEMPLATE_REPOSITORY = "sumithk850-debug/Nexo-app";
+const TEMPLATE_PATH = "templates/kyvorix-environment-runner.yml";
+const TARGET_PATH = ".github/workflows/kyvorix-environment-runner.yml";
+
+async function github(url: string, token: string, init?: RequestInit) {
+  const response = await fetch(url, {
+    ...init,
+    headers: githubApiHeaders(token, Boolean(init?.body)),
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  const payload = await response.json().catch(() => null);
+  return { response, payload };
+}
+
+function failure(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireVerifiedUser(req);
+  if (auth.response) return auth.response;
+
+  const admin = getSupabaseAdmin();
+  const { data: settings, error: settingsError } = await admin
+    .from("user_settings")
+    .select("environment_access_enabled")
+    .eq("user_id", auth.user.id)
+    .maybeSingle();
+  if (settingsError) return failure("Could not verify Environment Access.", 503);
+  if (settings?.environment_access_enabled !== true) {
+    return failure("Turn on Environment Access in Settings before installing the repository runner.", 403);
+  }
+
+  const { data: connection, error } = await admin
+    .from("github_connections")
+    .select("access_token,installation_id,selected_repo")
+    .eq("user_id", auth.user.id)
+    .maybeSingle();
+  if (error || !connection?.selected_repo) return failure("Connect GitHub and select a repository first.", 409);
+
+  const repo = normalizeRepositoryFullName(connection.selected_repo);
+  if (!repo) return failure("The selected repository name is invalid.", 400);
+  let credential = await resolveGithubConnectionCredential({
+    installationId: connection.installation_id,
+    encryptedOAuthToken: connection.access_token,
+  });
+  if (!credential) return failure("Reconnect GitHub to install the repository runner.", 409);
+
+  let target = await github(`https://api.github.com/repos/${repo}`, credential.token);
+  if (!target.response.ok && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthTarget = await github(`https://api.github.com/repos/${repo}`, oauthCredential.token);
+      if (oauthTarget.response.ok) {
+        credential = oauthCredential;
+        target = oauthTarget;
+      }
+    }
+  }
+  if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository.", 403);
+  const defaultBranch = String(target.payload?.default_branch ?? "");
+  if (!defaultBranch) return failure("GitHub did not return the repository default branch.", 409);
+
+  const existing = await github(`https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`, credential.token);
+  if (existing.response.ok) {
+    return NextResponse.json({ installed: true, alreadyInstalled: true, repository: repo });
+  }
+  if (existing.response.status !== 404) {
+    return failure("Could not check whether the runner workflow is already installed.", 503);
+  }
+
+  let template = await github(
+    `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
+    credential.token,
+  );
+  if (!template.response.ok && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthTemplate = await github(
+        `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
+        oauthCredential.token,
+      );
+      if (oauthTemplate.response.ok) {
+        credential = oauthCredential;
+        template = oauthTemplate;
+      }
+    }
+  }
+  if (!template.response.ok || typeof template.payload?.content !== "string") {
+    return failure("Could not load the trusted KYVORIX workflow template. Check that your GitHub connection can read the KYVORIX template repository.", 503);
+  }
+  const workflowContent = Buffer.from(template.payload.content, "base64").toString("utf8");
+  if (!workflowContent.includes("KYVORIX Universal Environment Runner") || !workflowContent.includes("workflow_dispatch")) {
+    return failure("The trusted runner template failed its integrity check.", 503);
+  }
+
+  const branch = `kyvorix/install-runner-${randomUUID().slice(0, 8)}`;
+  const ref = await github(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(defaultBranch)}`, credential.token);
+  const baseSha = ref.payload?.object?.sha;
+  if (!ref.response.ok || typeof baseSha !== "string") {
+    return failure("Could not read the selected repository's default branch.", 503);
+  }
+
+  const createdBranch = await github(`https://api.github.com/repos/${repo}/git/refs`, credential.token, {
+    method: "POST",
+    body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseSha }),
+  });
+  if (!createdBranch.response.ok) {
+    const denied = createdBranch.response.status === 403;
+    return failure(denied
+      ? "GitHub needs Contents: write permission to create a runner-installation branch."
+      : "Could not create a runner-installation branch.", denied ? 403 : 503);
+  }
+
+  const createdFile = await github(`https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`, credential.token, {
+    method: "PUT",
+    body: JSON.stringify({
+      message: "Add KYVORIX universal environment runner",
+      content: Buffer.from(workflowContent, "utf8").toString("base64"),
+      branch,
+    }),
+  });
+  if (!createdFile.response.ok) {
+    return failure(createdFile.response.status === 403
+      ? "GitHub needs Contents: write permission to add the runner workflow."
+      : "Could not add the runner workflow to the installation branch.", createdFile.response.status === 403 ? 403 : 503);
+  }
+
+  const pull = await github(`https://api.github.com/repos/${repo}/pulls`, credential.token, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Install KYVORIX Universal Environment Runner",
+      head: branch,
+      base: defaultBranch,
+      body: [
+        "## KYVORIX Universal Environment Runner",
+        "",
+        "This pull request adds the reusable, allowlisted GitHub Actions workflow used by KYVORIX Environment Access.",
+        "",
+        "- Runs on an ephemeral GitHub-hosted runner.",
+        "- Grants the workflow read-only repository contents permission.",
+        "- Does not receive repository secrets.",
+        "- Supports only validated task IDs (clone, install, build, lint, test, inspect and safe status checks).",
+        "- Enforces a four-hour maximum runner duration.",
+        "",
+        "Review and merge this workflow installation manually. KYVORIX will not merge this pull request.",
+      ].join("\n"),
+    }),
+  });
+  if (!pull.response.ok) {
+    return failure(pull.response.status === 403
+      ? "GitHub needs Pull requests: write permission to open the runner-installation review."
+      : "The workflow was added to a branch, but GitHub could not open its pull request. Review the branch manually.", pull.response.status === 403 ? 403 : 503);
+  }
+
+  return NextResponse.json({
+    installed: false,
+    pullRequestUrl: pull.payload?.html_url ?? null,
+    pullRequestNumber: pull.payload?.number ?? null,
+    branch,
+    repository: repo,
+  }, { status: 201, headers: { "Cache-Control": "no-store" } });
+}

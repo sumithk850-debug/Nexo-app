@@ -7,6 +7,7 @@ import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { RepoSelector } from "./RepoSelector";
+import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";
 
 interface UserSettings {
   custom_persona: string;
@@ -231,19 +232,30 @@ export function SettingsPanel({
   }
 
   async function handleToggleEnvironmentAccess() {
-    if (environmentAccessSaving) return;
+    if (environmentAccessSaving || !userId) return;
     setEnvironmentAccessSaving(true);
     setEnvironmentAccessError("");
+    const enabled = !settings.environment_access_enabled;
     try {
-      const result = await saveSettings({
-        ...settings,
-        environment_access_enabled: !settings.environment_access_enabled,
-      }, false);
-      if (!result.success) {
-        setEnvironmentAccessError("Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+      const response = await authenticatedFetch("/api/settings/environment-access", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.enabled !== enabled) {
+        throw new Error(typeof result.error === "string" ? result.error : "Could not verify the saved permission.");
       }
-    } catch {
-      setEnvironmentAccessError("Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+      const updated = { ...settings, environment_access_enabled: enabled };
+      setSettings(updated);
+      onSettingsChange?.(updated);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch (error) {
+      setEnvironmentAccessError(error instanceof Error
+        ? error.message
+        : "Could not save Environment Access. Command execution remains disabled until the setting is saved.");
+      await loadSettings(userId);
     } finally {
       setEnvironmentAccessSaving(false);
     }
@@ -325,7 +337,7 @@ export function SettingsPanel({
                       Disconnect
                     </button>
                   </div>
-                  {userId && <RepoSelector userId={userId} />}
+                  {userId && <><RepoSelector userId={userId} /><EnvironmentRunnerSetup /></>}
                 </>
               ) : (
                 <button
