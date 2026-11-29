@@ -21,13 +21,13 @@ function StepDot({ step, streaming }: { step: ProgressStep; streaming: boolean }
   const stopped = step.status === "running" && !streaming;
   if (step.status === "failed") return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400" aria-hidden="true" />;
   if (step.status === "waiting") return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full border-2 border-amber-400 bg-amber-400/10" aria-hidden="true" />;
-  if (running) return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.55)]" aria-hidden="true" />;
+  if (running) return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 animate-pulse motion-reduce:animate-none rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.55)]" aria-hidden="true" />;
   if (stopped) return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full border border-ink-faint bg-transparent" aria-hidden="true" />;
   return <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full bg-ink-faint/80" aria-hidden="true" />;
 }
 
 function StateIcon({ state }: { state: "running" | "done" | "failed" | "stopped" | "waiting" }) {
-  if (state === "running") return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan" aria-hidden="true" />;
+  if (state === "running") return <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none text-cyan" aria-hidden="true" />;
   if (state === "failed") return <XCircle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />;
   if (state === "stopped") return <Clock3 className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />;
   if (state === "waiting") return <Clock3 className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />;
@@ -97,6 +97,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
         const focusable = dialog?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
         if (!focusable?.length) return;
         const first = focusable[0];
+        if (dialog && !dialog.contains(document.activeElement)) { event.preventDefault(); first.focus(); return; }
         const last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
@@ -142,7 +143,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
       >
         <StateIcon state={summary.state} />
         <span className="min-w-0 flex-1 truncate" aria-live="polite">{summary.label}</span>
-        {summary.meta && <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">{summary.meta}</span>}
+        {summary.meta && <span className="shrink-0 max-w-[42%] truncate text-[11px] tabular-nums text-ink-faint">{summary.meta}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform group-hover/progress:translate-x-0.5" aria-hidden="true" />
       </button>
 
@@ -176,7 +177,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
 
               <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2">
                 {progress.thoughtSummary && (
-                  <section aria-label="Thought summary" className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
+                  <section aria-label={ui.thought} className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
                     <div className="mb-2 flex items-center gap-2 text-cyan">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
                       <h3 className="text-xs font-bold">{ui.thought}</h3>
