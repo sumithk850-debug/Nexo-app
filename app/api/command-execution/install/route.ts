@@ -23,8 +23,11 @@ async function github(url: string, token: string, init?: RequestInit) {
   return { response, payload };
 }
 
-function failure(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+function failure(message: string, status: number, permissionRequired = false) {
+  return NextResponse.json(
+    { error: message, ...(permissionRequired ? { permissionRequired: true } : {}) },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
       }
     }
   }
-  if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository.", 403);
+  if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository. Grant this account access to the selected repository, then retry.", 403, target.response.status === 403);
   const defaultBranch = String(target.payload?.default_branch ?? "");
   if (!defaultBranch) return failure("GitHub did not return the repository default branch.", 409);
 
@@ -112,15 +115,30 @@ export async function POST(req: NextRequest) {
     return failure("Could not read the selected repository's default branch.", 503);
   }
 
-  const createdBranch = await github(`https://api.github.com/repos/${repo}/git/refs`, credential.token, {
+  const branchUrl = `https://api.github.com/repos/${repo}/git/refs`;
+  const branchBody = JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseSha });
+  let createdBranch = await github(branchUrl, credential.token, {
     method: "POST",
-    body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseSha }),
+    body: branchBody,
   });
+  if (!createdBranch.response.ok && credential.source === "github-app" && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthBranch = await github(branchUrl, oauthCredential.token, {
+        method: "POST",
+        body: branchBody,
+      });
+      if (oauthBranch.response.ok || oauthBranch.response.status === 403) {
+        credential = oauthCredential;
+        createdBranch = oauthBranch;
+      }
+    }
+  }
   if (!createdBranch.response.ok) {
     const denied = createdBranch.response.status === 403;
     return failure(denied
       ? "GitHub needs Contents: write permission to create a runner-installation branch."
-      : "Could not create a runner-installation branch.", denied ? 403 : 503);
+      : "Could not create a runner-installation branch.", denied ? 403 : 503, denied);
   }
 
   const workflowWriteUrl = `https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`;
@@ -164,6 +182,7 @@ export async function POST(req: NextRequest) {
       return failure(
         "GitHub denied writing the workflow file. Grant the connected GitHub App Contents: read/write and Workflows: read/write permissions, then refresh its repository access. If using OAuth, reconnect with the workflow scope.",
         403,
+        true,
       );
     }
     if (status === 404) {
@@ -186,31 +205,46 @@ export async function POST(req: NextRequest) {
     return failure("GitHub could not add the runner workflow to the installation branch. Check the repository permissions and retry.", 503);
   }
 
-  const pull = await github(`https://api.github.com/repos/${repo}/pulls`, credential.token, {
-    method: "POST",
-    body: JSON.stringify({
-      title: "Install KYVORIX Universal Environment Runner",
-      head: branch,
-      base: defaultBranch,
-      body: [
-        "## KYVORIX Universal Environment Runner",
-        "",
-        "This pull request adds the reusable, allowlisted GitHub Actions workflow used by KYVORIX Environment Access.",
-        "",
-        "- Runs on an ephemeral GitHub-hosted runner.",
-        "- Grants the workflow read-only repository contents permission.",
-        "- Does not receive repository secrets.",
-        "- Supports only validated task IDs (clone, install, build, lint, test, inspect and safe status checks).",
-        "- Enforces a four-hour maximum runner duration.",
-        "",
-        "Review and merge this workflow installation manually. KYVORIX will not merge this pull request.",
-      ].join("\n"),
-    }),
+  const pullUrl = `https://api.github.com/repos/${repo}/pulls`;
+  const pullBody = JSON.stringify({
+    title: "Install KYVORIX Universal Environment Runner",
+    head: branch,
+    base: defaultBranch,
+    body: [
+      "## KYVORIX Universal Environment Runner",
+      "",
+      "This pull request adds the reusable, allowlisted GitHub Actions workflow used by KYVORIX Environment Access.",
+      "",
+      "- Runs on an ephemeral GitHub-hosted runner.",
+      "- Grants the workflow read-only repository contents permission.",
+      "- Does not receive repository secrets.",
+      "- Supports only validated task IDs (clone, install, build, lint, test, inspect and safe status checks).",
+      "- Enforces a four-hour maximum runner duration.",
+      "",
+      "Review and merge this workflow installation manually. KYVORIX will not merge this pull request.",
+    ].join("\n"),
   });
+  let pull = await github(pullUrl, credential.token, {
+    method: "POST",
+    body: pullBody,
+  });
+  if (!pull.response.ok && credential.source === "github-app" && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthPull = await github(pullUrl, oauthCredential.token, {
+        method: "POST",
+        body: pullBody,
+      });
+      if (oauthPull.response.ok || oauthPull.response.status === 403) {
+        credential = oauthCredential;
+        pull = oauthPull;
+      }
+    }
+  }
   if (!pull.response.ok) {
     return failure(pull.response.status === 403
       ? "GitHub needs Pull requests: write permission to open the runner-installation review."
-      : "The workflow was added to a branch, but GitHub could not open its pull request. Review the branch manually.", pull.response.status === 403 ? 403 : 503);
+      : "The workflow was added to a branch, but GitHub could not open its pull request. Review the branch manually.", pull.response.status === 403 ? 403 : 503, pull.response.status === 403);
   }
 
   return NextResponse.json({
