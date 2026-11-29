@@ -2104,6 +2104,13 @@ export default function ChatPage() {
     // Mirror the research stages into the reply's Summary as one live step.
     const researchLang = detectProgressLanguage(query);
     const researchStartedAt = Date.now();
+    if (assistantId) {
+      updateProgress(assistantId, (previous) => setProgressHeadline(
+        previous,
+        researchLang,
+        researchLang === "si" ? "වෙබ් තොරතුරු පර්යේෂණය කරමින්" : "Researching the web"
+      ));
+    }
     const reportResearch = (status: ProgressStep["status"], detail?: string) => {
       if (!assistantId) return;
       upsertPreStep(assistantId, researchLang, {
@@ -2372,13 +2379,15 @@ export default function ChatPage() {
         for (const frame of frames) {
           const line = frame.replace(/^data: /, "").trim();
           if (!line) continue;
-          let frameData: { type?: string; event?: ActionEvent; token?: string };
+          let frameData: { type?: string; event?: ActionEvent; token?: string; summary?: string };
           try {
             frameData = JSON.parse(line);
           } catch {
             continue;
           }
-          if (frameData.type === "action" && frameData.event) {
+          if (frameData.type === "task-summary" && typeof frameData.summary === "string") {
+            updateProgress(assistantId, (previous) => setProgressHeadline(previous, toolLang, frameData.summary!));
+          } else if (frameData.type === "action" && frameData.event) {
             const incoming = frameData.event;
             setMessages((prev) => prev.map((m) =>
               m.id === assistantId
