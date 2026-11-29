@@ -160,7 +160,7 @@ export async function GET(req: NextRequest) {
           return NextResponse.json({ job }, { headers: { "Cache-Control": "no-store" } });
         }
         const runs = Array.isArray(fetched.payload?.workflow_runs) ? fetched.payload.workflow_runs : [];
-        run = runs.find((item: any) => item.name === `KYVORIX Environment ${id}`) ?? null;
+        run = runs.find((item: any) => item.display_title === `KYVORIX Environment ${id}` || item.name === `KYVORIX Environment ${id}` || String(item.display_title ?? "").includes(id)) ?? null;
       }
 
       if (run) {
