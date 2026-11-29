@@ -149,7 +149,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
                   <section aria-label="Thought summary" className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
                     <div className="mb-2 flex items-center gap-2 text-cyan">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
-                      <h3 className="text-xs font-bold uppercase tracking-[0.14em]">Thought</h3>
+                      <h3 className="text-xs font-bold">Thought</h3>
                     </div>
                     <p className="break-words text-sm leading-6 text-ink-muted">{progress.thoughtSummary}</p>
                   </section>
