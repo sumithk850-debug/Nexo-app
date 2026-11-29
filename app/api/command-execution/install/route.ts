@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
@@ -8,8 +10,7 @@ import { normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const TEMPLATE_REPOSITORY = "sumithk850-debug/Nexo-app";
-const TEMPLATE_PATH = "templates/kyvorix-environment-runner.yml";
+const TEMPLATE_FILE = "templates/kyvorix-environment-runner.yml";
 const TARGET_PATH = ".github/workflows/kyvorix-environment-runner.yml";
 
 async function github(url: string, token: string, init?: RequestInit) {
@@ -83,27 +84,15 @@ export async function POST(req: NextRequest) {
     return failure("Could not check whether the runner workflow is already installed.", 503);
   }
 
-  let template = await github(
-    `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
-    credential.token,
-  );
-  if (!template.response.ok && connection.access_token) {
-    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
-    if (oauthCredential) {
-      const oauthTemplate = await github(
-        `https://api.github.com/repos/${TEMPLATE_REPOSITORY}/contents/${TEMPLATE_PATH}`,
-        oauthCredential.token,
-      );
-      if (oauthTemplate.response.ok) {
-        credential = oauthCredential;
-        template = oauthTemplate;
-      }
-    }
+  // The trusted workflow template ships with this application. Avoid using
+  // the user's GitHub credential to read KYVORIX's own repository.
+  let workflowContent: string;
+  try {
+    workflowContent = await readFile(join(process.cwd(), TEMPLATE_FILE), "utf8");
+  } catch (error) {
+    console.error("[command-execution:install:template-read]", error instanceof Error ? error.message : "unknown");
+    return failure("The runner workflow template is missing from this KYVORIX deployment. Redeploy the application with its template file.", 503);
   }
-  if (!template.response.ok || typeof template.payload?.content !== "string") {
-    return failure("Could not load the trusted KYVORIX workflow template. Check that your GitHub connection can read the KYVORIX template repository.", 503);
-  }
-  const workflowContent = Buffer.from(template.payload.content, "base64").toString("utf8");
   if (!workflowContent.includes("KYVORIX Universal Environment Runner") || !workflowContent.includes("workflow_dispatch")) {
     return failure("The trusted runner template failed its integrity check.", 503);
   }
@@ -138,7 +127,13 @@ export async function POST(req: NextRequest) {
     const denied = createdBranch.response.status === 403;
     return failure(denied
       ? "GitHub needs Contents: write permission to create a runner-installation branch."
-      : "Could not create a runner-installation branch.", denied ? 403 : 503, denied);
+      : createdBranch.response.status === 404
+        ? "GitHub could not find the selected default branch. Refresh the repository selection and reconnect GitHub."
+        : createdBranch.response.status === 422
+          ? "GitHub rejected the installation branch because the branch name already exists or the base reference changed. Retry to generate a fresh branch."
+          : "GitHub could not create the installation branch. Check repository Contents: read/write access.",
+      denied ? 403 : createdBranch.response.status === 404 || createdBranch.response.status === 422 ? 409 : 503,
+      denied);
   }
 
   const workflowWriteUrl = `https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`;
@@ -188,13 +183,15 @@ export async function POST(req: NextRequest) {
     if (status === 404) {
       return failure(
         "GitHub could not access the installation branch or workflow path. Check that the selected repository and branch are still available, then reconnect GitHub.",
-        503,
+        403,
+        true,
       );
     }
     if (status === 422) {
       return failure(
         "GitHub rejected the workflow-file update. The installation branch may already contain a conflicting file or commit; refresh the repository selection and retry.",
         409,
+        true,
       );
     }
     console.error("[command-execution:install:workflow-write]", {
