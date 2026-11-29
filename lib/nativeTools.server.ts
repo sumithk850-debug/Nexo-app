@@ -455,7 +455,7 @@ function providerForTool(name: string): ActionProvider {
 function targetForTool(name: string, rawArgs: unknown): string {
   const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
   const target = args.path ?? args.path_prefix ?? args.table ?? args.project_id ?? args.url ?? args.query;
-  if (name === "kyvorix_run_development_tasks" && Array.isArray(args.tasks)) return args.tasks.filter((item): item is string => typeof item === "string").join(", ").slice(0, 400);
+  if (name === "kyvorix_run_development_tasks" && Array.isArray(args.tasks)) return [typeof args.repository === "string" ? args.repository : "selected repository", args.tasks.filter((item): item is string => typeof item === "string").join(", ")].join(" · ").slice(0, 400);
   return typeof target === "string" && target.trim() ? target.trim().slice(0, 400) : name;
 }
 function verifiedActionEvents(executed: Array<{ name: string; args?: unknown; result: unknown }>): ActionEvent[] {
