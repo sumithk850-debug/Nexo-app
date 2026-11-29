@@ -33,8 +33,8 @@ async function getGithubContext(userId: string, repoOverride?: string) {
     throw new Error(`Select the KYVORIX runner repository (${RUNNER_REPOSITORY}) in Settings → GitHub.`);
   }
   const credential = await resolveGithubConnectionCredential({
-    installationId: data.installation_id,
-    encryptedOAuthToken: data.access_token,
+    installationId: data?.installation_id,
+    encryptedOAuthToken: data?.access_token,
   });
   if (!credential) throw new Error("Reconnect GitHub to authorize the command runner.");
   return { token: credential.token, repo };
