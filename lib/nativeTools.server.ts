@@ -127,6 +127,7 @@ function fallbackToolTaskSummary(toolName: string, query: string): string {
     : toolName.startsWith("supabase_") ? "supabase"
     : toolName.startsWith("vercel_") ? "vercel"
     : toolName === "tavily_web_research" ? "research"
+    : toolName === "kyvorix_run_development_tasks" ? "command"
     : toolName === "wikipedia_search" ? "wikipedia"
     : "web";
   const labels = {
@@ -135,6 +136,7 @@ function fallbackToolTaskSummary(toolName: string, query: string): string {
       supabase: "Checking your Supabase data",
       vercel: "Checking your Vercel project",
       research: "Researching the web",
+      command: "Running approved development tasks",
       wikipedia: "Checking Wikipedia sources",
       web: "Reading the webpage you shared",
     },
@@ -143,6 +145,7 @@ function fallbackToolTaskSummary(toolName: string, query: string): string {
       supabase: "ඔබේ Supabase දත්ත පරීක්ෂා කරමින්",
       vercel: "ඔබේ Vercel project එක පරීක්ෂා කරමින්",
       research: "වෙබ් තොරතුරු පර්යේෂණය කරමින්",
+      command: "අනුමත development tasks ක්‍රියාත්මක කරමින්",
       wikipedia: "Wikipedia මූලාශ්‍ර පරීක්ෂා කරමින්",
       web: "ඔබ දුන් වෙබ් පිටුව කියවමින්",
     },
@@ -441,6 +444,7 @@ function providerForTool(name: string): ActionProvider {
   if (name.startsWith("github_")) return "github";
   if (name.startsWith("supabase_")) return "supabase";
   if (name.startsWith("vercel_")) return "vercel";
+  if (name === "kyvorix_run_development_tasks") return "github";
   if (name === "wikipedia_search") return "wikipedia";
   if (name === "tavily_web_research") return "research";
   if (name === "web_fetch_url") return "browser";
@@ -449,6 +453,7 @@ function providerForTool(name: string): ActionProvider {
 function targetForTool(name: string, rawArgs: unknown): string {
   const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
   const target = args.path ?? args.path_prefix ?? args.table ?? args.project_id ?? args.url ?? args.query;
+  if (name === "kyvorix_run_development_tasks" && Array.isArray(args.tasks)) return args.tasks.filter((item): item is string => typeof item === "string").join(", ").slice(0, 400);
   return typeof target === "string" && target.trim() ? target.trim().slice(0, 400) : name;
 }
 function verifiedActionEvents(executed: Array<{ name: string; args?: unknown; result: unknown }>): ActionEvent[] {
