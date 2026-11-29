@@ -416,7 +416,7 @@ async function main() {
     assert.equal(progressStatusForPhase("verifying"), "running");
     assert.equal(progressStatusForPhase("succeeded"), "done");
     assert.equal(progressStatusForPhase("failed"), "failed");
-    assert.equal(progressStatusForPhase("needs_connection"), "failed");
+    assert.equal(progressStatusForPhase("needs_connection"), "waiting", "A missing integration connection is not a completed or failed tool action");
     assert.equal(progressStatusForPhase("cancelled"), "failed");
     assert.equal(progressStatusForPhase("needs_approval"), "waiting", "Approval-required actions must never be marked complete");
     assert.equal(progressStatusForPhase("needs_connection"), "waiting", "Missing connections must remain actionable waiting states");
