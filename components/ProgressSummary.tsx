@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronRight, Clock3, Loader2, X, XCircle } from "lucide-react";
+import { Check, ChevronRight, Clock3, Loader2, Sparkles, X, XCircle } from "lucide-react";
 
 import {
   PROGRESS_UI_TEXT,
@@ -145,6 +145,15 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
               </div>
 
               <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2">
+                {progress.thoughtSummary && (
+                  <section aria-label="Thought summary" className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
+                    <div className="mb-2 flex items-center gap-2 text-cyan">
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <h3 className="text-xs font-bold uppercase tracking-[0.14em]">Thought</h3>
+                    </div>
+                    <p className="break-words text-sm leading-6 text-ink-muted">{progress.thoughtSummary}</p>
+                  </section>
+                )}
                 <ol className="m-0 list-none p-0">
                   {rows.map((step, index) => {
                     const isLast = index === rows.length - 1;
