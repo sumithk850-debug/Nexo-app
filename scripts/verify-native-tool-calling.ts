@@ -137,5 +137,7 @@ for (const modelId of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "
   assert.match(capabilitySource, new RegExp('"' + modelId + '"\\s*:'), `Tool capability must be registered for ${modelId}`);
 }
 assert.match(capabilitySource, /supportsToolCalling: true/, "Shared model capability registry enables tool calling");
-assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /file mutations are prepared as Craft file-action blocks[\s\S]*existing GitHub Approval Card workflow/, "All models receive the shared approval-card format");
+const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
+assert.match(chatRoute, /file mutations are prepared as Craft file-action blocks/, "All models receive the shared Craft file-action format");
+assert.match(chatRoute, /submitted only by the existing Approval Card workflow/, "Craft file actions must use the existing GitHub Approval Card approval workflow");
 assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /Approval Card creates a server-side proposal/, "Native read tools point to the explicit write approval workflow");
