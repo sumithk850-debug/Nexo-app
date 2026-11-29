@@ -477,7 +477,7 @@ export function formatElapsedDuration(startedAt: number, now = Date.now()): stri
   return `${Math.floor((now - startedAt) / 1000)}s`;
 }
 
-const MAX_STORED_PROGRESS_CHARS = 16_000;
+const MAX_STORED_PROGRESS_CHARS = 12_000;
 
 /**
  * Validates a Summary before it is stored with a chat message. Anything that is
@@ -491,7 +491,7 @@ export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null
   const headline = snapshot.headline;
   const thoughtSummary = snapshot.thoughtSummary;
   const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) });
-  // Drop the oldest steps if the timeline is unusually long.
+  // Preserve the opening context and newest steps when an unusually long timeline must be bounded.
   while (steps.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
     if (steps.length > 12) steps = [...steps.slice(0, 4), ...steps.slice(5)];
     else steps = steps.slice(1);
