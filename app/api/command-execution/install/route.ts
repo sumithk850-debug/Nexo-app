@@ -23,8 +23,11 @@ async function github(url: string, token: string, init?: RequestInit) {
   return { response, payload };
 }
 
-function failure(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+function failure(message: string, status: number, permissionRequired = false) {
+  return NextResponse.json(
+    { error: message, ...(permissionRequired ? { permissionRequired: true } : {}) },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
       }
     }
   }
-  if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository.", 403);
+  if (!target.response.ok) return failure("Your connected GitHub account cannot access this repository. Grant this account access to the selected repository, then retry.", 403, target.response.status === 403);
   const defaultBranch = String(target.payload?.default_branch ?? "");
   if (!defaultBranch) return failure("GitHub did not return the repository default branch.", 409);
 
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
     const denied = createdBranch.response.status === 403;
     return failure(denied
       ? "GitHub needs Contents: write permission to create a runner-installation branch."
-      : "Could not create a runner-installation branch.", denied ? 403 : 503);
+      : "Could not create a runner-installation branch.", denied ? 403 : 503, denied);
   }
 
   const workflowWriteUrl = `https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`;
@@ -164,6 +167,7 @@ export async function POST(req: NextRequest) {
       return failure(
         "GitHub denied writing the workflow file. Grant the connected GitHub App Contents: read/write and Workflows: read/write permissions, then refresh its repository access. If using OAuth, reconnect with the workflow scope.",
         403,
+        true,
       );
     }
     if (status === 404) {
@@ -210,7 +214,7 @@ export async function POST(req: NextRequest) {
   if (!pull.response.ok) {
     return failure(pull.response.status === 403
       ? "GitHub needs Pull requests: write permission to open the runner-installation review."
-      : "The workflow was added to a branch, but GitHub could not open its pull request. Review the branch manually.", pull.response.status === 403 ? 403 : 503);
+      : "The workflow was added to a branch, but GitHub could not open its pull request. Review the branch manually.", pull.response.status === 403 ? 403 : 503, pull.response.status === 403);
   }
 
   return NextResponse.json({
