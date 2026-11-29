@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
             maxRounds: 3,
             webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
             onActionEvent: (event: ActionEvent) => send({ type: "action", event }),
+            onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
           });
           send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
         } catch {
