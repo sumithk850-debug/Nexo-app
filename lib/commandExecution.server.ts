@@ -74,13 +74,25 @@ export async function queueCommandExecutionForUser(input: {
   const repo = normalizeRepositoryFullName(input.repository ?? connection.selected_repo);
   if (!repo) throw new CommandExecutionError("Choose a valid GitHub repository in owner/repository format.", 400);
 
-  const credential = await resolveGithubConnectionCredential({
+  let credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
   if (!credential) throw new CommandExecutionError("Reconnect GitHub to authorize repository access.", 409);
 
-  const repositoryResponse = await githubRequest(`https://api.github.com/repos/${repo}`, credential.token);
+  let repositoryResponse = await githubRequest(`https://api.github.com/repos/${repo}`, credential.token);
+  // An App installation token may be limited to a subset of repositories.
+  // If it cannot see this target, retry with the user's encrypted OAuth grant.
+  if (!repositoryResponse.response.ok && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauthCredential) {
+      const oauthResponse = await githubRequest(`https://api.github.com/repos/${repo}`, oauthCredential.token);
+      if (oauthResponse.response.ok) {
+        credential = oauthCredential;
+        repositoryResponse = oauthResponse;
+      }
+    }
+  }
   if (!repositoryResponse.response.ok) {
     const status = repositoryResponse.response.status;
     throw new CommandExecutionError(
