@@ -98,8 +98,22 @@ assert.match(context, /VERIFIED WRITE ACCESS/, "Verified write access is exposed
 assert.match(context, /READ-ONLY ACCESS/, "Read-only connections are not described as writable");
 assert.match(context, /existing proposal workflow/, "The model is directed to the existing user-approved write workflow");
 assert.match(read("app/api/chat/route.ts"), /GITHUB_REPOSITORY_EXECUTION_PROTOCOL/, "Every model receives the shared GitHub write protocol");
-assert.match(read("app/api/chat/route.ts"), /commit\/push requires the user to approve the exact proposal/, "The model must preserve proposal approval");
+assert.ok(read("app/api/chat/route.ts").includes("do not commit/push until the user approves that exact card"), "The model must preserve proposal approval");
 assert.match(native, /isRepositoryQuestion\(latest\)/, "Repository questions (including Sinhala) reach the repository tools");
 assert.match(native, /\[\\u0D80-\\u0DFF\]\/\.test\(value\) && isRepositoryQuestion\(value\)/);
 
 console.log("GitHub repository context checks passed: question detection, automatic file reads, large repositories, and honest connection status.");
+
+
+const installRoute = read("app/api/command-execution/install/route.ts");
+const oauthLogin = read("app/api/github/login/route.ts");
+const oauthCallback = read("app/api/github/callback/route.ts");
+const permissionUi = read("components/EnvironmentRunnerSetup.tsx");
+assert.ok(installRoute.includes("readFile(join(process.cwd(), TEMPLATE_FILE)"), "Runner install reads the bundled trusted template");
+assert.doesNotMatch(installRoute, /TEMPLATE_REPOSITORY/, "Runner install does not require cross-repository template access");
+assert.ok(oauthLogin.includes("repo workflow read:user"), "OAuth requests the workflow scope");
+assert.ok(oauthCallback.includes("selected_repo: existingConnection?.selected_repo"), "OAuth reconnect preserves the selected repository");
+assert.ok(oauthCallback.includes("installation_id: existingConnection?.installation_id"), "OAuth reconnect preserves the App installation");
+assert.ok(permissionUi.includes("Update GitHub App permissions"), "Permission recovery offers App installation settings");
+assert.ok(permissionUi.includes("Workflows — Read and write"), "Permission recovery explains Workflows permission");
+assert.ok(!permissionUi.includes("Save GitHub Token Securely") && !permissionUi.includes("personal-access-tokens/new"), "Retired PAT UI is not shown");

@@ -60,6 +60,11 @@ export async function GET(req: NextRequest) {
     const githubUsername = githubUser.login ?? "unknown";
 
     const supabase = getSupabaseAdmin();
+    const { data: existingConnection } = await supabase
+      .from("github_connections")
+      .select("selected_repo, installation_id")
+      .eq("user_id", userId)
+      .maybeSingle();
     const { error: upsertError } = await supabase
       .from("github_connections")
       .upsert(
@@ -67,6 +72,8 @@ export async function GET(req: NextRequest) {
           user_id: userId,
           github_username: githubUsername,
           access_token: encryptGithubToken(accessToken),
+          selected_repo: existingConnection?.selected_repo ?? null,
+          installation_id: existingConnection?.installation_id ?? null,
           connected_at: new Date().toISOString(),
         },
         { onConflict: "user_id" }
