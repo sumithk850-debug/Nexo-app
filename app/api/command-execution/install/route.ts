@@ -123,18 +123,67 @@ export async function POST(req: NextRequest) {
       : "Could not create a runner-installation branch.", denied ? 403 : 503);
   }
 
-  const createdFile = await github(`https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`, credential.token, {
-    method: "PUT",
-    body: JSON.stringify({
-      message: "Add KYVORIX universal environment runner",
-      content: Buffer.from(workflowContent, "utf8").toString("base64"),
-      branch,
-    }),
+  const workflowWriteUrl = `https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`;
+  const workflowWriteBody = JSON.stringify({
+    message: "Add KYVORIX universal environment runner",
+    content: Buffer.from(workflowContent, "utf8").toString("base64"),
+    branch,
   });
+  let createdFile = await github(workflowWriteUrl, credential.token, {
+    method: "PUT",
+    body: workflowWriteBody,
+  });
+
+  // GitHub App installation tokens can read/create branches but still lack
+  // the separate Workflows permission required to write .github/workflows.
+  // If an encrypted OAuth credential is also connected, try it before failing.
+  if (!createdFile.response.ok && credential.source === "github-app" && connection.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({
+      encryptedOAuthToken: connection.access_token,
+    });
+    if (oauthCredential) {
+      const oauthFile = await github(workflowWriteUrl, oauthCredential.token, {
+        method: "PUT",
+        body: workflowWriteBody,
+      });
+      if (oauthFile.response.ok) {
+        credential = oauthCredential;
+        createdFile = oauthFile;
+      } else {
+        createdFile = oauthFile;
+      }
+    }
+  }
+
   if (!createdFile.response.ok) {
-    return failure(createdFile.response.status === 403
-      ? "GitHub needs Contents: write permission to add the runner workflow."
-      : "Could not add the runner workflow to the installation branch.", createdFile.response.status === 403 ? 403 : 503);
+    const status = createdFile.response.status;
+    const githubMessage = typeof createdFile.payload?.message === "string"
+      ? createdFile.payload.message.slice(0, 180)
+      : "";
+    if (status === 403) {
+      return failure(
+        "GitHub denied writing the workflow file. Grant the connected GitHub App Contents: read/write and Workflows: read/write permissions, then refresh its repository access. If using OAuth, reconnect with the workflow scope.",
+        403,
+      );
+    }
+    if (status === 404) {
+      return failure(
+        "GitHub could not access the installation branch or workflow path. Check that the selected repository and branch are still available, then reconnect GitHub.",
+        503,
+      );
+    }
+    if (status === 422) {
+      return failure(
+        "GitHub rejected the workflow-file update. The installation branch may already contain a conflicting file or commit; refresh the repository selection and retry.",
+        409,
+      );
+    }
+    console.error("[command-execution:install:workflow-write]", {
+      status,
+      message: githubMessage || "No GitHub error message returned",
+      repository: repo,
+    });
+    return failure("GitHub could not add the runner workflow to the installation branch. Check the repository permissions and retry.", 503);
   }
 
   const pull = await github(`https://api.github.com/repos/${repo}/pulls`, credential.token, {
