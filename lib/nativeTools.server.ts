@@ -101,12 +101,12 @@ function taskSummaryFromPayload(payload: any, useGemini: boolean): string | unde
     ? payload?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("")
     : payload?.choices?.[0]?.message?.content;
   if (typeof raw !== "string") return undefined;
-  const match = raw.match(/<kyvorix-summary>([\\s\\S]*?)<\\/kyvorix-summary>/i);
+  const match = raw.match(/<kyvorix-summary>([\s\S]*?)<\/kyvorix-summary>/i);
   return match ? cleanHeadline(match[1]) : undefined;
 }
 
 function fallbackToolTaskSummary(toolName: string, query: string): string {
-  const sinhala = /[\\u0D80-\\u0DFF]/.test(query);
+  const sinhala = /[\u0D80-\u0DFF]/.test(query);
   const category = toolName.startsWith("github_") ? "github"
     : toolName.startsWith("supabase_") ? "supabase"
     : toolName.startsWith("vercel_") ? "vercel"
