@@ -8,7 +8,7 @@
 // written by a model, so a step can never claim something that did not happen.
 
 export type ProgressLanguage = "si" | "en";
-export type ProgressStepStatus = "running" | "done" | "failed";
+export type ProgressStepStatus = "running" | "done" | "failed" | "waiting";
 export type ProgressStepKey =
   | "send"
   | "plan"
@@ -101,6 +101,10 @@ export const PROGRESS_UI_TEXT: Record<
     working: string;
     stopped: string;
     failed: string;
+    waiting: string;
+    thought: string;
+    stepFailed: string;
+    stepWaiting: string;
     stepsDone: (count: number, seconds: number | null) => string;
     open: string;
   }
@@ -111,6 +115,10 @@ export const PROGRESS_UI_TEXT: Record<
     working: "Working on it…",
     stopped: "Stopped",
     failed: "Something needs attention",
+    waiting: "Waiting for your approval or connection",
+    thought: "Thought",
+    stepFailed: "Failed",
+    stepWaiting: "Waiting",
     stepsDone: (count, seconds) => `${count} ${count === 1 ? "step" : "steps"}${seconds !== null ? ` · ${seconds}s` : ""}`,
     open: "Show the steps",
   },
@@ -120,6 +128,10 @@ export const PROGRESS_UI_TEXT: Record<
     working: "වැඩේ කරමින්…",
     stopped: "නතර කළා",
     failed: "අවධානය අවශ්‍ය දෙයක් තියෙනවා",
+    waiting: "ඔබේ අනුමැතිය හෝ සම්බන්ධතාව බලාපොරොත්තුවෙන්",
+    thought: "සිතීමේ සාරාංශය",
+    stepFailed: "අසාර්ථකයි",
+    stepWaiting: "බලාපොරොත්තුවෙන්",
     stepsDone: (count, seconds) => `පියවර ${count}ක්${seconds !== null ? ` · තත්පර ${seconds}` : ""}`,
     open: "පියවර බලන්න",
   },
@@ -132,9 +144,9 @@ export const PROGRESS_UI_TEXT: Record<
 export const PROGRESS_MARKER_OPEN = "<kyvorix-progress>";
 export const PROGRESS_MARKER_CLOSE = "</kyvorix-progress>";
 
-const MAX_STEPS = 24;
+const MAX_STEPS = 48;
 const MAX_HEADLINE_CHARS = 140;
-const STATUSES = new Set<string>(["running", "done", "failed"]);
+const STATUSES = new Set<string>(["running", "done", "failed", "waiting"]);
 const KEYS = new Set<string>([
   "send", "plan", "read", "continue", "research", "links", "images", "preview", "github",
   "context", "wikipedia", "news", "tools", "tool", "connect", "answer",
@@ -381,8 +393,9 @@ export function setProgressThoughtSummary(
  */
 export function progressStatusForPhase(phase: string): ProgressStepStatus | null {
   if (phase === "running" || phase === "verifying") return "running";
-  if (phase === "succeeded" || phase === "needs_approval") return "done";
-  if (phase === "failed" || phase === "cancelled" || phase === "needs_connection") return "failed";
+  if (phase === "succeeded") return "done";
+  if (phase === "needs_approval" || phase === "needs_connection") return "waiting";
+  if (phase === "failed" || phase === "cancelled") return "failed";
   return null;
 }
 
@@ -412,8 +425,9 @@ export function withoutLocalSendStep(progress: MessageProgress | undefined): Mes
 export interface ProgressSummary {
   /** Text for the collapsed one-line view. */
   label: string;
-  state: "running" | "done" | "failed" | "stopped";
+  state: "running" | "done" | "failed" | "stopped" | "waiting";
   count: number;
+  meta?: string;
 }
 
 /**
@@ -424,28 +438,33 @@ export interface ProgressSummary {
 export function summarizeProgress(
   progress: MessageProgress,
   streaming: boolean,
-  labelLang: ProgressLanguage = progress.lang
+  labelLang: ProgressLanguage = progress.lang,
+  now = Date.now()
 ): ProgressSummary {
   const steps = progress.steps;
   const ui = PROGRESS_UI_TEXT[labelLang];
   const labelFor = (step: ProgressStep) =>
     labelLang === progress.lang ? step.label : progressLabel(step.key, labelLang, step.arg);
   const failed = steps.some((step) => step.status === "failed");
-  // When the model described its task, that sentence is the headline.
+  const waiting = steps.some((step) => step.status === "waiting");
   const headline = progress.headline;
+  const startedAt = steps.length ? Math.min(...steps.map((step) => step.startedAt)) : 0;
+  const endedAt = steps.length
+    ? Math.max(...steps.map((step) => step.endedAt ?? (streaming ? now : step.startedAt)))
+    : 0;
+  const seconds = steps.length && endedAt > startedAt ? Math.max(1, Math.round((endedAt - startedAt) / 1000)) : null;
+  const meta = steps.length ? ui.stepsDone(steps.length, seconds) : undefined;
+  if (failed) return { label: headline ?? ui.failed, state: "failed", count: steps.length, ...(meta ? { meta } : {}) };
+  if (waiting) return { label: headline ?? ui.waiting, state: "waiting", count: steps.length, ...(meta ? { meta } : {}) };
   if (streaming) {
     const running = [...steps].reverse().find((step) => step.status === "running") ?? steps[steps.length - 1];
-    return { label: headline ?? (running ? labelFor(running) : ui.working), state: "running", count: steps.length };
+    return { label: headline ?? (running ? labelFor(running) : ui.working), state: "running", count: steps.length, ...(meta ? { meta } : {}) };
   }
-  const startedAt = steps.length ? Math.min(...steps.map((step) => step.startedAt)) : 0;
-  const endedAt = steps.length ? Math.max(...steps.map((step) => step.endedAt ?? step.startedAt)) : 0;
-  const seconds = steps.length && endedAt > startedAt ? Math.max(1, Math.round((endedAt - startedAt) / 1000)) : null;
-  if (failed) return { label: headline ?? ui.failed, state: "failed", count: steps.length };
   const stoppedMidway = steps.some((step) => step.status === "running");
-  if (stoppedMidway) return { label: headline ?? ui.stopped, state: "stopped", count: steps.length };
-  return { label: headline ?? ui.stepsDone(steps.length, seconds), state: "done", count: steps.length };
+  if (stoppedMidway) return { label: headline ?? ui.stopped, state: "stopped", count: steps.length, ...(meta ? { meta } : {}) };
+  const fallback = headline ?? (steps.length ? ui.stepsDone(steps.length, seconds) : progress.thoughtSummary ? ui.thought : ui.working);
+  return { label: fallback, state: "done", count: steps.length, ...(meta ? { meta } : {}) };
 }
-
 export function formatStepDuration(step: ProgressStep): string | null {
   if (step.endedAt === undefined) return null;
   const ms = step.endedAt - step.startedAt;
@@ -453,7 +472,12 @@ export function formatStepDuration(step: ProgressStep): string | null {
   return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
 }
 
-const MAX_STORED_PROGRESS_CHARS = 12_000;
+export function formatElapsedDuration(startedAt: number, now = Date.now()): string | null {
+  if (!Number.isFinite(startedAt) || !Number.isFinite(now) || now < startedAt) return null;
+  return `${Math.floor((now - startedAt) / 1000)}s`;
+}
+
+const MAX_STORED_PROGRESS_CHARS = 16_000;
 
 /**
  * Validates a Summary before it is stored with a chat message. Anything that is
@@ -469,7 +493,8 @@ export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null
   const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) });
   // Drop the oldest steps if the timeline is unusually long.
   while (steps.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
-    steps = steps.slice(1);
+    if (steps.length > 12) steps = [...steps.slice(0, 4), ...steps.slice(5)];
+    else steps = steps.slice(1);
   }
   const result = build();
   return JSON.stringify(result).length <= MAX_STORED_PROGRESS_CHARS ? result : null;
