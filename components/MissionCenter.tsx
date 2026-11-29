@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CheckCircle2, Clock3, Loader2, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
+import { CommandExecutionPanel } from "./CommandExecutionPanel";
 
 type MissionStep = { title: string; instruction: string };
 type StepResult = { title: string; output: string; completedAt: string };
@@ -150,6 +151,7 @@ export function MissionCenter() {
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+        <CommandExecutionPanel />
         <Link href="/" className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-ink-muted transition hover:bg-panel hover:text-ink">
           <ArrowLeft className="h-4 w-4" /> Back to chat
         </Link>
