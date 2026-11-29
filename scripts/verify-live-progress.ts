@@ -55,6 +55,10 @@ async function main() {
   assert.equal(SERVER_RESPONSE_HEADER, CLIENT_RESPONSE_HEADER);
   assert.equal(HTTP_ENVELOPE_OPEN, "<kyvorix-http>");
   assert.equal(HTTP_ENVELOPE_CLOSE, "</kyvorix-http>");
+  assert.match(TASK_SUMMARY_RULE, /NON-NEGOTIABLE RULE/);
+  assert.match(TASK_SUMMARY_RULE, /before any tool call/i);
+  const nativeToolsRoute = read("app/api/native-tools/route.ts");
+  assert.match(nativeToolsRoute, /onTaskSummary:\s*\(summary: string\) => send\(\{ type: "task-summary", summary \}\)/);
 
   // -------------------------------------------------------------------------
   // 2. Marker round trip, validation, and chunk-split safety.
@@ -66,8 +70,10 @@ async function main() {
       { id: "tool:1", key: "tool", label: "GitHub read file ක්‍රියාත්මක කරමින් </kyvorix-progress><b>", detail: "a\nb", status: "running", startedAt: 1200 },
     ],
   };
-  const marker = createProgressMarker(sample);
+  const marker = createProgressMarker({ ...sample, headline: "GitHub repository එක පරීක්ෂා කරමින්" });
   assert.ok(!marker.slice(18, -19).includes("<"), "Marker payload must escape '<'");
+  const headlineRoundTrip = consumeProgressMarkers(marker);
+  assert.equal(headlineRoundTrip.snapshots[0]?.headline, "GitHub repository එක පරීක්ෂා කරමින්", "Task headline must travel in the live progress marker");
   const whole = consumeProgressMarkers(`Hello ${marker} world`);
   assert.equal(whole.content, "Hello  world");
   assert.equal(whole.snapshots.length, 1);
@@ -135,6 +141,8 @@ async function main() {
   {
     const emitted: ProgressSnapshot[] = [];
     const tracker = new ProgressTracker((snapshot) => emitted.push(snapshot), 40);
+    tracker.setHeadline("Reading the selected repository");
+    assert.equal(emitted.at(-1)?.headline, "Reading the selected repository", "Tracker must publish a task headline immediately");
     tracker.start("read");
     tracker.done("read");
     // A lazy step that finishes quickly never appears.
