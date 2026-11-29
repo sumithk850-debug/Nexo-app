@@ -98,7 +98,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
     if (list) list.scrollTop = list.scrollHeight;
   }, [open, streaming, stepCount]);
 
-  if (stepCount === 0 && !headline) return null;
+  if (stepCount === 0 && !headline && !progress.thoughtSummary) return null;
 
   return (
     <>
