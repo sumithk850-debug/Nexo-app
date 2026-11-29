@@ -6,9 +6,10 @@ import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githu
 import {
   ENVIRONMENT_ACCESS_DISABLED_MESSAGE,
   normalizeCommandTasks,
+  normalizeRepositoryFullName,
 } from "@/lib/commandExecutionPolicy";
 
-const RUNNER_REPOSITORY = process.env.KYVORIX_COMMAND_RUNNER_REPOSITORY ?? "sumithk850-debug/Nexo-app";
+const RUNNER_WORKFLOW = ".github/workflows/kyvorix-environment-runner.yml";
 
 export class CommandExecutionError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -29,18 +30,20 @@ async function githubRequest(url: string, token: string, init?: RequestInit) {
 }
 
 /**
- * The shared server-side gate used by both chat tools and the authenticated API.
- * The model supplies task IDs only; shell strings never cross this boundary.
+ * Shared command dispatcher used by every model. It validates the user's
+ * opt-in, obtains that user's GitHub credential, verifies repository access,
+ * and dispatches only a fixed task-ID list to a workflow installed in that repo.
  */
 export async function queueCommandExecutionForUser(input: {
   userId: string;
   tasks: unknown;
+  repository?: unknown;
   title?: string;
   idempotencyKey?: string | null;
 }) {
   const tasks = normalizeCommandTasks(input.tasks);
   if (!tasks) {
-    throw new CommandExecutionError("Choose one or more approved development tasks. Arbitrary shell commands are not accepted.", 400);
+    throw new CommandExecutionError("Choose one or more approved development task IDs. Arbitrary shell commands are not accepted.", 400);
   }
 
   const admin = getSupabaseAdmin();
@@ -65,17 +68,33 @@ export async function queueCommandExecutionForUser(input: {
     .maybeSingle();
   if (connectionError) throw new CommandExecutionError("Could not read the connected GitHub account.", 503);
   if (!connection?.selected_repo) {
-    throw new CommandExecutionError("Connect GitHub and select the KYVORIX repository before running commands.", 409);
+    throw new CommandExecutionError("Connect GitHub and select a repository before running development tasks.", 409);
   }
-  if (connection.selected_repo.toLowerCase() !== RUNNER_REPOSITORY.toLowerCase()) {
-    throw new CommandExecutionError(`Select the KYVORIX runner repository (${RUNNER_REPOSITORY}) in Settings → GitHub.`, 409);
-  }
+
+  const repo = normalizeRepositoryFullName(input.repository ?? connection.selected_repo);
+  if (!repo) throw new CommandExecutionError("Choose a valid GitHub repository in owner/repository format.", 400);
 
   const credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
-  if (!credential) throw new CommandExecutionError("Reconnect GitHub to authorize the command runner.", 409);
+  if (!credential) throw new CommandExecutionError("Reconnect GitHub to authorize repository access.", 409);
+
+  const repositoryResponse = await githubRequest(`https://api.github.com/repos/${repo}`, credential.token);
+  if (!repositoryResponse.response.ok) {
+    const status = repositoryResponse.response.status;
+    throw new CommandExecutionError(
+      status === 404 || status === 403
+        ? "This repository is not accessible through your connected GitHub account or App installation. Check repository access and reconnect if needed."
+        : `GitHub could not verify repository access (HTTP ${status}).`,
+      status === 404 || status === 403 ? 403 : 503,
+    );
+  }
+
+  const defaultBranch = typeof repositoryResponse.payload?.default_branch === "string"
+    ? repositoryResponse.payload.default_branch
+    : "";
+  if (!defaultBranch) throw new CommandExecutionError("GitHub did not return a default branch for this repository.", 409);
 
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   if (idempotencyKey && !/^[A-Za-z0-9:_-]{8,120}$/.test(idempotencyKey)) {
@@ -97,7 +116,7 @@ export async function queueCommandExecutionForUser(input: {
     .select("id", { count: "exact", head: true })
     .eq("user_id", input.userId)
     .in("status", ["queued", "running"]);
-  if (countError) throw new CommandExecutionError("Could not check the active command limit.", 503);
+  if (countError) throw new CommandExecutionError("Could not check the active task limit.", 503);
   if ((count ?? 0) >= 1) {
     throw new CommandExecutionError("One command task is already active. Wait for it to finish before starting another.", 429);
   }
@@ -110,12 +129,12 @@ export async function queueCommandExecutionForUser(input: {
       id,
       user_id: input.userId,
       idempotency_key: idempotencyKey,
-      repo_full_name: connection.selected_repo,
+      repo_full_name: repo,
       tasks,
       title: title || "Development task",
       status: "queued",
     })
-    .select("id,title,tasks,status,created_at")
+    .select("id,title,tasks,repo_full_name,status,created_at")
     .single();
 
   if (insertError || !job) {
@@ -126,29 +145,37 @@ export async function queueCommandExecutionForUser(input: {
   }
 
   const workflow = await githubRequest(
-    `https://api.github.com/repos/${RUNNER_REPOSITORY}/contents/.github/workflows/kyvorix-command-runner.yml`,
+    `https://api.github.com/repos/${repo}/contents/${RUNNER_WORKFLOW}`,
     credential.token,
   );
   if (!workflow.response.ok) {
+    const message = `Install the KYVORIX workflow template at ${RUNNER_WORKFLOW} on the repository default branch, then try again.`;
     await admin.from("command_execution_jobs").update({
       status: "failed",
-      last_error: "The KYVORIX command runner workflow is not installed on the repository default branch.",
+      last_error: message,
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq("id", id);
-    throw new CommandExecutionError("The KYVORIX command runner workflow is not installed on the selected repository's default branch yet.", 409);
+    throw new CommandExecutionError(message, 409);
   }
 
-  const dispatch = await githubRequest(`https://api.github.com/repos/${RUNNER_REPOSITORY}/dispatches`, credential.token, {
-    method: "POST",
-    body: JSON.stringify({ event_type: "kyvorix-command", client_payload: { job_id: id, tasks } }),
-  });
+  const dispatch = await githubRequest(
+    `https://api.github.com/repos/${repo}/actions/workflows/kyvorix-environment-runner.yml/dispatches`,
+    credential.token,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ref: defaultBranch,
+        inputs: { job_id: id, tasks: tasks.join(",") },
+      }),
+    },
+  );
 
   if (dispatch.response.status !== 204) {
     const status = dispatch.response.status;
     const message = status === 403
-      ? "GitHub command dispatch is not permitted. The connected GitHub App needs Contents: write permission for this repository."
-      : `GitHub rejected the command dispatch (HTTP ${status}).`;
+      ? "The connected GitHub App needs Actions: write permission on this repository to start the isolated runner."
+      : `GitHub rejected the runner dispatch (HTTP ${status}).`;
     await admin.from("command_execution_jobs").update({
       status: "failed",
       last_error: message,
