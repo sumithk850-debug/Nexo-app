@@ -193,13 +193,13 @@ export async function buildGithubContext(
     const contextBlock = isRepositoryQuestion(latestUserMessage)
       ? "\n\nGITHUB IS NOT CONNECTED for this user. If they ask about their repository or code, tell them plainly to open Integrations → GitHub and connect it (then choose a repository). Do not invent repository contents."
       : "";
-    return { connected: false, repoFullName: null, contextBlock, fetchedFilePaths: [] };
+    return { connected: false, repoFullName: null, canWrite: null, contextBlock, fetchedFilePaths: [] };
   }
   if (!connection.selected_repo) {
     const contextBlock = isRepositoryQuestion(latestUserMessage)
       ? `\n\nGITHUB IS CONNECTED${connection.github_username ? ` (account: ${connection.github_username})` : ""} but NO REPOSITORY IS SELECTED. If the user asks about their repository or code, tell them to open Integrations → GitHub and pick the repository they want you to work on. Do not say GitHub is not connected, and do not invent repository contents.`
       : "";
-    return { connected: true, repoFullName: null, contextBlock, fetchedFilePaths: [] };
+    return { connected: true, repoFullName: null, canWrite: null, contextBlock, fetchedFilePaths: [] };
   }
 
   const repoFullName = connection.selected_repo;
