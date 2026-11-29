@@ -28,13 +28,23 @@ async function getGithubContext(userId: string, repoOverride?: string) {
   const repo = normalizeRepositoryFullName(repoOverride ?? data?.selected_repo);
   if (!repo) throw new Error("Connect GitHub and select an authorized repository before running commands.");
 
-  const credential = await resolveGithubConnectionCredential({
+  let credential = await resolveGithubConnectionCredential({
     installationId: data?.installation_id,
     encryptedOAuthToken: data?.access_token,
   });
   if (!credential) throw new Error("Reconnect GitHub to authorize the command runner.");
 
-  const access = await githubJson(`https://api.github.com/repos/${repo}`, credential.token);
+  let access = await githubJson(`https://api.github.com/repos/${repo}`, credential.token);
+  if (!access.response.ok && data?.access_token) {
+    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: data.access_token });
+    if (oauthCredential) {
+      const oauthAccess = await githubJson(`https://api.github.com/repos/${repo}`, oauthCredential.token);
+      if (oauthAccess.response.ok) {
+        credential = oauthCredential;
+        access = oauthAccess;
+      }
+    }
+  }
   if (!access.response.ok) throw new Error("This repository is not accessible through your connected GitHub account or App installation.");
   return { token: credential.token, repo };
 }
