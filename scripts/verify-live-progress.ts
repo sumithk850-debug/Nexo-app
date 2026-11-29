@@ -576,9 +576,13 @@ async function main() {
     assert.match(migration, /messages_progress_size_check/);
     assert.doesNotMatch(migration, /drop |delete |truncate /i, "The migration must not remove data");
 
-    // The unbreakable task-summary rule reaches every model, but only opted-in browsers.
-    assert.match(route, /if \(progress\.live && !isAutomaticContinuation\) \{\s*systemPrompt \+= TASK_SUMMARY_RULE;/, "Every model must receive the task-summary rule when the browser understands it");
-    assert.ok(route.indexOf("systemPrompt += TASK_SUMMARY_RULE") > route.indexOf("NATIVE TOOL RESULT RULE"), "The rule is appended last so it is the most recent instruction");
+    // The unbreakable task-summary rule is placed before native tool planning.
+    const taskRuleIndex = route.indexOf("systemPrompt = `${TASK_SUMMARY_RULE}");
+    const nativeToolPlanningIndex = route.indexOf("runNativeToolLoop({");
+    assert.ok(taskRuleIndex >= 0 && taskRuleIndex < nativeToolPlanningIndex, "The task-summary rule must reach the model before native tool planning");
+    assert.match(route, /onTaskSummary:\s*progress\.live && !isAutomaticContinuation/);
+    const nativeToolSource = read("lib/nativeTools.server.ts");
+    assert.match(nativeToolSource, /input\.onTaskSummary \? TASK_SUMMARY_RULE/, "Native tool preflight must receive the same mandatory rule");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
     assert.match(bubble, /message\.progress\.thoughtSummary/, "Thought-only progress must render its summary panel");
