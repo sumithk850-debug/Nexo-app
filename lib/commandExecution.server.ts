@@ -6,7 +6,6 @@ import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githu
 import {
   ENVIRONMENT_ACCESS_DISABLED_MESSAGE,
   normalizeCommandTasks,
-  type CommandTaskId,
 } from "@/lib/commandExecutionPolicy";
 
 const RUNNER_REPOSITORY = process.env.KYVORIX_COMMAND_RUNNER_REPOSITORY ?? "sumithk850-debug/Nexo-app";
