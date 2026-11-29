@@ -17,6 +17,8 @@ import { buildToolDocumentationContext } from "@/lib/toolDocumentation";
 import { validateToolCall, verifyToolResult, type ToolDefinitionLike } from "@/lib/toolCallGuard";
 import { getModelToolCapability } from "@/lib/modelToolCapabilities";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
+import { queueCommandExecutionForUser, CommandExecutionError } from "@/lib/commandExecution.server";
+import { normalizeCommandTasks } from "@/lib/commandExecutionPolicy";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
 export type NativeToolDefinition = ToolDefinitionLike;
@@ -60,6 +62,19 @@ const WEB_FETCH_TOOL: NativeToolDefinition = {
   name: "web_fetch_url",
   description: "Open one public HTTP or HTTPS webpage and return its title, extracted text and a list of its links, so you can open a promising link (a repository, folder, profile or article) with another call. Never use this for localhost, private networks, credentials, or internal services.",
   parameters: { type: "object", properties: { url: { type: "string", description: "A complete public http or https URL." } }, required: ["url"], additionalProperties: false },
+};
+const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
+  name: "kyvorix_run_development_tasks",
+  description: "Run one or more approved development tasks in the isolated KYVORIX GitHub Actions runner. This tool accepts only task IDs: build, lint, live-progress, action-engine, durable-missions, git-status, diff-check. Never invent shell commands or pass command strings. Environment Access must be ON in Settings. GitHub pushes, Main merges and production deployments are never performed by this tool and require separate approval.",
+  parameters: {
+    type: "object",
+    properties: {
+      tasks: { type: "array", items: { type: "string" }, description: "One to seven approved task IDs: build, lint, live-progress, action-engine, durable-missions, git-status, diff-check." },
+      title: { type: "string", description: "Short task label, maximum 120 characters." }
+    },
+    required: ["tasks"],
+    additionalProperties: false
+  },
 };
 const TAVILY_SEARCH_TOOL: NativeToolDefinition = {
   name: "tavily_web_research",
@@ -137,6 +152,7 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
   const definitions: NativeToolDefinition[] = [WEB_FETCH_TOOL, ...GITHUB_PUBLIC_TOOLS];
   if (process.env.TAVILY_API_KEY) definitions.push(TAVILY_SEARCH_TOOL);
   if (!userId) return definitions;
+  definitions.push(COMMAND_EXECUTION_TOOL);
   const admin = getSupabaseAdmin();
   const [github, supabase, vercel, wikipediaEnabled] = await Promise.all([
     githubEnabled ? admin.from("github_connections").select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle() : Promise.resolve({ data: null, error: null }),
@@ -264,6 +280,27 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       return { ok: true, results: results.slice(0, 3).map(({ title, url, extract }) => ({ title, url, extract: extract.slice(0, 2500) })) };
     }
     if (!userId) throw new Error("Sign in is required for this integration tool.");
+
+    if (name === "kyvorix_run_development_tasks") {
+      const tasks = normalizeCommandTasks(args.tasks);
+      if (!tasks) return { ok: false, error: "Choose one or more approved development task IDs. Arbitrary shell commands are not accepted." };
+      try {
+        const queued = await queueCommandExecutionForUser({
+          userId,
+          tasks,
+          title: typeof args.title === "string" ? args.title : undefined,
+        });
+        return {
+          ok: true,
+          job: queued.job,
+          reused: queued.reused,
+          message: "The approved development task was queued in the isolated GitHub Actions runner. Check Mission Control for its live status.",
+        };
+      } catch (error) {
+        if (error instanceof CommandExecutionError) return { ok: false, error: error.message, status: error.status };
+        throw error;
+      }
+    }
 
     if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix);
     if (name === "github_read_file") return await githubReadFile(userId, args.path);
