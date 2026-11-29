@@ -189,9 +189,8 @@ export async function POST(req: NextRequest) {
     }
     if (status === 422) {
       return failure(
-        "GitHub rejected the workflow-file update. The installation branch may already contain a conflicting file or commit; refresh the repository selection and retry.",
+        "GitHub rejected the workflow-file update because the target path or branch state conflicts with an existing file. Refresh the repository selection and retry.",
         409,
-        true,
       );
     }
     console.error("[command-execution:install:workflow-write]", {
