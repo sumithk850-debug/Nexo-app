@@ -14,7 +14,7 @@ for (const model of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "cr
 assert.ok(capabilities.includes("supportsToolCalling: true"));
 assert.ok(native.includes("Approval Card creates a server-side proposal"));
 assert.ok(protocol.includes("Craft file-action format consumed by KYVORIX"));
-assert.ok(protocol.includes("only the user's explicit approval can commit/push"));
+assert.ok(protocol.includes("do not commit/push until the user approves that exact card"));
 assert.ok(install.includes("readFile(join(process.cwd(), TEMPLATE_FILE)"));
 assert.ok(!install.includes("TEMPLATE_REPOSITORY"));
 assert.ok(login.includes("repo workflow read:user"));
