@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "incremental": false,
+    "plugins": [],
+    "rootDir": "..",
+    "outDir": "../.tmp-github-commit-flow-test"
+  },
+  "include": [
+    "verify-github-commit-flow.ts",
+    "../app/api/github/commit/route.ts"
+  ],
+  "exclude": ["../node_modules"]
+}

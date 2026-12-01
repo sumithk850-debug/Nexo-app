@@ -1,9 +1,8 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
-  createInstallationAccessToken,
   githubApiHeaders,
-  isGitHubAppConfigured,
+  resolveGithubConnectionCredential,
 } from "@/lib/githubApp.server";
 import {
   checkGithubOAuthRepositoryWrite,
@@ -189,30 +188,27 @@ export async function POST(req: NextRequest) {
   // repositories, so a successful token exchange alone does not prove this
   // repository is in scope; 403/404 reads below safely fall back to verified
   // OAuth access before any repository mutation is attempted.
-  let serverToken: string | null = null;
-  let credentialSource: "github-app" | "oauth" | null = null;
-  if (connection.installation_id && isGitHubAppConfigured()) {
-    try {
-      serverToken = (await createInstallationAccessToken(connection.installation_id)).token;
-      credentialSource = "github-app";
-    } catch {
-      // Fall through to the user's encrypted OAuth connection below.
-    }
+  // Use the same credential resolver as the proposal step (App installation
+  // token first, encrypted OAuth connection as the fallback) so both routes
+  // always pick the same credential for the same user.
+  const credential = await resolveGithubConnectionCredential({
+    installationId: connection.installation_id,
+    encryptedOAuthToken: connection.access_token,
+  });
+  if (!credential) {
+    return json(
+      {
+        error: "GitHub needs to be reconnected before repository changes can be approved.",
+        needsWriteAccess: true,
+      },
+      409
+    );
   }
+  let serverToken: string = credential.token;
+  let credentialSource: "github-app" | "oauth" = credential.source;
 
-  if (!serverToken) {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    if (!oauthToken) {
-      return json(
-        {
-          error: "GitHub needs to be reconnected before repository changes can be approved.",
-          needsWriteAccess: true,
-        },
-        409
-      );
-    }
-
-    const oauthWriteCheck = await checkGithubOAuthRepositoryWrite(oauthToken, connection.selected_repo);
+  if (credentialSource === "oauth") {
+    const oauthWriteCheck = await checkGithubOAuthRepositoryWrite(serverToken, connection.selected_repo);
     if (!oauthWriteCheck.canWrite) {
       return json(
         {
@@ -222,8 +218,6 @@ export async function POST(req: NextRequest) {
         403
       );
     }
-    serverToken = oauthToken;
-    credentialSource = "oauth";
   }
 
   // An empty path must produce https://api.github.com/repos/{owner}/{repo} with no
@@ -264,6 +258,19 @@ export async function POST(req: NextRequest) {
         403,
       );
     }
+    const finalStatus = repositoryResponse.response.status;
+    if (finalStatus === 403 || finalStatus === 404) {
+      // GitHub answers 404 (and sometimes 403) when the connected account cannot
+      // see the repository, so a bare "Not Found" is misleading. Say what to fix.
+      // This uses the status of the final read, which may be the OAuth re-read.
+      return json(
+        {
+          error: `GitHub could not find or access the selected repository with the connected account (HTTP ${finalStatus}). Reconnect GitHub with access to this repository, or select a repository you can push to.`,
+          needsWriteAccess: true,
+        },
+        403,
+      );
+    }
     return json({ error: `Could not read the selected repository: ${safeGitHubMessage(repositoryResponse.text)}` }, 400);
   }
   let repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
@@ -283,7 +290,13 @@ export async function POST(req: NextRequest) {
       headers = githubApiHeaders(serverToken, true);
       repositoryResponse = await githubRequest(api(""), { headers });
       if (!repositoryResponse.response.ok) {
-        return json({ error: `Could not verify GitHub write access: ${safeGitHubMessage(repositoryResponse.text)}` }, 403);
+        return json(
+          {
+            error: `Could not verify GitHub write access: ${safeGitHubMessage(repositoryResponse.text)}`,
+            needsWriteAccess: true,
+          },
+          403,
+        );
       }
       repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
     }
@@ -412,7 +425,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: newCommit.sha }),
     });
     if (!newRefResponse.response.ok) {
-      return json({ error: `The approved commit was created, but GitHub could not create the pull-request branch: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
+      return json({ error: `GitHub could not create the pull-request branch, so no changes were applied. The approval is still valid, so you can try again: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
     }
 
     const pullRequestResponse = await githubRequest(api("pulls"), {
@@ -438,7 +451,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({ sha: newCommit.sha, force: false }),
     });
     if (!updateRefResponse.response.ok) {
-      return json({ error: `The approved commit was created, but GitHub could not update ${defaultBranch}: ${safeGitHubMessage(updateRefResponse.text)}` }, 409);
+      return json({ error: `GitHub could not update ${defaultBranch}, so no changes were applied. If the branch moved, review the change again; otherwise you can try again: ${safeGitHubMessage(updateRefResponse.text)}` }, 409);
     }
   }
 
