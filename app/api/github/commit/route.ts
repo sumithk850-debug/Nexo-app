@@ -226,7 +226,11 @@ export async function POST(req: NextRequest) {
     credentialSource = "oauth";
   }
 
-  const api = (path: string) => `https://api.github.com/repos/${repository.owner}/${repository.repo}/${path}`;
+  // An empty path must produce https://api.github.com/repos/{owner}/{repo} with no
+  // trailing slash, matching the other GitHub helpers. The repository read used
+  // to end in "/", which differs from the proposal step that verified the same repo.
+  const api = (path: string) =>
+    `https://api.github.com/repos/${repository.owner}/${repository.repo}${path ? `/${path}` : ""}`;
   let headers = githubApiHeaders(serverToken, true);
 
   // Resolve the repository's configured default branch. Never assume "main".
