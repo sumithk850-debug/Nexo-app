@@ -2050,6 +2050,30 @@ export default function ChatPage() {
     setBrowserReadResult(null);
   }
 
+  async function generateImageWithCloudflare(prompt: string): Promise<string | null> {
+    if (!user?.id || !prompt) return null;
+    try {
+      const res = await authenticatedFetch("/api/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, prompt }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as { imageUrl?: unknown } | null;
+      return typeof data?.imageUrl === "string" && data.imageUrl.startsWith("https://") ? data.imageUrl : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function buildImageReply(request: string, imageUrl: string): string {
+    const summary = cleanImagePrompt(request).replace(/\s+/g, " ").trim().slice(0, 180);
+    const sinhala = /[\u0D80-\u0DFF]/.test(request);
+    const intro = sinhala ? "ඔයා ඉල්ලපු පින්තූරය මම හැදුවා ✨" : "I made this image for you ✨";
+    const label = sinhala ? "**විස්තරය:** ඔයාගේ ඉල්ලීම අනුව හැදුවා:" : "**Description:** Made from your request:";
+    return `${intro}\n\n![Kyvorix generated image](${imageUrl})\n\n${label} ${summary}`;
+  }
+
   async function handleImageGeneration(prompt: string) {
     const text = prompt.trim();
     if (!text || isStreaming || streamingLockRef.current) return;
@@ -2070,24 +2094,28 @@ export default function ChatPage() {
       }
     }
     try {
-      if (!window.puter) {
-        await new Promise<void>((resolve, reject) => {
-          const existing = document.querySelector<HTMLScriptElement>('script[data-kyvorix-puter]');
-          if (existing) { existing.addEventListener("load", () => resolve(), { once: true }); existing.addEventListener("error", () => reject(new Error("Puter could not be loaded.")), { once: true }); return; }
-          const script = document.createElement("script");
-          script.src = "https://js.puter.com/v2/";
-          script.async = true;
-          script.dataset.kyvorixPuter = "true";
-          script.onload = () => resolve();
-          script.onerror = () => reject(new Error("Puter could not be loaded."));
-          document.head.appendChild(script);
-        });
+      // Cloudflare FLUX.1 schnell first; the free Puter service stays as the fallback for any failure.
+      let imageUrl = (await generateImageWithCloudflare(cleanImagePrompt(text))) ?? "";
+      if (!imageUrl) {
+        if (!window.puter) {
+          await new Promise<void>((resolve, reject) => {
+            const existing = document.querySelector<HTMLScriptElement>('script[data-kyvorix-puter]');
+            if (existing) { existing.addEventListener("load", () => resolve(), { once: true }); existing.addEventListener("error", () => reject(new Error("Puter could not be loaded.")), { once: true }); return; }
+            const script = document.createElement("script");
+            script.src = "https://js.puter.com/v2/";
+            script.async = true;
+            script.dataset.kyvorixPuter = "true";
+            script.onload = () => resolve();
+            script.onerror = () => reject(new Error("Puter could not be loaded."));
+            document.head.appendChild(script);
+          });
+        }
+        if (!window.puter) throw new Error("The free image service is unavailable right now.");
+        const generated = await window.puter.ai.txt2img(cleanImagePrompt(text), { model: "google/gemini-3.1-flash-image", quality: "low" });
+        imageUrl = (generated as HTMLImageElement).src || generated.querySelector?.("img")?.getAttribute("src") || "";
+        if (!imageUrl) throw new Error("The image service returned no image.");
       }
-      if (!window.puter) throw new Error("The free image service is unavailable right now.");
-      const generated = await window.puter.ai.txt2img(cleanImagePrompt(text), { model: "google/gemini-3.1-flash-image", quality: "low" });
-      const imageUrl = (generated as HTMLImageElement).src || generated.querySelector?.("img")?.getAttribute("src") || "";
-      if (!imageUrl) throw new Error("The image service returned no image.");
-      const assistantContent = `![Kyvorix generated image](${imageUrl})`;
+      const assistantContent = buildImageReply(text, imageUrl);
       setMessages((previous) => previous.map((message) => message.id === assistantId ? { ...message, content: assistantContent } : message));
       if (chatId) await saveMessage(chatId, "assistant", assistantContent, selectedModel);
     } catch (error) {
