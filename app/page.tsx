@@ -83,16 +83,6 @@ import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
-declare global {
-  interface Window {
-    puter?: {
-      ai: {
-        txt2img: (prompt: string, options?: { model?: string; quality?: string }) => Promise<HTMLElement>;
-      };
-    };
-  }
-}
-
 // All five routed profiles use zero-cost provider paths and must remain selectable.
 const UNLOCKED_TIERS = ["Free", "Galex", "Brainex", "Craft"];
 
@@ -2050,19 +2040,26 @@ export default function ChatPage() {
     setBrowserReadResult(null);
   }
 
-  async function generateImageWithCloudflare(prompt: string): Promise<string | null> {
-    if (!user?.id || !prompt) return null;
+  async function generateImageWithCloudflare(prompt: string): Promise<string> {
+    if (!user?.id || !prompt) throw new Error("A signed-in user and an image prompt are required.");
     try {
       const res = await authenticatedFetch("/api/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: user.id, prompt }),
       });
-      if (!res.ok) return null;
-      const data = (await res.json().catch(() => null)) as { imageUrl?: unknown } | null;
-      return typeof data?.imageUrl === "string" && data.imageUrl.startsWith("https://") ? data.imageUrl : null;
-    } catch {
-      return null;
+      const data = (await res.json().catch(() => null)) as { imageUrl?: unknown; error?: unknown; code?: unknown } | null;
+      if (!res.ok) {
+        const serverMessage = typeof data?.error === "string" && data.error.trim() ? data.error.trim() : "Cloudflare image generation could not be completed.";
+        throw new Error(`${serverMessage} (HTTP ${res.status})`);
+      }
+      if (typeof data?.imageUrl !== "string" || !data.imageUrl.startsWith("https://")) {
+        throw new Error("Cloudflare returned an invalid image URL.");
+      }
+      return data.imageUrl;
+    } catch (error) {
+      if (error instanceof Error) throw error;
+      throw new Error("Could not connect to the Cloudflare image service.");
     }
   }
 
@@ -2094,27 +2091,9 @@ export default function ChatPage() {
       }
     }
     try {
-      // Cloudflare FLUX.1 schnell first; the free Puter service stays as the fallback for any failure.
-      let imageUrl = (await generateImageWithCloudflare(cleanImagePrompt(text))) ?? "";
-      if (!imageUrl) {
-        if (!window.puter) {
-          await new Promise<void>((resolve, reject) => {
-            const existing = document.querySelector<HTMLScriptElement>('script[data-kyvorix-puter]');
-            if (existing) { existing.addEventListener("load", () => resolve(), { once: true }); existing.addEventListener("error", () => reject(new Error("Puter could not be loaded.")), { once: true }); return; }
-            const script = document.createElement("script");
-            script.src = "https://js.puter.com/v2/";
-            script.async = true;
-            script.dataset.kyvorixPuter = "true";
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error("Puter could not be loaded."));
-            document.head.appendChild(script);
-          });
-        }
-        if (!window.puter) throw new Error("The free image service is unavailable right now.");
-        const generated = await window.puter.ai.txt2img(cleanImagePrompt(text), { model: "google/gemini-3.1-flash-image", quality: "low" });
-        imageUrl = (generated as HTMLImageElement).src || generated.querySelector?.("img")?.getAttribute("src") || "";
-        if (!imageUrl) throw new Error("The image service returned no image.");
-      }
+      // Cloudflare FLUX.1 schnell is the only image provider for this production flow.
+      // Do not silently switch providers: the user must see a real configuration/provider error.
+      const imageUrl = await generateImageWithCloudflare(cleanImagePrompt(text));
       const assistantContent = buildImageReply(text, imageUrl);
       setMessages((previous) => previous.map((message) => message.id === assistantId ? { ...message, content: assistantContent } : message));
       if (chatId) await saveMessage(chatId, "assistant", assistantContent, selectedModel);
