@@ -21,6 +21,8 @@ import { SupabaseReadCard } from "./SupabaseReadCard";
 import { VercelReadCard } from "./VercelReadCard";
 import { GitHubActionCard } from "./GitHubActionCard";
 import { parseGitHubActionBlocks, stripGitHubActionBlocks } from "@/lib/githubActionParser";
+import { parseTokenRequestBlocks, stripTokenRequestBlocks } from "@/lib/tokenRequestBlock";
+import { SecretTokenCard } from "./SecretTokenCard";
 import { SummaryCard } from "./SummaryCard";
 import { getActionStatusLabel, getToolCallLabel, latestActionEvents } from "@/lib/toolCallDisplay";
 import { ProgressSummary } from "@/components/ProgressSummary";
@@ -206,6 +208,7 @@ export function MessageBubble({
   const supabaseReadCards = parseSupabaseReadBlocks(message.content);
   const vercelReadCards = parseVercelReadBlocks(message.content);
   const githubActionCards = parseGitHubActionBlocks(message.content);
+  const tokenRequestCards = isUser ? [] : parseTokenRequestBlocks(message.content);
   const unverifiedGithubReads = isUser ? [] : Array.from(
     message.content.matchAll(/Repository read not verified for `?([^.`\n]+)`?\. No file findings are shown for it\./gi)
   ).map((match, index) => ({
@@ -222,7 +225,7 @@ export function MessageBubble({
   const clarificationCards = isUser ? [] : parseClarificationBlocks(message.content);
   const wikipediaSearching = !isUser && isStreaming && hasWikipediaSearchMarker(message.content);
   const wikipediaSources = isUser ? [] : parseWikipediaSources(message.content);
-  const displayContent = stripWikipediaChatMarkers(stripClarificationBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content)))));
+  const displayContent = stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content))))));
 
   useEffect(() => {
     return () => {
@@ -424,6 +427,7 @@ export function MessageBubble({
             {supabaseReadCards.map((card) => <SupabaseReadCard key={card.id} card={card} />)}
             {vercelReadCards.map((card) => <VercelReadCard key={card.id} card={card} />)}
             {visibleGithubActions.map((activity) => <GitHubActionCard key={activity.id} activity={activity} />)}
+            {tokenRequestCards.map((request) => <SecretTokenCard key={request.repository} request={request} />)}
             {clarificationCards.map((card) => (
               <ClarificationCard
                 key={card.id}
@@ -500,6 +504,7 @@ export function MessageBubble({
             {supabaseReadCards.map((card) => <SupabaseReadCard key={card.id} card={card} />)}
             {vercelReadCards.map((card) => <VercelReadCard key={card.id} card={card} />)}
             {visibleGithubActions.map((activity) => <GitHubActionCard key={activity.id} activity={activity} />)}
+            {tokenRequestCards.map((request) => <SecretTokenCard key={request.repository} request={request} />)}
             {clarificationCards.map((card) => (
               <ClarificationCard
                 key={card.id}

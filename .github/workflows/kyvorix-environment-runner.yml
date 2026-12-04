@@ -1,3 +1,4 @@
+# kyvorix-runner-version: 2
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -12,6 +13,21 @@ on:
         description: Comma-separated approved task IDs
         required: true
         type: string
+      target_repo:
+        description: Optional owner/name of a different repository to clone and run
+        required: false
+        type: string
+        default: ""
+      target_ref:
+        description: Optional branch, tag or commit of the repository to run
+        required: false
+        type: string
+        default: ""
+      use_target_token:
+        description: Use the stored KYVORIX_TARGET_TOKEN secret to clone a private repository
+        required: false
+        type: string
+        default: "false"
 
 permissions:
   contents: read
@@ -28,6 +44,8 @@ jobs:
     env:
       KYVORIX_JOB_ID: ${{ inputs.job_id }}
       KYVORIX_TASKS: ${{ inputs.tasks }}
+      KYVORIX_TARGET_REPO: ${{ inputs.target_repo }}
+      KYVORIX_TARGET_REF: ${{ inputs.target_ref }}
     steps:
       - name: Validate request
         shell: bash
@@ -40,14 +58,28 @@ jobs:
           if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
             throw new Error("Invalid or unsupported task list.");
           }
-          console.log(JSON.stringify({ jobId: id, tasks }));
+          const targetRepo = process.env.KYVORIX_TARGET_REPO || "";
+          const targetRef = process.env.KYVORIX_TARGET_REF || "";
+          if (targetRepo && (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(targetRepo) || targetRepo.split("/").some((part) => part === "." || part === ".."))) {
+            throw new Error("Invalid target repository.");
+          }
+          if (targetRef && (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(targetRef) || targetRef.includes("..") || targetRef.startsWith("-"))) {
+            throw new Error("Invalid target ref.");
+          }
+          console.log(JSON.stringify({ jobId: id, tasks, targetRepo: targetRepo || null, targetRef: targetRef || null }));
           NODE
 
-      # This workflow is installed in the selected repository itself. Each run
-      # uses a fresh GitHub-hosted VM with read-only repo permissions and no secrets.
-      - name: Clone selected repository
+      # This workflow is installed in a repository the user controls. Each run
+      # uses a fresh GitHub-hosted VM with a read-only GITHUB_TOKEN. It clones
+      # either this repository or, when target_repo is set, any other repository
+      # (public, or private with the user's expiring KYVORIX_TARGET_TOKEN secret,
+      # which is only ever passed to this checkout step).
+      - name: Clone repository
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.target_repo != '' && inputs.target_repo || github.repository }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ inputs.use_target_token == 'true' && secrets.KYVORIX_TARGET_TOKEN || github.token }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -95,7 +127,7 @@ jobs:
         if: contains(env.KYVORIX_TASKS, 'inspect')
         shell: bash
         run: |
-          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Repository: ${KYVORIX_TARGET_REPO:-$GITHUB_REPOSITORY}"
           echo "Default ref: $GITHUB_REF_NAME"
           echo "Top-level files:"
           ls -la

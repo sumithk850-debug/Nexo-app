@@ -1,0 +1,28 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "incremental": false,
+    "plugins": [],
+    "rootDir": "..",
+    "outDir": "../.tmp-command-runner-test"
+  },
+  "include": [
+    "verify-github-secrets.ts",
+    "verify-command-runner-flow.ts",
+    "../lib/githubSecrets.server.ts",
+    "../lib/commandExecution.server.ts",
+    "../lib/commandRunner.server.ts",
+    "../lib/runnerWorkflowTemplate.ts",
+    "../lib/commandExecutionPolicy.ts",
+    "../lib/tokenRequestBlock.ts",
+    "verify-repo-token.ts",
+    "../lib/githubRepoTokens.server.ts",
+    "../app/api/github/repo-token/route.ts"
+  ],
+  "exclude": [
+    "../node_modules"
+  ]
+}

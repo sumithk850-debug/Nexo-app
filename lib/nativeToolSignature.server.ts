@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NativeToolLoopResult } from "@/lib/nativeTools.server";
 
-type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents">;
+type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests">;
 type SignedNativeToolPayload = VerifiedNativeToolContext & { userId: string; query: string; issuedAt: number };
 
 const MAX_TOKEN_CHARS = 90_000;
@@ -21,6 +21,7 @@ export function signNativeToolContext(input: { userId: string; query: string; re
     usedTools: input.result.usedTools.slice(0, 20),
     githubActivities: (input.result.githubActivities ?? []).slice(0, 8),
     actionEvents: (input.result.actionEvents ?? []).slice(0, 24),
+    tokenRequests: (input.result.tokenRequests ?? []).slice(0, 3),
     issuedAt: Date.now(),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -53,6 +54,7 @@ export function verifyNativeToolContext(token: unknown, userId: string | undefin
       usedTools: payload.usedTools,
       githubActivities: payload.githubActivities,
       actionEvents: payload.actionEvents,
+      tokenRequests: Array.isArray(payload.tokenRequests) ? payload.tokenRequests.filter((item): item is string => typeof item === "string").slice(0, 3) : [],
     };
   } catch {
     return null;

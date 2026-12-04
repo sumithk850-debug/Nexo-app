@@ -48,6 +48,7 @@ import { parseVercelReadToolIntents, stripVercelReadToolBlocks, type VercelReadT
 import { getSessionId } from "@/lib/session";
 import { stripWikipediaChatMarkers } from "@/lib/wikipediaChatParser";
 import { createGitHubActionBlock, parseGitHubActionActivitiesHeader } from "@/lib/githubActionParser";
+import { createTokenRequestBlock, parseTokenRequestsHeader } from "@/lib/tokenRequestBlock";
 import { supabase, type DbChat } from "@/lib/supabase";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib/auth";
@@ -1481,6 +1482,15 @@ export default function ChatPage() {
       if (githubActivities.length > 0) {
         const activityBlocks = githubActivities.map(createGitHubActionBlock).join("\n\n");
         accumulated = `${activityBlocks}\n\n${accumulated}`.trim();
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, content: accumulated } : m))
+        );
+      }
+
+      const tokenRequests = parseTokenRequestsHeader(res.headers.get("X-Kyvorix-Token-Requests"));
+      if (tokenRequests.length > 0) {
+        const tokenBlocks = tokenRequests.map(createTokenRequestBlock).join("\n\n");
+        accumulated = `${tokenBlocks}\n\n${accumulated}`.trim();
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, content: accumulated } : m))
         );

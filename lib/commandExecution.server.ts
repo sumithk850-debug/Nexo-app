@@ -2,49 +2,116 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
   ENVIRONMENT_ACCESS_DISABLED_MESSAGE,
   normalizeCommandTasks,
   normalizeRepositoryFullName,
 } from "@/lib/commandExecutionPolicy";
+import { ensureRunnerWorkflow, githubRequest, RUNNER_WORKFLOW_FILE } from "@/lib/commandRunner.server";
+import { getRepoToken } from "@/lib/githubRepoTokens.server";
+import { putRepositorySecret } from "@/lib/githubSecrets.server";
 
-const RUNNER_WORKFLOW = ".github/workflows/kyvorix-environment-runner.yml";
+export const TARGET_TOKEN_SECRET_NAME = "KYVORIX_TARGET_TOKEN";
 
 export class CommandExecutionError extends Error {
-  constructor(message: string, readonly status = 400) {
+  constructor(
+    message: string,
+    readonly status = 400,
+    readonly code?: string,
+    readonly data?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "CommandExecutionError";
   }
 }
 
-async function githubRequest(url: string, token: string, init?: RequestInit) {
-  const response = await fetch(url, {
-    ...init,
-    headers: githubApiHeaders(token, Boolean(init?.body)),
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-  });
-  const payload = await response.json().catch(() => null);
-  return { response, payload };
+type RepoAccess = { token: string; payload: Record<string, unknown>; source: "connection" | "stored-token" };
+
+export function normalizeTargetRef(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string") throw new CommandExecutionError("The branch or tag name is not valid.", 400);
+  const ref = value.trim();
+  if (!ref) return "";
+  if (!/^[A-Za-z0-9_./-]{1,200}$/.test(ref) || ref.includes("..") || ref.startsWith("-") || ref.startsWith("/")) {
+    throw new CommandExecutionError("The branch or tag name is not valid.", 400);
+  }
+  return ref;
+}
+
+function canWrite(payload: Record<string, unknown>, assumeWhenMissing: boolean): boolean {
+  const permissions = payload.permissions as Record<string, unknown> | undefined;
+  if (!permissions || typeof permissions !== "object") return assumeWhenMissing;
+  return permissions.push === true || permissions.admin === true || permissions.maintain === true;
 }
 
 /**
- * Shared command dispatcher used by every model. It validates the user's
- * opt-in, obtains that user's GitHub credential, verifies repository access,
- * and dispatches only a fixed task-ID list to a workflow installed in that repo.
+ * Finds a credential that can read `repo`: the GitHub App installation first,
+ * then the user's OAuth grant. Returns the last HTTP status when nothing works.
+ */
+async function readWithConnection(
+  repo: string,
+  connection: { access_token: string | null; installation_id: number | string | null },
+): Promise<{ ok: true; access: RepoAccess; appOnly: boolean } | { ok: false; status: number } | { ok: false; status: 0; noCredential: true }> {
+  const primary = await resolveGithubConnectionCredential({
+    installationId: connection.installation_id == null ? null : String(connection.installation_id),
+    encryptedOAuthToken: connection.access_token,
+  });
+  if (!primary) return { ok: false, status: 0, noCredential: true };
+
+  let result = await githubRequest(`https://api.github.com/repos/${repo}`, primary.token);
+  if (result.response.ok) {
+    return { ok: true, access: { token: primary.token, payload: result.payload ?? {}, source: "connection" }, appOnly: !connection.access_token };
+  }
+  let status = result.response.status;
+  // An App installation token may be limited to a subset of repositories: retry with the OAuth grant.
+  if (connection.access_token) {
+    const oauth = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
+    if (oauth && oauth.token !== primary.token) {
+      result = await githubRequest(`https://api.github.com/repos/${repo}`, oauth.token);
+      if (result.response.ok) {
+        return { ok: true, access: { token: oauth.token, payload: result.payload ?? {}, source: "connection" }, appOnly: false };
+      }
+      status = result.response.status;
+    }
+  }
+  return { ok: false, status };
+}
+
+async function failJob(admin: ReturnType<typeof getSupabaseAdmin>, id: string, message: string) {
+  await admin.from("command_execution_jobs").update({
+    status: "failed",
+    last_error: message,
+    completed_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }).eq("id", id);
+}
+
+/**
+ * Shared command dispatcher used by every model.
+ *
+ * - Validates the user's Environment Access opt-in and a fixed list of task IDs.
+ * - Works for any repository. When the user can write to the target, the runner
+ *   workflow lives in that repository ("in-repo" mode). Otherwise the runner
+ *   lives in the user's own selected repository ("host" mode) and clones the
+ *   target from there, using a short-lived per-repository token for private repos.
+ * - Installs / upgrades / enables the runner workflow on demand.
  */
 export async function queueCommandExecutionForUser(input: {
   userId: string;
   tasks: unknown;
   repository?: unknown;
+  ref?: unknown;
   title?: string;
   idempotencyKey?: string | null;
+  /** Test seam: replaces the wait between workflow-indexing retries. */
+  sleep?: (ms: number) => Promise<void>;
 }) {
   const tasks = normalizeCommandTasks(input.tasks);
   if (!tasks) {
     throw new CommandExecutionError("Choose one or more approved development task IDs. Arbitrary shell commands are not accepted.", 400);
   }
+  const targetRef = normalizeTargetRef(input.ref);
 
   const admin = getSupabaseAdmin();
   const { data: settings, error: settingsError } = await admin
@@ -58,7 +125,7 @@ export async function queueCommandExecutionForUser(input: {
     throw new CommandExecutionError("Could not verify Environment Access. Command execution is blocked.", 503);
   }
   if (settings?.environment_access_enabled !== true) {
-    throw new CommandExecutionError(ENVIRONMENT_ACCESS_DISABLED_MESSAGE, 403);
+    throw new CommandExecutionError(ENVIRONMENT_ACCESS_DISABLED_MESSAGE, 403, "environment_access_disabled");
   }
 
   const { data: connection, error: connectionError } = await admin
@@ -67,47 +134,105 @@ export async function queueCommandExecutionForUser(input: {
     .eq("user_id", input.userId)
     .maybeSingle();
   if (connectionError) throw new CommandExecutionError("Could not read the connected GitHub account.", 503);
-  if (!connection?.selected_repo) {
-    throw new CommandExecutionError("Connect GitHub and select a repository before running development tasks.", 409);
+  if (!connection) {
+    throw new CommandExecutionError("Connect GitHub before running development tasks.", 409, "github_not_connected");
   }
 
-  const repo = normalizeRepositoryFullName(input.repository ?? connection.selected_repo);
-  if (!repo) throw new CommandExecutionError("Choose a valid GitHub repository in owner/repository format.", 400);
+  const requested = input.repository ?? connection.selected_repo;
+  const target = normalizeRepositoryFullName(requested);
+  if (!requested) {
+    throw new CommandExecutionError("Connect GitHub and select a repository (or name one as owner/repository) before running development tasks.", 409, "repository_required");
+  }
+  if (!target) throw new CommandExecutionError("Choose a valid GitHub repository in owner/repository format.", 400);
 
-  let credential = await resolveGithubConnectionCredential({
-    installationId: connection.installation_id,
-    encryptedOAuthToken: connection.access_token,
-  });
-  if (!credential) throw new CommandExecutionError("Reconnect GitHub to authorize repository access.", 409);
+  // ---- Who can read the target? ------------------------------------------------
+  const viaConnection = await readWithConnection(target, connection);
+  if (!viaConnection.ok && viaConnection.status === 0) {
+    throw new CommandExecutionError("Reconnect GitHub to authorize repository access.", 409, "github_reconnect");
+  }
 
-  let repositoryResponse = await githubRequest(`https://api.github.com/repos/${repo}`, credential.token);
-  // An App installation token may be limited to a subset of repositories.
-  // If it cannot see this target, retry with the user's encrypted OAuth grant.
-  if (!repositoryResponse.response.ok && connection.access_token) {
-    const oauthCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
-    if (oauthCredential) {
-      const oauthResponse = await githubRequest(`https://api.github.com/repos/${repo}`, oauthCredential.token);
-      if (oauthResponse.response.ok) {
-        credential = oauthCredential;
-        repositoryResponse = oauthResponse;
-      }
+  let access: RepoAccess | null = viaConnection.ok ? viaConnection.access : null;
+  let connectionStatus = viaConnection.ok ? 200 : viaConnection.status;
+  if (!access) {
+    const stored = await getRepoToken(input.userId, target);
+    if (stored) {
+      const check = await githubRequest(`https://api.github.com/repos/${target}`, stored.token);
+      if (check.response.ok) access = { token: stored.token, payload: check.payload ?? {}, source: "stored-token" };
+      else connectionStatus = check.response.status;
     }
   }
-  if (!repositoryResponse.response.ok) {
-    const status = repositoryResponse.response.status;
+  if (!access) {
+    if (connectionStatus === 404 || connectionStatus === 403 || connectionStatus === 401) {
+      throw new CommandExecutionError(
+        `KYVORIX cannot read ${target} with the connected GitHub account. If it is private, a short-lived read-only token for this one repository is needed. Use the secure token panel; never paste the token in chat.`,
+        403,
+        "token_required",
+        { repository: target },
+      );
+    }
+    throw new CommandExecutionError(`GitHub could not verify repository access (HTTP ${connectionStatus}).`, 503);
+  }
+
+  const targetDefaultBranch = typeof access.payload.default_branch === "string" ? access.payload.default_branch : "";
+  if (!targetDefaultBranch) throw new CommandExecutionError("GitHub did not return a default branch for this repository.", 409);
+  const targetIsPrivate = access.payload.private === true;
+
+  // ---- Where does the runner live? ---------------------------------------------
+  const writable = access.source === "connection" && canWrite(access.payload, !viaConnection.ok ? false : viaConnection.appOnly);
+  let host: string;
+  let hostToken: string;
+  let hostDefaultBranch: string;
+  let hostMode = false;
+  if (writable) {
+    host = target;
+    hostToken = access.token;
+    hostDefaultBranch = targetDefaultBranch;
+  } else {
+    hostMode = true;
+    const selected = normalizeRepositoryFullName(connection.selected_repo);
+    if (!selected) {
+      throw new CommandExecutionError(
+        `You can only read ${target}, so KYVORIX needs one of your own repositories to host the runner. Select a repository you can write to in the GitHub settings, then try again.`,
+        409,
+        "host_repository_required",
+      );
+    }
+    if (selected.toLowerCase() === target.toLowerCase()) {
+      throw new CommandExecutionError(
+        `The connected GitHub account can only read ${target}, so KYVORIX cannot install its runner there. Select a repository you can write to in the GitHub settings, then try again.`,
+        403,
+        "runner_permission",
+      );
+    }
+    const hostRead = await readWithConnection(selected, connection);
+    if (!hostRead.ok) {
+      throw new CommandExecutionError(`KYVORIX cannot reach your runner repository ${selected}. Check the GitHub connection and try again.`, 403, "runner_permission");
+    }
+    if (!canWrite(hostRead.access.payload, hostRead.appOnly)) {
+      throw new CommandExecutionError(
+        `The connected GitHub account cannot write to ${selected}, which KYVORIX needs for its runner. Select a repository you own or can write to, then try again.`,
+        403,
+        "runner_permission",
+      );
+    }
+    host = selected;
+    hostToken = hostRead.access.token;
+    hostDefaultBranch = typeof hostRead.access.payload.default_branch === "string" ? hostRead.access.payload.default_branch : "";
+    if (!hostDefaultBranch) throw new CommandExecutionError("GitHub did not return a default branch for the runner repository.", 409);
+  }
+
+  const useTargetToken = hostMode && (access.source === "stored-token" || targetIsPrivate);
+  if (hostMode && targetIsPrivate && access.source !== "stored-token") {
+    // The runner repository's own token cannot read some other private repository.
     throw new CommandExecutionError(
-      status === 404 || status === 403
-        ? "This repository is not accessible through your connected GitHub account or App installation. Check repository access and reconnect if needed."
-        : `GitHub could not verify repository access (HTTP ${status}).`,
-      status === 404 || status === 403 ? 403 : 503,
+      `${target} is private and you only have read access, so the isolated runner needs a short-lived read-only token for it. Use the secure token panel; never paste the token in chat.`,
+      403,
+      "token_required",
+      { repository: target },
     );
   }
 
-  const defaultBranch = typeof repositoryResponse.payload?.default_branch === "string"
-    ? repositoryResponse.payload.default_branch
-    : "";
-  if (!defaultBranch) throw new CommandExecutionError("GitHub did not return a default branch for this repository.", 409);
-
+  // ---- Idempotency / limits ----------------------------------------------------
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   if (idempotencyKey && !/^[A-Za-z0-9:_-]{8,120}$/.test(idempotencyKey)) {
     throw new CommandExecutionError("Invalid task request identifier.", 400);
@@ -120,7 +245,7 @@ export async function queueCommandExecutionForUser(input: {
       .eq("idempotency_key", idempotencyKey)
       .maybeSingle();
     if (error) throw new CommandExecutionError("Could not safely verify the previous task request.", 503);
-    if (existing) return { job: existing, reused: true };
+    if (existing) return { job: existing, reused: true, runner: null };
   }
 
   const { count, error: countError } = await admin
@@ -130,20 +255,57 @@ export async function queueCommandExecutionForUser(input: {
     .in("status", ["queued", "running"]);
   if (countError) throw new CommandExecutionError("Could not check the active task limit.", 503);
   if ((count ?? 0) >= 1) {
-    throw new CommandExecutionError("One command task is already active. Wait for it to finish before starting another.", 429);
+    throw new CommandExecutionError("One command task is already active. Wait for it to finish before starting another.", 429, "task_already_active");
   }
 
+  // ---- Runner on demand --------------------------------------------------------
+  const needsV2 = hostMode || Boolean(targetRef);
+  const runner = await ensureRunnerWorkflow({
+    repo: host,
+    token: hostToken,
+    defaultBranch: hostDefaultBranch,
+    minimumVersion: needsV2 ? 2 : 1,
+    sleep: input.sleep,
+  });
+  if (!runner.ok) {
+    throw new CommandExecutionError(
+      runner.message,
+      runner.code === "runner_unavailable" ? 503 : 409,
+      runner.code,
+      runner.pullRequestUrl ? { pullRequestUrl: runner.pullRequestUrl } : undefined,
+    );
+  }
+
+  if (useTargetToken && access.source === "stored-token") {
+    try {
+      const stored = await putRepositorySecret({ repo: host, name: TARGET_TOKEN_SECRET_NAME, value: access.token, token: hostToken });
+      if (!stored.ok) {
+        throw new CommandExecutionError(
+          `KYVORIX could not hand the repository token to the runner in ${host}. The GitHub connection needs "Secrets: Read and write" on that repository.`,
+          403,
+          "runner_permission",
+        );
+      }
+    } catch (error) {
+      if (error instanceof CommandExecutionError) throw error;
+      console.error("[command-execution:secret]", error instanceof Error ? error.message : "unknown");
+      throw new CommandExecutionError(`KYVORIX could not hand the repository token to the runner in ${host}.`, 503);
+    }
+  }
+
+  // ---- Job row + dispatch ------------------------------------------------------
   const id = randomUUID();
-  const title = typeof input.title === "string" ? input.title.trim().slice(0, 120) : "Development task";
+  const baseTitle = (typeof input.title === "string" ? input.title.trim() : "") || "Development task";
+  const title = (hostMode ? `${baseTitle} · ${target}` : baseTitle).slice(0, 120);
   const { data: job, error: insertError } = await admin
     .from("command_execution_jobs")
     .insert({
       id,
       user_id: input.userId,
       idempotency_key: idempotencyKey,
-      repo_full_name: repo,
+      repo_full_name: host,
       tasks,
-      title: title || "Development task",
+      title,
       status: "queued",
     })
     .select("id,title,tasks,repo_full_name,status,created_at")
@@ -156,46 +318,45 @@ export async function queueCommandExecutionForUser(input: {
       : "Could not queue the command task.", insertError?.code === "23505" ? 429 : 503);
   }
 
-  const workflow = await githubRequest(
-    `https://api.github.com/repos/${repo}/contents/${RUNNER_WORKFLOW}`,
-    credential.token,
-  );
-  if (!workflow.response.ok) {
-    const message = `Install the KYVORIX workflow template at ${RUNNER_WORKFLOW} on the repository default branch, then try again.`;
-    await admin.from("command_execution_jobs").update({
-      status: "failed",
-      last_error: message,
-      completed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }).eq("id", id);
-    throw new CommandExecutionError(message, 409);
-  }
+  const inputs: Record<string, string> = { job_id: id, tasks: tasks.join(",") };
+  if (hostMode) inputs.target_repo = target;
+  if (targetRef) inputs.target_ref = targetRef;
+  if (useTargetToken) inputs.use_target_token = "true";
 
-  const dispatch = await githubRequest(
-    `https://api.github.com/repos/${repo}/actions/workflows/kyvorix-environment-runner.yml/dispatches`,
-    credential.token,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        ref: defaultBranch,
-        inputs: { job_id: id, tasks: tasks.join(",") },
-      }),
-    },
+  const dispatchOnce = () => githubRequest(
+    `https://api.github.com/repos/${host}/actions/workflows/${RUNNER_WORKFLOW_FILE}/dispatches`,
+    hostToken,
+    { method: "POST", body: JSON.stringify({ ref: hostDefaultBranch, inputs }) },
   );
+  let dispatch = await dispatchOnce();
+  // A just-installed workflow can take a moment before GitHub accepts dispatches (404/422).
+  if (dispatch.response.status !== 204 && (runner.installed || runner.upgraded)) {
+    const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (let attempt = 1; attempt <= 4 && dispatch.response.status !== 204; attempt += 1) {
+      await sleep(2_000 * attempt);
+      dispatch = await dispatchOnce();
+    }
+  }
 
   if (dispatch.response.status !== 204) {
     const status = dispatch.response.status;
     const message = status === 403
-      ? "The connected GitHub App needs Actions: write permission on this repository to start the isolated runner."
+      ? "The connected GitHub App needs Actions: write permission on the runner repository to start the isolated runner."
       : `GitHub rejected the runner dispatch (HTTP ${status}).`;
-    await admin.from("command_execution_jobs").update({
-      status: "failed",
-      last_error: message,
-      completed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }).eq("id", id);
-    throw new CommandExecutionError(message, 503);
+    await failJob(admin, id, message);
+    throw new CommandExecutionError(message, 503, status === 403 ? "runner_permission" : undefined);
   }
 
-  return { job, reused: false };
+  return {
+    job,
+    reused: false,
+    runner: {
+      host,
+      target,
+      mode: hostMode ? ("host" as const) : ("in-repo" as const),
+      installed: runner.installed,
+      upgraded: runner.upgraded,
+      enabled: runner.enabled,
+    },
+  };
 }

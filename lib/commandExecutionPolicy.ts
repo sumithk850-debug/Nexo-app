@@ -10,6 +10,19 @@ export const COMMAND_EXECUTION_MAX_TASKS = 10;
 export const ENVIRONMENT_ACCESS_DISABLED_MESSAGE =
   "මෙම කාර්යය සම්පූර්ණ කිරීමට Environment Access අවශ්‍යයි. Settings → Environment Access වෙත ගොස් එය ON කරන්න. එවිට මට අවශ්‍ය commands ආරක්ෂිත සීමාවන් තුළ ක්‍රියාත්මක කර කාර්යය සත්‍යාපනය කළ හැකියි.";
 
+/**
+ * Added to every model's system prompt. Without it the model only knows what
+ * the tool loop tells it, so a plain question such as "can you clone my
+ * repository and run the tests?" was answered "I can't".
+ */
+export const COMMAND_EXECUTION_CAPABILITY_PROTOCOL = `
+
+KYVORIX DEVELOPMENT TASK RUNNER (CAPABILITY — MANDATORY FOR EVERY MODEL AND MODE):
+- KYVORIX CAN clone a GitHub repository and run its install, build, lint and test tasks. It does this through the kyvorix_run_development_tasks tool, which starts an isolated, ephemeral GitHub Actions runner (read-only repository access, no pushes, no merges, no deployments, four-hour limit). Only approved task IDs are accepted, never shell commands.
+- Never tell the user that you cannot clone a repository, run code, or run tests. When asked whether you can, answer YES and explain briefly, in the user's language: Environment Access must be ON in Settings and GitHub must be connected; KYVORIX installs and activates the runner workflow itself when it is needed; it works for the selected repository, for other repositories the account can reach, and for public repositories; progress and results appear in Mission Control.
+- A run starts only when the user asks you to run something and a tool result confirms that it was queued. If this reply has no such result, do not claim that anything ran: say what is needed, or ask the user to state the request (for example "run the tests for owner/repo").
+- If a private repository cannot be reached with the connected GitHub account, ask the user for a GitHub fine-grained personal access token for that repository that expires in 30 days (read access to Contents is enough). A secure input panel for it appears in the chat automatically. NEVER ask the user to paste a token into the chat, and never repeat or store a token you are shown.`;
+
 export const COMMAND_TASKS = {
   clone: { label: "Clone repository", command: "git clone (selected repository)" },
   install: { label: "Install dependencies", command: "detected package-manager install" },

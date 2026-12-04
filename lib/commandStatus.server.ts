@@ -1,0 +1,115 @@
+import "server-only";
+
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
+import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
+
+export const COMMAND_JOB_COLUMNS = "id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at";
+
+async function githubJson(url: string, token: string) {
+  const response = await fetch(url, {
+    headers: githubApiHeaders(token, false),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const payload = await response.json().catch(() => null);
+  return { response, payload };
+}
+
+async function getGithubContext(userId: string, repoOverride: string) {
+  const admin = getSupabaseAdmin();
+  const { data, error } = await admin
+    .from("github_connections")
+    .select("access_token, installation_id, selected_repo")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Could not read the connected GitHub account.");
+  const repo = normalizeRepositoryFullName(repoOverride);
+  if (!repo) throw new Error("Invalid repository.");
+
+  let credential = await resolveGithubConnectionCredential({ installationId: data?.installation_id, encryptedOAuthToken: data?.access_token });
+  if (!credential) throw new Error("Reconnect GitHub to authorize the command runner.");
+
+  let access = await githubJson(`https://api.github.com/repos/${repo}`, credential.token);
+  if (!access.response.ok && data?.access_token) {
+    const oauth = await resolveGithubConnectionCredential({ encryptedOAuthToken: data.access_token });
+    if (oauth) {
+      const oauthAccess = await githubJson(`https://api.github.com/repos/${repo}`, oauth.token);
+      if (oauthAccess.response.ok) {
+        credential = oauth;
+        access = oauthAccess;
+      }
+    }
+  }
+  if (!access.response.ok) throw new Error("This repository is not accessible through your connected GitHub account or App installation.");
+  return { token: credential.token, repo };
+}
+
+/**
+ * Refreshes a queued/running job from GitHub Actions and persists the result.
+ * Mutates and returns `job`. Never throws: a failed refresh leaves the stored row as is.
+ */
+export async function refreshCommandJobFromGithub<T extends Record<string, any>>(userId: string, job: T): Promise<T> {
+  if (!["queued", "running"].includes(job.status)) return job;
+  const admin = getSupabaseAdmin();
+  const id = String(job.id);
+  try {
+    const github = await getGithubContext(userId, job.repo_full_name);
+    let run: any = null;
+    if (job.workflow_run_id) {
+      const fetched = await githubJson(`https://api.github.com/repos/${github.repo}/actions/runs/${job.workflow_run_id}`, github.token);
+      if (fetched.response.ok) run = fetched.payload;
+    } else {
+      const fetched = await githubJson(
+        `https://api.github.com/repos/${github.repo}/actions/workflows/kyvorix-environment-runner.yml/runs?event=workflow_dispatch&per_page=100`,
+        github.token,
+      );
+      if (fetched.response.status === 403) {
+        (job as any).last_error = "GitHub status tracking requires Actions: read permission on this repository.";
+        return job;
+      }
+      const runs = Array.isArray(fetched.payload?.workflow_runs) ? fetched.payload.workflow_runs : [];
+      run = runs.find((item: any) => item.display_title === `KYVORIX Environment ${id}` || item.name === `KYVORIX Environment ${id}` || String(item.display_title ?? "").includes(id)) ?? null;
+    }
+
+    if (run) {
+      const jobsResponse = await githubJson(`https://api.github.com/repos/${github.repo}/actions/runs/${run.id}/jobs?per_page=100`, github.token);
+      const jobs = Array.isArray(jobsResponse.payload?.jobs) ? jobsResponse.payload.jobs : [];
+      const progress = jobs.flatMap((item: any) => (Array.isArray(item.steps) ? item.steps : []).map((step: any) => ({
+        name: String(step.name ?? "Runner step").slice(0, 120),
+        status: String(step.status ?? "queued"),
+        conclusion: step.conclusion ?? null,
+      }))).slice(0, 40);
+
+      const startedAt = run.run_started_at ?? job.started_at;
+      const deadlineAt = startedAt ? getCommandDeadline(startedAt).toISOString() : null;
+      const timedOut = Boolean(deadlineAt && Date.now() >= Date.parse(deadlineAt) && run.status !== "completed");
+      let nextStatus = job.status;
+      if (timedOut) nextStatus = "timed_out";
+      else if (run.status === "in_progress") nextStatus = "running";
+      else if (run.status === "completed") {
+        nextStatus = run.conclusion === "success" ? "completed"
+          : run.conclusion === "cancelled" ? "cancelled"
+          : run.conclusion === "timed_out" ? "timed_out"
+          : "failed";
+      }
+
+      const update = {
+        status: nextStatus,
+        workflow_run_id: run.id,
+        workflow_url: run.html_url ?? null,
+        progress,
+        started_at: startedAt ?? null,
+        deadline_at: deadlineAt,
+        completed_at: ["completed", "failed", "cancelled", "timed_out"].includes(nextStatus)
+          ? (run.updated_at ?? new Date().toISOString()) : null,
+        updated_at: new Date().toISOString(),
+      };
+      await admin.from("command_execution_jobs").update(update).eq("id", id).eq("user_id", userId);
+      Object.assign(job, update);
+    }
+  } catch (error) {
+    console.warn("[command-execution:poll]", error instanceof Error ? error.message : "Unknown status error");
+  }
+  return job;
+}
