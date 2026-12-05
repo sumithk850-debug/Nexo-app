@@ -24,9 +24,10 @@ import { parseGitHubActionBlocks, stripGitHubActionBlocks } from "@/lib/githubAc
 import { parseTokenRequestBlocks, stripTokenRequestBlocks } from "@/lib/tokenRequestBlock";
 import { SecretTokenCard } from "./SecretTokenCard";
 import { SummaryCard } from "./SummaryCard";
-import { getActionStatusLabel, getToolCallLabel, latestActionEvents } from "@/lib/toolCallDisplay";
+import { latestActionEvents } from "@/lib/toolCallDisplay";
 import { ProgressSummary } from "@/components/ProgressSummary";
 import { WebSearchCard } from "@/components/WebSearchCard";
+import { ToolCallCard } from "./ToolCallCard";
 import Prism from "prismjs";
 import "prismjs/components/prism-javascript";
 import "prismjs/components/prism-typescript";
@@ -390,28 +391,19 @@ export function MessageBubble({
         {message.actionEvents && message.actionEvents.length > 0 && (
           <div className="mb-3 space-y-2" aria-label="Verified action activity">
             {latestActionEvents(message.actionEvents).map((event) => {
-              const successful = event.phase === "succeeded";
-              const failed = event.phase === "failed" || event.phase === "cancelled";
-              const needsAttention = event.phase === "needs_approval" || event.phase === "needs_connection";
-              const statusClass = successful
-                ? "border-emerald-400/25 bg-emerald-400/5 text-emerald-200"
-                : failed
-                ? "border-rose-400/25 bg-rose-400/5 text-rose-200"
-                : needsAttention
-                ? "border-amber-400/25 bg-amber-400/5 text-amber-200"
-                : "border-cyan/25 bg-cyan/5 text-cyan";
               return (
-                <div key={event.id} className={`rounded-xl border px-3 py-2.5 ${statusClass}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0 break-words text-[12px] font-semibold tracking-normal">{getToolCallLabel(event.operation)}</span>
-                    <span className="text-[11px] font-medium tracking-normal opacity-90">{getActionStatusLabel(event.phase)}</span>
-                  </div>
-                  <p className="mt-1 break-words text-xs text-ink">{event.summary}</p>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-ink-faint">
-                    <span className="break-all">{event.target}</span>
-                    {event.verification !== "none" && <span>Evidence: {event.verification.replace(/_/g, " ")}</span>}
-                  </div>
-                </div>
+                <ToolCallCard
+                  key={event.id}
+                  provider={event.provider}
+                  operation={event.operation}
+                  phase={event.phase}
+                  target={event.target}
+                  summary={event.summary}
+                  verification={event.verification}
+                  repository={typeof event.details?.repository === "string" ? event.details.repository : undefined}
+                  url={typeof event.details?.url === "string" ? event.details.url : undefined}
+                  compact
+                />
               );
             })}
           </div>

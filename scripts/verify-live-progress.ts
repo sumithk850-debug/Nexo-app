@@ -536,6 +536,7 @@ async function main() {
     const route = read("app/api/chat/route.ts");
     const page = read("app/page.tsx");
     const bubble = read("components/MessageBubble.tsx");
+    const toolCard = read("components/ToolCallCard.tsx");
     const native = read("lib/nativeTools.server.ts");
     const types = read("lib/types.ts");
 
@@ -592,10 +593,8 @@ async function main() {
     assert.match(page, /showResearchCard\("running"/, "The web search card must update live");
     assert.match(page, /showResearchCard\(signedToken \? "done" : "failed"\)/, "The web search card must reach a final state");
     // Letter-spaced capitals break Sinhala/Latin text in tool cards.
-    const toolCardLine = bubble.split("\n").find((line) => line.includes("getToolCallLabel(event.operation)")) ?? "";
-    assert.ok(toolCardLine.length > 0 && !/uppercase|tracking-(wide|wider|widest|\[)/.test(toolCardLine), "Tool call labels must not use forced capitals or wide letter spacing");
-    const statusLine = bubble.split("\n").find((line) => line.includes("getActionStatusLabel(event.phase)")) ?? "";
-    assert.ok(statusLine.length > 0 && !/uppercase|tracking-(wide|wider|widest|\[)/.test(statusLine), "Tool status labels must not use forced capitals or wide letter spacing");
+    assert.match(bubble, /<ToolCallCard[\s\S]*event\.provider/, "Generic action events must use the shared tool card");
+    assert.doesNotMatch(toolCard, /uppercase|tracking-(wide|wider|widest|\[)/, "Tool card labels must keep normal letter spacing");
     for (const file of ["components/WebSearchCard.tsx", "components/ProgressSummary.tsx"]) {
       assert.doesNotMatch(read(file), /uppercase|tracking-(wide|wider|widest|\[)/, `${file} must keep normal letter spacing`);
     }
