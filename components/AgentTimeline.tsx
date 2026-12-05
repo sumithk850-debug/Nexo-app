@@ -216,7 +216,7 @@ export function AgentTimeline({
           <span className="min-w-0">
             <span className="flex items-center gap-1.5">
               <span className="truncate text-[11px] font-bold text-ink">{modelLabel}</span>
-              <span className="rounded-full border border-cyan/20 bg-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-cyan">{streaming ? "working" : "ready"}</span>
+              <span className="rounded-full border border-cyan/20 bg-cyan/10 px-2 py-0.5 text-[10px] font-semibold text-cyan">{streaming ? "Working" : "Ready"}</span>
             </span>
             <span className="mt-0.5 block truncate text-[9px] text-ink-faint">{currentLabel}</span>
           </span>
@@ -235,8 +235,8 @@ export function AgentTimeline({
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-display text-[12px] font-bold tracking-wide text-ink">{modelLabel} workspace</p>
-                <span className="rounded-full border border-cyan/20 bg-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.16em] text-cyan">live plan</span>
+                <p className="font-display text-[12px] font-bold text-ink">{modelLabel} workspace</p>
+                <span className="rounded-full border border-cyan/20 bg-cyan/10 px-2 py-0.5 text-[10px] font-semibold text-cyan">Live plan</span>
               </div>
               <p className="mt-0.5 truncate text-[10px] text-ink-faint">{currentLabel}</p>
             </div>
@@ -251,7 +251,7 @@ export function AgentTimeline({
       </div>
 
       <div id="mobile-execution-details" className={`${mobileExpanded ? "block" : "hidden"} border-b border-edge/60 px-4 py-2.5 sm:block`}>
-        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-ink-faint">Execution plan</p>
+        <p className="text-[10px] font-semibold text-ink-faint">Execution plan</p>
         <p className="mt-1 text-[11px] leading-5 text-ink-muted">Understand the request → plan the approach → perform only reported work → check available evidence → deliver the result.</p>
       </div>
 
@@ -269,7 +269,7 @@ export function AgentTimeline({
                 {isActive ? <Loader2 className="h-3 w-3 animate-spin" /> : isError ? <XCircle className="h-3 w-3" /> : isWaiting ? <Circle className="h-2.5 w-2.5" /> : <Check className="h-3 w-3" />}
               </span>
               <div className="min-w-0 flex-1 pb-0.5">
-                <div className="flex items-center gap-2"><p className={`truncate text-[11px] font-semibold ${isError ? "text-rose-200" : isWaiting ? "text-amber-200" : "text-ink"}`}>{item.label}</p>{isActive && <span className="shrink-0 rounded-full bg-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-cyan">active</span>}</div>
+                <div className="flex min-w-0 flex-wrap items-center gap-2"><p className={`min-w-0 break-words text-[11px] font-semibold ${isError ? "text-rose-200" : isWaiting ? "text-amber-200" : "text-ink"}`}>{item.label}</p>{isActive && <span className="shrink-0 rounded-full bg-cyan/10 px-2 py-0.5 text-[10px] font-semibold text-cyan">Active</span>}</div>
                 {item.detail && <p className="mt-0.5 truncate font-mono text-[9px] text-ink-faint" title={item.detail}>{item.detail}</p>}
               </div>
               <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? "text-cyan" : isError ? "text-rose-300" : "text-ink-faint"}`} />
@@ -280,14 +280,14 @@ export function AgentTimeline({
 
       {actionEvents.length > 0 && (
         <div className={`${mobileExpanded ? "block" : "hidden"} border-t border-edge/60 px-4 py-2.5 sm:block`}>
-          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-ink-faint">Verified activity</p>
+          <p className="text-[10px] font-semibold text-ink-faint">Verified activity</p>
           <div className="mt-2 space-y-1.5">
             {latestToolEvents.slice(-4).map((event) => (
-              <div key={event.id} className="flex min-w-0 items-center gap-2 text-[10px]">
+              <div key={event.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-edge/60 bg-void/20 px-2.5 py-2 text-[10px]">
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${event.phase === "succeeded" ? "bg-emerald-400" : event.phase === "failed" || event.phase === "cancelled" ? "bg-rose-400" : "bg-cyan"}`} />
                 <span className="shrink-0 font-semibold text-ink-muted">{getToolCallLabel(event.operation)}</span>
                 <span className="shrink-0 tracking-normal text-cyan/80">{getActionStatusLabel(event.phase)}</span>
-                <span className="truncate text-ink-faint">{event.summary}</span>
+                <span className="min-w-0 flex-1 break-words text-ink-faint">{event.summary}</span>
               </div>
             ))}
           </div>

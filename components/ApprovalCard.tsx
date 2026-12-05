@@ -115,19 +115,19 @@ export function ApprovalCard({
   };
 
   return (
-    <div className="my-4 mx-4 overflow-hidden rounded-[1.35rem] border border-cyan/25 bg-panel/95 shadow-[0_18px_55px_rgba(0,0,0,0.2)] backdrop-blur-xl">
+    <div className="my-3 w-full min-w-0 overflow-hidden rounded-2xl border border-cyan/25 bg-panel/95 shadow-[0_18px_55px_rgba(0,0,0,0.2)] backdrop-blur-xl">
       {/* Header */}
-      <div className="flex items-center gap-3 border-b border-edge/70 bg-gradient-to-br from-cyan/[0.10] via-panel to-indigo/[0.06] px-4 py-3.5">
+      <div className="flex items-start gap-3 border-b border-edge/70 bg-gradient-to-br from-cyan/[0.10] via-panel to-indigo/[0.06] px-3.5 py-3.5 sm:px-4">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan/25 bg-cyan/10"><AlertTriangle className="h-4 w-4 text-cyan" /></span>
-        <div>
-          <div className="flex items-center gap-2"><p className="font-display text-sm font-bold text-ink">Approval workspace</p><span className="rounded-full border border-amber-300/25 bg-amber-300/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-amber-200">human review</span></div>
-          <p className="text-[11px] text-ink-muted">
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><p className="font-display text-sm font-bold text-ink">Approval workspace</p><span className="rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200">Human review</span></div>
+          <p className="mt-1 break-words text-xs leading-5 text-ink-muted">
             The agent prepared a repository change. Nothing is applied until you approve it.
           </p>
         </div>
       </div>
 
-      <div className="space-y-3 p-4">
+      <div className="space-y-3 p-3.5 sm:p-4">
         {/* Repository */}
         {repoFullName && (
           <div className="flex items-center gap-2 text-xs">
@@ -139,16 +139,16 @@ export function ApprovalCard({
         {/* Proposed changes */}
         <div>
           <p className="mb-1.5 text-xs font-semibold text-ink-muted">Proposed changes:</p>
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {proposalActions.map((action, i) => {
               const Icon = TYPE_ICON[action.type];
               return (
-                <div key={i} className="flex items-center gap-2 text-xs">
+                <div key={i} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-edge/60 bg-void/20 px-2.5 py-2 text-xs">
                   <Icon className={`h-3.5 w-3.5 flex-shrink-0 ${TYPE_COLOR[action.type]}`} />
                   <span className={`font-medium ${TYPE_COLOR[action.type]}`}>
                     {TYPE_LABEL[action.type]}:
                   </span>
-                  <span className="truncate font-mono text-ink">{action.filePath}</span>
+                  <span className="min-w-0 max-w-full break-words font-mono text-ink">{action.filePath}</span>
                   {action.linesChanged !== undefined && (
                     <span className="flex-shrink-0 text-ink-faint">
                       ({action.linesChanged} lines)
@@ -186,7 +186,7 @@ export function ApprovalCard({
         {/* Commit message */}
         {commitMessage && (
           <div className="rounded-lg border border-edge bg-void p-3">
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
+            <p className="mb-1 text-[10px] font-semibold text-ink-faint">
               Commit message
             </p>
             <p className="font-mono text-xs text-ink">&quot;{commitMessage}&quot;</p>
@@ -196,7 +196,7 @@ export function ApprovalCard({
         {/* Mode selector (only in pending state) */}
         {status === "pending" && (
           <div className="rounded-lg border border-edge bg-void p-3">
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
+            <p className="mb-2 text-[10px] font-semibold text-ink-faint">
               Release strategy
             </p>
             <div className="flex gap-2">
@@ -308,7 +308,7 @@ Create review branch
             {requiresDiffReview && !diffReviewed && (
               <p className="rounded-lg border border-amber-300/25 bg-amber-300/5 px-3 py-2 text-[11px] text-amber-100">Review the change details before approving this action.</p>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
             <button
               onClick={handleApprove}
               disabled={!canApprove}
@@ -331,7 +331,7 @@ Create review branch
 
         {/* Progress state */}
         {status === "approving" && (
-          <div className="rounded-lg bg-cyan/10 p-3">
+          <div className="rounded-xl border border-cyan/20 bg-cyan/[0.06] p-3">
             <div className="flex items-center gap-2 text-sm font-medium text-cyan">
               <RefreshCw className="h-4 w-4 animate-spin" />
               <span>{selectedMode === "pr" ? "Pushing branch and opening pull request…" : "Pushing approved changes to GitHub…"}</span>
@@ -340,7 +340,7 @@ Create review branch
               {PROGRESS_STEPS.map((step, i) => (
                 <div
                   key={i}
-                  className={`flex items-center gap-1.5 text-[10px] font-mono ${
+                    className={`flex items-start gap-1.5 break-words text-[10px] ${
                     i < (progressStep ?? 0)
                       ? "text-green-400"
                       : i === (progressStep ?? 0)

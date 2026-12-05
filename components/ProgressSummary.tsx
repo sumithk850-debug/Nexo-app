@@ -139,7 +139,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${ui.open}: ${summary.label}`}
-        className="group/progress mb-2 flex w-full max-w-full items-center gap-2 rounded-lg py-1 text-left text-[13px] text-ink-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
+        className="group/progress mb-2 flex w-full max-w-full items-center gap-2.5 rounded-xl border border-edge/80 bg-panel/60 px-3 py-2.5 text-left text-xs text-ink-muted shadow-sm transition-colors hover:border-cyan/30 hover:bg-panel hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
       >
         <StateIcon state={summary.state} />
         <span className="min-w-0 flex-1 truncate" aria-live="polite">{summary.label}</span>
@@ -159,7 +159,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
-              className={`relative flex max-h-[78vh] w-full max-w-lg flex-col rounded-t-[1.75rem] border border-b-0 border-edge bg-panel shadow-[0_-18px_60px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out motion-reduce:transition-none ${entered ? "translate-y-0" : "translate-y-full"}`}
+              className={`relative flex max-h-[78vh] w-full max-w-lg flex-col rounded-t-2xl border border-b-0 border-edge bg-panel shadow-[0_-18px_60px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out motion-reduce:transition-none ${entered ? "translate-y-0" : "translate-y-full"}`}
             >
               <div className="mx-auto mt-2.5 h-1 w-11 shrink-0 rounded-full bg-edge" aria-hidden="true" />
               <div className="relative flex shrink-0 items-center justify-center px-5 pb-3 pt-3">
@@ -177,7 +177,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
 
               <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2">
                 {progress.thoughtSummary && (
-                  <section aria-label={ui.thought} className="mb-6 rounded-xl border border-cyan/20 bg-cyan/[0.05] p-3.5">
+                  <section aria-label={ui.thought} className="mb-6 rounded-2xl border border-cyan/20 bg-cyan/[0.05] p-3.5 shadow-sm">
                     <div className="mb-2 flex items-center gap-2 text-cyan">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
                       <h3 className="text-xs font-bold">{ui.thought}</h3>
@@ -199,7 +199,7 @@ export function ProgressSummary({ progress, streaming }: { progress: MessageProg
                           <StepDot step={step} streaming={streaming} />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className={`break-words text-[17px] leading-snug ${step.status === "failed" ? "text-rose-200" : "text-ink"}`}>{step.label}</p>
+                          <p className={`break-words text-sm font-medium leading-5 ${step.status === "failed" ? "text-rose-200" : "text-ink"}`}>{step.label}</p>
                           {(step.detail || duration || stepState) && (
                             <p className="mt-1 break-words text-xs text-ink-faint">
                               {[stepState, step.detail, duration].filter(Boolean).join(" · ")}
