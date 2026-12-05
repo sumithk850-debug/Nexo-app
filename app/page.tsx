@@ -32,6 +32,7 @@ import { NexoLivePanel } from "@/components/NexoLivePanel";
 import { MissionControlHeader } from "@/components/MissionControlHeader";
 import { DeepResearchPanel, type DeepResearchRequest, type DeepResearchStage } from "@/components/DeepResearchPanel";
 import { ProjectArchitectPanel } from "@/components/ProjectArchitectPanel";
+import { CoderSidePanel } from "@/components/CoderSidePanel";
 import { ProjectFilesWorkspace } from "@/components/ProjectFilesWorkspace";
 import { BrowserConnectionCard, type BrowserConnectionState } from "@/components/BrowserConnectionCard";
 import type { CoderModelId } from "@/lib/coderModels";
@@ -2955,7 +2956,7 @@ export default function ChatPage() {
 
           {/* Kyvorix Coder Side Panel */}
           {isCoderMode && (lastExtractedCode || (pendingApproval && pendingApproval.messageId === [...messages].reverse().find((message) => message.role === "assistant")?.id && pendingApproval.actions.some((action) => action.type !== "reading"))) && (
-            <div className="max-h-[58vh] w-full shrink-0 overflow-hidden border-t border-edge bg-void/50 p-3 animate-fade-up xl:max-h-none xl:w-1/2 xl:border-l xl:border-t-0 xl:p-4 xl:animate-fade-left">
+            <CoderSidePanel>
               {pendingApproval && pendingApproval.messageId === [...messages].reverse().find((message) => message.role === "assistant")?.id && pendingApproval.actions.filter((action) => action.type !== "reading").length > 1 ? (
                 <ProjectFilesWorkspace actions={pendingApproval.actions} status={pendingApproval.status} />
               ) : lastExtractedCode ? (
@@ -2965,7 +2966,7 @@ export default function ChatPage() {
                   fileName={lastExtractedCode.file}
                 />
               ) : null}
-            </div>
+            </CoderSidePanel>
           )}
         </div>
       </main>

@@ -36,7 +36,7 @@ export function ProjectFilesWorkspace({ actions, status }: { actions: FileAction
   if (fileCount === 0) return null;
 
   return (
-    <section className="flex h-full min-h-[360px] flex-col overflow-hidden rounded-2xl border border-edge bg-panel/90 shadow-2xl ring-1 ring-cyan/15" aria-label="Multi-file project workspace">
+    <section className="flex h-full min-h-0 flex-col xl:min-h-[360px] overflow-hidden rounded-2xl border border-edge bg-panel/90 shadow-2xl ring-1 ring-cyan/15" aria-label="Multi-file project workspace">
       <header className="border-b border-edge bg-panel-raised/70 px-3 py-3 sm:px-4">
         <div className="flex items-center gap-2">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan"><FileCode2 className="h-4 w-4" /></span>

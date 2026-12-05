@@ -61,7 +61,7 @@ export function NexoCoder({
   const previewSource = kind === "document" ? code : kind === "style" ? wrapCssPreview(code) : "";
 
   return (
-    <section className="flex h-full min-h-[360px] flex-col overflow-hidden rounded-2xl border border-edge bg-panel/80 shadow-2xl ring-1 ring-cyan/15 backdrop-blur-xl" aria-label="Code workspace">
+    <section className="flex h-full min-h-0 flex-col xl:min-h-[360px] overflow-hidden rounded-2xl border border-edge bg-panel/80 shadow-2xl ring-1 ring-cyan/15 backdrop-blur-xl" aria-label="Code workspace">
       <header className="border-b border-edge bg-panel-raised/70 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan">
@@ -74,7 +74,7 @@ export function NexoCoder({
             </div>
             <p className="truncate font-mono text-[11px] text-ink-muted" title={fileName}>{fileName}</p>
           </div>
-          <button onClick={handleCopy} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-edge text-ink-muted transition hover:border-cyan/30 hover:text-cyan" aria-label="Copy source" title="Copy source">
+          <button onClick={handleCopy} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-edge text-ink-muted transition hover:border-cyan/30 hover:text-cyan sm:h-8 sm:w-8" aria-label="Copy source" title="Copy source">
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
           </button>
         </div>
@@ -88,7 +88,7 @@ export function NexoCoder({
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-semibold transition ${activeTab === tab ? "bg-cyan text-void shadow-sm" : "text-ink-muted hover:bg-panel hover:text-ink"}`}
+                className={`flex min-h-[40px] items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition sm:min-h-0 ${activeTab === tab ? "bg-cyan text-void shadow-sm" : "text-ink-muted hover:bg-panel hover:text-ink"}`}
               >
                 <Icon className="h-3.5 w-3.5" /> {label}
               </button>

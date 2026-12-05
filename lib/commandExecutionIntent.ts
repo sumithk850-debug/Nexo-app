@@ -29,7 +29,15 @@ const AUTHORING_EN = /\b(?:write|create|generate|draft|make|add|implement|set\s*
 const ABILITY_EN = /\b(?:can|could|would|will)\s+you\b|\bare\s+you\s+(?:able|capable)\b|\bis\s+it\s+possible\b|\bdo\s+you\s+(?:have|support)\b|\bable\s+to\b/i;
 const ABILITY_SI = /පුළුවන්\s*ද|පුලුවන්\s*ද|හැකි\s*ද|හැකිය\s*ද|හැකියාව|බැරි\s*ද|පුළුවන්\s*නේද|පුලුවන්\s*නේද/;
 
+const TOOL_WORDS = "(?:npm|pnpm|yarn|bun|npx|pip3?|python3?|pytest|node|deno|go|cargo|make|cmake|git|docker|curl|wget|bash|sh|ls|cat|grep|find|echo|mkdir|touch|tsc|eslint|prettier|jest|vitest)";
+
 const EN_ACTIONS: RegExp[] = [
+  // A concrete command in backticks, or a well-known tool name, after "run/execute".
+  /\b(?:run|execute)\b[^.?!\n]{0,60}`[^`\n]{2,}`/i,
+  new RegExp(`\\b(?:run|execute)\\b[^.?!\\n]{0,30}\\b${TOOL_WORDS}\\b`, "i"),
+  // Pushing the resulting changes.
+  /\bgit\s+push\b/i,
+  /\bpush\b[^.?!\n]{0,40}\b(?:changes?|commits?|the\s+(?:fix|code|result|files?)|to\s+(?:main|master|origin|github|the\s+(?:branch|repo|repository)))\b/i,
   new RegExp(`\\bclone\\b[^\\n]{0,120}\\b${EN_REPO}\\b`, "i"),
   /\bclone\b[^\n]{0,60}(?:github\.com|\b[\w.-]+\/[\w.-]+\b)/i,
   /\b(?:run|execute|start|trigger|re-?run|launch)\b[^.?!\n]{0,40}\b(?:tests?|test\s+suites?|specs?|lint(?:er|ing)?|build|ci|pipeline|checks?)\b/i,
@@ -40,8 +48,14 @@ const EN_ACTIONS: RegExp[] = [
   /\b(?:does|do|will|would)\b[^.?!\n]{0,25}\b(?:tests?|build|lint)\b[^.?!\n]{0,20}\b(?:pass|succeed|work|fail)\b/i,
 ];
 
+const SI_COMMAND = "(?:කමාන්ඩ්|ක්‍රමාන්ඩ්|කමාන්ඩ|command|commands|ස්ක්‍රිප්ට්|script)";
+const SI_PUSH = "(?:පුෂ්|push|පුස්)";
+
 function hasSinhalaAction(text: string): boolean {
   if (!/[඀-෿]/.test(text) && !/\bclone\b/i.test(text)) return false;
+  // "command එක run කරන්න", "ඔය කමාන්ඩ් එක රන් කරන්න", "වෙනස්කම් push කරන්න"
+  if (new RegExp(`${SI_COMMAND}[^\\n]{0,40}${SI_RUN}|${SI_RUN}[^\\n]{0,30}${SI_COMMAND}`, "i").test(text)) return true;
+  if (new RegExp(`${SI_PUSH}\\s*(?:කරන්න|කරලා|කරමු)`, "i").test(text) && /[඀-෿]/.test(text) && new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b|වෙනස්කම්|කෝඩ්|branch|main`, "i").test(text)) return true;
   const cloneWord = /ක්ලෝන්|\bclone\b/i.test(text);
   const repoWord = new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b`, "i").test(text);
   if (cloneWord && repoWord) return true;

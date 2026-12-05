@@ -20,7 +20,14 @@
     "../lib/tokenRequestBlock.ts",
     "verify-repo-token.ts",
     "../lib/githubRepoTokens.server.ts",
-    "../app/api/github/repo-token/route.ts"
+    "../app/api/github/repo-token/route.ts",
+    "../lib/commandApproval.ts",
+    "../lib/commandApprovalStore.server.ts",
+    "../lib/commandExecutionError.ts",
+    "../lib/siteUrl.server.ts",
+    "../lib/commandCallback.server.ts",
+    "verify-command-callback.ts",
+    "../app/api/command-execution/callback/route.ts"
   ],
   "exclude": [
     "../node_modules"

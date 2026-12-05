@@ -1,0 +1,207 @@
+# kyvorix-runner-version: 3
+name: KYVORIX Universal Environment Runner
+run-name: KYVORIX Environment ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: KYVORIX job identifier
+        required: true
+        type: string
+      tasks:
+        description: Comma-separated approved task IDs
+        required: true
+        type: string
+      target_repo:
+        description: Optional owner/name of a different repository to clone and run
+        required: false
+        type: string
+        default: ""
+      target_ref:
+        description: Optional branch, tag or commit of the repository to run
+        required: false
+        type: string
+        default: ""
+      use_target_token:
+        description: Use the stored KYVORIX_TARGET_TOKEN secret to clone a private repository
+        required: false
+        type: string
+        default: "false"
+      command:
+        description: Shell command the user confirmed in the KYVORIX chat (task "command")
+        required: false
+        type: string
+        default: ""
+      push_branch:
+        description: Branch to push the resulting changes to (task "push"); empty means no push
+        required: false
+        type: string
+        default: ""
+      push_message:
+        description: Commit message for the push
+        required: false
+        type: string
+        default: ""
+      callback_url:
+        description: KYVORIX endpoint that receives the live output of this run
+        required: false
+        type: string
+        default: ""
+      callback_token:
+        description: One-time token for this job's live output
+        required: false
+        type: string
+        default: ""
+
+# Everything that runs user-chosen commands is read-only. Only the separate
+# "publish" job below can write, and only when the user confirmed a push.
+permissions:
+  contents: read
+
+concurrency:
+  group: kyvorix-environment-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  environment:
+    name: Repository environment tasks
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.run.outputs.has_changes }}
+    env:
+      KYVORIX_JOB_ID: ${{ inputs.job_id }}
+      KYVORIX_TASKS: ${{ inputs.tasks }}
+      KYVORIX_TARGET_REPO: ${{ inputs.target_repo }}
+      KYVORIX_TARGET_REF: ${{ inputs.target_ref }}
+      KYVORIX_PUSH_BRANCH: ${{ inputs.push_branch }}
+      KYVORIX_PUSH_MESSAGE: ${{ inputs.push_message }}
+      KYVORIX_COMMAND: ${{ inputs.command }}
+    steps:
+      - name: Validate request
+        shell: bash
+        run: |
+          node <<'NODE'
+          const id = process.env.KYVORIX_JOB_ID || "";
+          const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
+          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","command","push"]);
+          if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
+          if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
+            throw new Error("Invalid or unsupported task list.");
+          }
+          const command = process.env.KYVORIX_COMMAND || "";
+          if (tasks.includes("command") !== (command.trim().length > 0) || command.length > 4000) {
+            throw new Error("The command task and the command text must be provided together (maximum 4000 characters).");
+          }
+          const pushBranch = process.env.KYVORIX_PUSH_BRANCH || "";
+          if (tasks.includes("push") !== (pushBranch !== "") || (tasks.includes("push") && tasks[tasks.length - 1] !== "push")) {
+            throw new Error("The push task needs a branch and must be the last task.");
+          }
+          if (pushBranch && (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(pushBranch) || pushBranch.includes("..") || pushBranch.startsWith("-") || pushBranch.startsWith("/") || pushBranch.endsWith("/") || pushBranch.endsWith(".lock"))) {
+            throw new Error("Invalid push branch.");
+          }
+          if ((process.env.KYVORIX_PUSH_MESSAGE || "").length > 200) throw new Error("The commit message is too long.");
+          const targetRepo = process.env.KYVORIX_TARGET_REPO || "";
+          const targetRef = process.env.KYVORIX_TARGET_REF || "";
+          if (targetRepo && (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(targetRepo) || targetRepo.split("/").some((part) => part === "." || part === ".."))) {
+            throw new Error("Invalid target repository.");
+          }
+          if (targetRepo && pushBranch) throw new Error("Pushing is only possible to the repository that hosts this workflow.");
+          if (targetRef && (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(targetRef) || targetRef.includes("..") || targetRef.startsWith("-"))) {
+            throw new Error("Invalid target ref.");
+          }
+          console.log(JSON.stringify({ jobId: id, tasks, targetRepo: targetRepo || null, targetRef: targetRef || null, push: pushBranch || null }));
+          NODE
+
+      # This workflow is installed in a repository the user controls. Each run
+      # uses a fresh GitHub-hosted VM with a read-only GITHUB_TOKEN. It clones
+      # either this repository or, when target_repo is set, any other repository
+      # (public, or private with the user's expiring KYVORIX_TARGET_TOKEN secret,
+      # which is only ever passed to this checkout step).
+      - name: Clone repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.target_repo != '' && inputs.target_repo || github.repository }}
+          ref: ${{ inputs.target_ref }}
+          token: ${{ inputs.use_target_token == 'true' && secrets.KYVORIX_TARGET_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Run KYVORIX tasks
+        id: run
+        shell: bash
+        env:
+          KYVORIX_CALLBACK_URL: ${{ inputs.callback_url }}
+          KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
+          KYVORIX_PATCH_PATH: ${{ runner.temp }}/kyvorix-changes.patch
+        run: |
+          node <<'NODE'
+          # @@KYVORIX_RUNNER_JS@@
+          NODE
+
+      - name: Keep changes for the push step
+        if: ${{ steps.run.outputs.has_changes == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyvorix-changes-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/kyvorix-changes.patch
+          retention-days: 1
+
+  publish:
+    name: Push confirmed changes
+    needs: environment
+    if: ${{ inputs.push_branch != '' && needs.environment.outputs.has_changes == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      KYVORIX_JOB_ID: ${{ inputs.job_id }}
+      KYVORIX_PUSH_BRANCH: ${{ inputs.push_branch }}
+      KYVORIX_PUSH_MESSAGE: ${{ inputs.push_message }}
+      KYVORIX_CALLBACK_URL: ${{ inputs.callback_url }}
+      KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref }}
+
+      - name: Download changes
+        uses: actions/download-artifact@v4
+        with:
+          name: kyvorix-changes-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/kyvorix-changes
+
+      - name: Commit and push
+        shell: bash
+        run: |
+          report() {
+            printf '%s\n' "$1"
+            if [ -n "$KYVORIX_CALLBACK_URL" ]; then
+              REPORT_TEXT="$1" node -e 'fetch(process.env.KYVORIX_CALLBACK_URL,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.KYVORIX_CALLBACK_TOKEN},body:JSON.stringify({jobId:process.env.KYVORIX_JOB_ID,events:[{type:"log",text:process.env.REPORT_TEXT+"\n"},{type:"step",name:"Push confirmed changes",command:"git push origin HEAD:"+process.env.KYVORIX_PUSH_BRANCH,status:process.env.REPORT_STATUS||"in_progress",conclusion:process.env.REPORT_CONCLUSION||null}]}),signal:AbortSignal.timeout(10000)}).catch(()=>{})'
+            fi
+          }
+          git check-ref-format --branch "$KYVORIX_PUSH_BRANCH" >/dev/null || { REPORT_STATUS=completed REPORT_CONCLUSION=failure report "Invalid branch name."; exit 1; }
+          git config user.name "KYVORIX Runner"
+          git config user.email "kyvorix-runner@users.noreply.github.com"
+          git checkout -B "$KYVORIX_PUSH_BRANCH"
+          report "Applying the confirmed changes to $KYVORIX_PUSH_BRANCH"
+          git apply --index --binary "$RUNNER_TEMP/kyvorix-changes/kyvorix-changes.patch" || { REPORT_STATUS=completed REPORT_CONCLUSION=failure report "The changes could not be applied."; exit 1; }
+          git commit -m "${KYVORIX_PUSH_MESSAGE:-KYVORIX: apply confirmed changes}"
+          if git push origin "HEAD:refs/heads/$KYVORIX_PUSH_BRANCH"; then
+            REPORT_STATUS=completed REPORT_CONCLUSION=success report "Pushed $(git rev-parse --short HEAD) to $KYVORIX_PUSH_BRANCH."
+          else
+            REPORT_STATUS=completed REPORT_CONCLUSION=failure report "GitHub refused the push (the branch may be protected or have newer commits)."
+            exit 1
+          fi

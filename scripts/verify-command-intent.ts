@@ -39,6 +39,15 @@ const run: string[] = [
   "මේ රෙපෝ එක ක්ලෝන් කරන්න",
   "ඩිපෙන්ඩන්සි ඉන්ස්ටෝල් කරලා ටෙස්ට් රන් කරන්න",
   "මගේ ප්‍රොජෙක්ට් එකේ ටෙස්ට් පාස් ද බලන්න ධාවනය කරන්න",
+  "run `npm audit` in my repo",
+  "Run `python3 scripts/seed.py` on my project",
+  "execute pytest in my repository please",
+  "git push the changes to main",
+  "push the changes to my repo branch fix/login",
+  "run make build for my repo",
+  "ඔය command එක run කරන්න",
+  "මගේ repo එකේ ඔය කමාන්ඩ් එක රන් කරන්න",
+  "වෙනස්කම් ටික push කරන්න repo එකට",
 ];
 
 const ability: string[] = [
@@ -77,6 +86,12 @@ const none: string[] = [
   "please fix the failing tests",
   "I ran the tests yesterday and they passed",
   "my build is failing, why?",
+  "what does git push do?",
+  "how do I run npm audit?",
+  "explain what git push --force means",
+  "write a script that runs pytest",
+  "push notifications are not showing on my phone",
+  "the push to talk button is broken in my app css",
 ];
 
 for (const message of run) {

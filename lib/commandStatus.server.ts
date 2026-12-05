@@ -5,6 +5,15 @@ import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githu
 import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
 
 export const COMMAND_JOB_COLUMNS = "id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at";
+/** Includes the live output; only exists after migrations/021_command_runner_v3.sql. */
+export const COMMAND_JOB_COLUMNS_LIVE = COMMAND_JOB_COLUMNS + ",log_tail";
+
+/** Runs a job query with the live-output column, falling back to the old columns when it does not exist yet. */
+export async function queryCommandJobs<T>(run: (columns: string) => PromiseLike<{ data: T | null; error: { message?: string } | null }>) {
+  const live = await run(COMMAND_JOB_COLUMNS_LIVE);
+  if (live.error && /log_tail|column/i.test(live.error.message ?? "")) return run(COMMAND_JOB_COLUMNS);
+  return live;
+}
 
 async function githubJson(url: string, token: string) {
   const response = await fetch(url, {
@@ -94,11 +103,13 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
           : "failed";
       }
 
+      // Once the runner reports its own steps live, GitHub's coarser step list must not overwrite them.
+      const liveReported = typeof job.log_tail === "string" && job.log_tail.length > 0;
       const update = {
         status: nextStatus,
         workflow_run_id: run.id,
         workflow_url: run.html_url ?? null,
-        progress,
+        ...(liveReported ? {} : { progress }),
         started_at: startedAt ?? null,
         deadline_at: deadlineAt,
         completed_at: ["completed", "failed", "cancelled", "timed_out"].includes(nextStatus)

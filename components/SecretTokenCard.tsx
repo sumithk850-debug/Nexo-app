@@ -68,7 +68,7 @@ export function SecretTokenCard({ request }: { request: TokenRequest }) {
           <p className="mt-1 text-xs leading-5 text-ink-muted">
             To clone <span className="font-mono">{request.repository}</span>, paste a read-only GitHub token <b>here</b>, never in the chat.
             Create a fine-grained token for only this repository with <b>Contents: Read-only</b> and an expiry of <b>30 days</b>.{" "}
-            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-current underline-offset-4 hover:underline">
+            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-current underline underline-offset-4 sm:min-h-0 sm:no-underline sm:hover:underline">
               Create token <ExternalLink className="h-3 w-3" />
             </a>
           </p>
@@ -82,11 +82,11 @@ export function SecretTokenCard({ request }: { request: TokenRequest }) {
             autoCapitalize="off"
             placeholder="github_pat_…"
             aria-label={`GitHub token for ${request.repository}`}
-            className="mt-2 w-full rounded-xl border border-current/25 bg-void/40 px-3 py-2 font-mono text-xs text-ink outline-none focus:border-current/60"
+            className="mt-2 min-h-[44px] w-full rounded-xl border border-current/25 bg-void/40 px-3 py-2 font-mono text-base text-ink outline-none focus:border-current/60 sm:min-h-0 sm:text-xs"
           />
           {error && <p className="mt-2 text-xs text-rose-300" role="alert">{error}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={busy || !token.trim()} className="inline-flex items-center gap-1.5 rounded-xl border border-current/30 bg-void/40 px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50">
+            <button type="submit" disabled={busy || !token.trim()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-current/30 bg-void/40 px-4 text-sm font-semibold text-ink disabled:opacity-50 sm:min-h-0 sm:w-auto sm:px-3 sm:py-1.5 sm:text-xs">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
               Save securely
             </button>

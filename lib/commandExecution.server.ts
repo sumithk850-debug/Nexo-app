@@ -1,30 +1,30 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
+  COMMAND_EXECUTION_MAX_ACTIVE,
   ENVIRONMENT_ACCESS_DISABLED_MESSAGE,
   normalizeCommandTasks,
+  normalizeCommandText,
+  normalizePushBranch,
+  normalizePushMessage,
   normalizeRepositoryFullName,
+  requiresChatApproval,
+  validateTaskShape,
 } from "@/lib/commandExecutionPolicy";
+import { CommandExecutionError } from "@/lib/commandExecutionError";
+import { consumeApproval, createApprovalRequest, loadApprovedRequest } from "@/lib/commandApprovalStore.server";
+import { getPublicSiteUrl } from "@/lib/siteUrl.server";
+import { RUNNER_WORKFLOW_VERSION } from "@/lib/runnerWorkflowTemplate";
 import { ensureRunnerWorkflow, githubRequest, RUNNER_WORKFLOW_FILE } from "@/lib/commandRunner.server";
 import { getRepoToken } from "@/lib/githubRepoTokens.server";
 import { putRepositorySecret } from "@/lib/githubSecrets.server";
 
 export const TARGET_TOKEN_SECRET_NAME = "KYVORIX_TARGET_TOKEN";
 
-export class CommandExecutionError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-    readonly code?: string,
-    readonly data?: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = "CommandExecutionError";
-  }
-}
+export { CommandExecutionError };
 
 type RepoAccess = { token: string; payload: Record<string, unknown>; source: "connection" | "stored-token" };
 
@@ -102,16 +102,33 @@ export async function queueCommandExecutionForUser(input: {
   tasks: unknown;
   repository?: unknown;
   ref?: unknown;
+  /** Shell command for the "command" task. Only runs after the user confirmed it in the chat. */
+  command?: unknown;
+  /** Branch for the "push" task. Only runs after the user confirmed it in the chat. */
+  pushBranch?: unknown;
+  pushMessage?: unknown;
+  /** Reference returned by an earlier call that needed the user's permission. */
+  approvalId?: unknown;
+  /** The user's real latest chat message and when this turn began (used to verify approval). */
+  userMessage?: string;
+  turnStartedAt?: number;
   title?: string;
   idempotencyKey?: string | null;
   /** Test seam: replaces the wait between workflow-indexing retries. */
   sleep?: (ms: number) => Promise<void>;
 }) {
-  const tasks = normalizeCommandTasks(input.tasks);
-  if (!tasks) {
-    throw new CommandExecutionError("Choose one or more approved development task IDs. Arbitrary shell commands are not accepted.", 400);
+  let tasks = normalizeCommandTasks(input.tasks);
+  if (!tasks && !input.approvalId) {
+    throw new CommandExecutionError("Choose one or more valid task IDs (clone, install, build, lint, test, inspect, git-status, diff-check, command, push).", 400);
   }
-  const targetRef = normalizeTargetRef(input.ref);
+  let targetRef = normalizeTargetRef(input.ref);
+  let command = normalizeCommandText(input.command);
+  let pushBranch = normalizePushBranch(input.pushBranch);
+  let pushMessage = normalizePushMessage(input.pushMessage);
+  if (command === null) throw new CommandExecutionError("The command is empty, too long (maximum 4000 characters) or contains invalid characters.", 400);
+  if (pushBranch === null) throw new CommandExecutionError("The branch name is not valid.", 400);
+  let repositoryInput: unknown = input.repository;
+  let approval: Awaited<ReturnType<typeof loadApprovedRequest>> | null = null;
 
   const admin = getSupabaseAdmin();
   const { data: settings, error: settingsError } = await admin
@@ -138,7 +155,27 @@ export async function queueCommandExecutionForUser(input: {
     throw new CommandExecutionError("Connect GitHub before running development tasks.", 409, "github_not_connected");
   }
 
-  const requested = input.repository ?? connection.selected_repo;
+  // A confirmed request replaces whatever the model passes now: the server runs exactly what the
+  // user was shown, never a command the model wrote after the user said yes.
+  if (input.approvalId !== undefined && input.approvalId !== null && input.approvalId !== "") {
+    approval = await loadApprovedRequest(admin, {
+      userId: input.userId,
+      approvalId: String(input.approvalId),
+      userMessage: input.userMessage,
+      turnStartedAt: input.turnStartedAt,
+    });
+    tasks = normalizeCommandTasks(approval.tasks);
+    targetRef = approval.target_ref ?? "";
+    command = approval.command ?? "";
+    pushBranch = approval.push_branch ?? "";
+    pushMessage = approval.push_message ?? "";
+    repositoryInput = approval.repo_full_name;
+  }
+  if (!tasks) throw new CommandExecutionError("Choose one or more valid task IDs.", 400);
+  const shapeError = validateTaskShape(tasks, command, pushBranch);
+  if (shapeError) throw new CommandExecutionError(shapeError, 400);
+
+  const requested = repositoryInput ?? connection.selected_repo;
   const target = normalizeRepositoryFullName(requested);
   if (!requested) {
     throw new CommandExecutionError("Connect GitHub and select a repository (or name one as owner/repository) before running development tasks.", 409, "repository_required");
@@ -232,6 +269,33 @@ export async function queueCommandExecutionForUser(input: {
     );
   }
 
+  if (pushBranch && hostMode) {
+    throw new CommandExecutionError(
+      `A push needs write access to ${target}, and the connected GitHub account can only read it. Nothing was run.`,
+      403,
+      "push_needs_write",
+    );
+  }
+
+  // ---- Permission in the chat (custom command / push) -----------------------------------
+  if (requiresChatApproval(tasks) && !approval) {
+    const lines = [
+      `Repository: ${target}${targetRef ? ` (branch/tag: ${targetRef})` : ""}`,
+      `Where it runs: an isolated GitHub Actions runner${hostMode ? ` hosted in ${host}` : ""}; no secrets are available to the command.`,
+      tasks.filter((task) => task !== "command" && task !== "push").length ? `Built-in tasks first: ${tasks.filter((task) => task !== "command" && task !== "push").join(", ")}` : "",
+      command ? `Command:\n${command}` : "",
+      pushBranch ? `Then push every resulting change to branch "${pushBranch}" of ${target} with the commit message "${pushMessage || "KYVORIX: apply confirmed changes"}". ${pushBranch === targetDefaultBranch ? "WARNING: this is the default branch." : ""}`.trim() : "",
+    ].filter(Boolean);
+    const summary = lines.join("\n");
+    const approvalId = await createApprovalRequest(admin, { userId: input.userId, repo: target, targetRef, tasks, command, pushBranch, pushMessage, summary });
+    throw new CommandExecutionError(
+      "The user must give permission in the chat before this runs. Show them the summary and ask plainly whether they give permission. After a clear yes, call this tool again with only the approval_id.",
+      409,
+      "approval_required",
+      { approvalId, summary },
+    );
+  }
+
   // ---- Idempotency / limits ----------------------------------------------------
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   if (idempotencyKey && !/^[A-Za-z0-9:_-]{8,120}$/.test(idempotencyKey)) {
@@ -254,17 +318,17 @@ export async function queueCommandExecutionForUser(input: {
     .eq("user_id", input.userId)
     .in("status", ["queued", "running"]);
   if (countError) throw new CommandExecutionError("Could not check the active task limit.", 503);
-  if ((count ?? 0) >= 1) {
-    throw new CommandExecutionError("One command task is already active. Wait for it to finish before starting another.", 429, "task_already_active");
+  if ((count ?? 0) >= COMMAND_EXECUTION_MAX_ACTIVE) {
+    throw new CommandExecutionError(`${COMMAND_EXECUTION_MAX_ACTIVE} command tasks are already active. Wait for one to finish before starting another.`, 429, "task_already_active");
   }
 
   // ---- Runner on demand --------------------------------------------------------
-  const needsV2 = hostMode || Boolean(targetRef);
+  // Every dispatch carries the live-output inputs, so the workflow must be the current version.
   const runner = await ensureRunnerWorkflow({
     repo: host,
     token: hostToken,
     defaultBranch: hostDefaultBranch,
-    minimumVersion: needsV2 ? 2 : 1,
+    minimumVersion: RUNNER_WORKFLOW_VERSION,
     sleep: input.sleep,
   });
   if (!runner.ok) {
@@ -297,31 +361,55 @@ export async function queueCommandExecutionForUser(input: {
   const id = randomUUID();
   const baseTitle = (typeof input.title === "string" ? input.title.trim() : "") || "Development task";
   const title = (hostMode ? `${baseTitle} · ${target}` : baseTitle).slice(0, 120);
-  const { data: job, error: insertError } = await admin
+  // Live output: the runner reports back with a one-time token; only its hash is stored.
+  const callbackToken = randomBytes(24).toString("base64url");
+  const jobRow = {
+    id,
+    user_id: input.userId,
+    idempotency_key: idempotencyKey,
+    repo_full_name: host,
+    tasks,
+    title,
+    status: "queued",
+  };
+  const columns = "id,title,tasks,repo_full_name,status,created_at";
+  let live = true;
+  let { data: job, error: insertError } = await admin
     .from("command_execution_jobs")
-    .insert({
-      id,
-      user_id: input.userId,
-      idempotency_key: idempotencyKey,
-      repo_full_name: host,
-      tasks,
-      title,
-      status: "queued",
-    })
-    .select("id,title,tasks,repo_full_name,status,created_at")
+    .insert({ ...jobRow, callback_hash: createHash("sha256").update(callbackToken).digest("hex") })
+    .select(columns)
     .single();
+  if (insertError && /callback_hash|column/i.test(insertError.message ?? "")) {
+    // The v3 migration has not been run yet: queue without live output instead of failing.
+    live = false;
+    ({ data: job, error: insertError } = await admin.from("command_execution_jobs").insert(jobRow).select(columns).single());
+  }
 
   if (insertError || !job) {
     console.error("[command-execution:create]", insertError?.message ?? "No row returned");
     throw new CommandExecutionError(insertError?.code === "23505"
-      ? "One command task is already active. Refresh the task panel."
+      ? "A command task is already active. Run migrations/021_command_runner_v3.sql to allow several at once."
       : "Could not queue the command task.", insertError?.code === "23505" ? 429 : 503);
+  }
+
+  if (approval && !(await consumeApproval(admin, input.userId, approval.id))) {
+    await failJob(admin, id, "This confirmation was already used.");
+    throw new CommandExecutionError("This confirmation was already used. Nothing was run.", 409, "approval_used");
   }
 
   const inputs: Record<string, string> = { job_id: id, tasks: tasks.join(",") };
   if (hostMode) inputs.target_repo = target;
   if (targetRef) inputs.target_ref = targetRef;
   if (useTargetToken) inputs.use_target_token = "true";
+  if (command) inputs.command = command;
+  if (pushBranch) {
+    inputs.push_branch = pushBranch;
+    inputs.push_message = pushMessage || "KYVORIX: apply confirmed changes";
+  }
+  if (live) {
+    inputs.callback_url = `${getPublicSiteUrl()}/api/command-execution/callback`;
+    inputs.callback_token = callbackToken;
+  }
 
   const dispatchOnce = () => githubRequest(
     `https://api.github.com/repos/${host}/actions/workflows/${RUNNER_WORKFLOW_FILE}/dispatches`,
@@ -351,6 +439,7 @@ export async function queueCommandExecutionForUser(input: {
     job,
     reused: false,
     runner: {
+      live,
       host,
       target,
       mode: hostMode ? ("host" as const) : ("in-repo" as const),

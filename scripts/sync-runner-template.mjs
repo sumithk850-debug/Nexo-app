@@ -11,11 +11,23 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const sourcePath = join(root, "templates/kyvorix-environment-runner.src.yml");
+const runnerScriptPath = join(root, "templates/kyvorix-runner.js");
 const templatePath = join(root, "templates/kyvorix-environment-runner.yml");
 const workflowPath = join(root, ".github/workflows/kyvorix-environment-runner.yml");
 const generatedPath = join(root, "lib/runnerWorkflowTemplate.ts");
 
-const template = readFileSync(templatePath, "utf8");
+// The workflow is built from a YAML skeleton plus the orchestrator script, which is embedded
+// under the marker line so it can be tested as a plain file.
+const MARKER = /^( *)# @@KYVORIX_RUNNER_JS@@\n/m;
+const source = readFileSync(sourcePath, "utf8");
+const runnerScript = readFileSync(runnerScriptPath, "utf8").replace(/\n$/, "");
+if (runnerScript.includes("${{")) throw new Error("The runner script must not contain GitHub expression syntax.");
+if (runnerScript.split("\n").some((line) => line.trim() === "NODE")) throw new Error("The runner script must not contain a line that ends the shell heredoc.");
+const marker = source.match(MARKER);
+if (!marker) throw new Error("The workflow skeleton has no runner-script marker.");
+const indent = marker[1];
+const template = source.replace(MARKER, runnerScript.split("\n").map((line) => (line ? indent + line : line)).join("\n") + "\n");
 const version = Number(template.match(/^# kyvorix-runner-version:\s*(\d+)\s*$/m)?.[1]);
 if (!Number.isInteger(version) || version < 1) throw new Error("The template must declare '# kyvorix-runner-version: N'.");
 
@@ -27,6 +39,7 @@ export const RUNNER_WORKFLOW_TEMPLATE: string = ${JSON.stringify(template)};
 
 if (process.argv.includes("--check")) {
   const stale = [];
+  if (readFileSync(templatePath, "utf8") !== template) stale.push("templates/kyvorix-environment-runner.yml");
   if (readFileSync(generatedPath, "utf8") !== generated) stale.push("lib/runnerWorkflowTemplate.ts");
   if (readFileSync(workflowPath, "utf8") !== template) stale.push(".github/workflows/kyvorix-environment-runner.yml");
   if (stale.length > 0) {
@@ -35,6 +48,7 @@ if (process.argv.includes("--check")) {
   }
   console.log(`Runner template is in sync (version ${version}).`);
 } else {
+  writeFileSync(templatePath, template);
   writeFileSync(generatedPath, generated);
   writeFileSync(workflowPath, template);
   console.log(`Wrote lib/runnerWorkflowTemplate.ts and the workflow copy (version ${version}).`);

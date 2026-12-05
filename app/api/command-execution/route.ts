@@ -4,7 +4,7 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
 import { CommandExecutionError, queueCommandExecutionForUser } from "@/lib/commandExecution.server";
-import { refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
+import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,12 +143,12 @@ export async function GET(req: NextRequest) {
   }
   if (!isUuid(id)) return errorResponse("A valid command task ID is required.", 400);
 
-  const { data: job, error } = await admin
+  const { data: job, error } = await queryCommandJobs<Record<string, any>>((columns) => admin
     .from("command_execution_jobs")
-    .select("id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at")
+    .select(columns)
     .eq("id", id)
     .eq("user_id", auth.user.id)
-    .maybeSingle();
+    .maybeSingle() as unknown as PromiseLike<{ data: Record<string, any> | null; error: { message?: string } | null }>);
   if (error) return errorResponse("Could not load command task status.", 503);
   if (!job) return errorResponse("Command task not found.", 404);
 

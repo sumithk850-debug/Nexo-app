@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 2
+# kyvorix-runner-version: 3
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -28,7 +28,34 @@ on:
         required: false
         type: string
         default: "false"
+      command:
+        description: Shell command the user confirmed in the KYVORIX chat (task "command")
+        required: false
+        type: string
+        default: ""
+      push_branch:
+        description: Branch to push the resulting changes to (task "push"); empty means no push
+        required: false
+        type: string
+        default: ""
+      push_message:
+        description: Commit message for the push
+        required: false
+        type: string
+        default: ""
+      callback_url:
+        description: KYVORIX endpoint that receives the live output of this run
+        required: false
+        type: string
+        default: ""
+      callback_token:
+        description: One-time token for this job's live output
+        required: false
+        type: string
+        default: ""
 
+# Everything that runs user-chosen commands is read-only. Only the separate
+# "publish" job below can write, and only when the user confirmed a push.
 permissions:
   contents: read
 
@@ -41,11 +68,18 @@ jobs:
     name: Repository environment tasks
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.run.outputs.has_changes }}
     env:
       KYVORIX_JOB_ID: ${{ inputs.job_id }}
       KYVORIX_TASKS: ${{ inputs.tasks }}
       KYVORIX_TARGET_REPO: ${{ inputs.target_repo }}
       KYVORIX_TARGET_REF: ${{ inputs.target_ref }}
+      KYVORIX_PUSH_BRANCH: ${{ inputs.push_branch }}
+      KYVORIX_PUSH_MESSAGE: ${{ inputs.push_message }}
+      KYVORIX_COMMAND: ${{ inputs.command }}
     steps:
       - name: Validate request
         shell: bash
@@ -53,20 +87,33 @@ jobs:
           node <<'NODE'
           const id = process.env.KYVORIX_JOB_ID || "";
           const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
-          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions"]);
+          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","command","push"]);
           if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
           if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
             throw new Error("Invalid or unsupported task list.");
           }
+          const command = process.env.KYVORIX_COMMAND || "";
+          if (tasks.includes("command") !== (command.trim().length > 0) || command.length > 4000) {
+            throw new Error("The command task and the command text must be provided together (maximum 4000 characters).");
+          }
+          const pushBranch = process.env.KYVORIX_PUSH_BRANCH || "";
+          if (tasks.includes("push") !== (pushBranch !== "") || (tasks.includes("push") && tasks[tasks.length - 1] !== "push")) {
+            throw new Error("The push task needs a branch and must be the last task.");
+          }
+          if (pushBranch && (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(pushBranch) || pushBranch.includes("..") || pushBranch.startsWith("-") || pushBranch.startsWith("/") || pushBranch.endsWith("/") || pushBranch.endsWith(".lock"))) {
+            throw new Error("Invalid push branch.");
+          }
+          if ((process.env.KYVORIX_PUSH_MESSAGE || "").length > 200) throw new Error("The commit message is too long.");
           const targetRepo = process.env.KYVORIX_TARGET_REPO || "";
           const targetRef = process.env.KYVORIX_TARGET_REF || "";
           if (targetRepo && (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(targetRepo) || targetRepo.split("/").some((part) => part === "." || part === ".."))) {
             throw new Error("Invalid target repository.");
           }
+          if (targetRepo && pushBranch) throw new Error("Pushing is only possible to the repository that hosts this workflow.");
           if (targetRef && (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(targetRef) || targetRef.includes("..") || targetRef.startsWith("-"))) {
             throw new Error("Invalid target ref.");
           }
-          console.log(JSON.stringify({ jobId: id, tasks, targetRepo: targetRepo || null, targetRef: targetRef || null }));
+          console.log(JSON.stringify({ jobId: id, tasks, targetRepo: targetRepo || null, targetRef: targetRef || null, push: pushBranch || null }));
           NODE
 
       # This workflow is installed in a repository the user controls. Each run
@@ -83,99 +130,322 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Enable Corepack
-        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
         run: corepack enable
 
-      - name: Detect package manager
-        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
-        id: package-manager
+      - name: Run KYVORIX tasks
+        id: run
         shell: bash
+        env:
+          KYVORIX_CALLBACK_URL: ${{ inputs.callback_url }}
+          KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
+          KYVORIX_PATCH_PATH: ${{ runner.temp }}/kyvorix-changes.patch
         run: |
           node <<'NODE'
+          "use strict";
+          // KYVORIX runner orchestrator. This file is the source of truth: scripts/sync-runner-template.mjs
+          // embeds it into the workflow so that every command runs through ONE process that can stream
+          // its live output back to KYVORIX. It is tested by scripts/verify-runner-orchestrator.ts.
+          const { spawn } = require("node:child_process");
           const fs = require("node:fs");
-          const p = fs.existsSync("package.json") ? require("./package.json") : {};
-          const declared = String(p.packageManager || "").split("@")[0];
-          const manager = ["pnpm","yarn","npm"].includes(declared) ? declared
-            : fs.existsSync("pnpm-lock.yaml") ? "pnpm"
-            : fs.existsSync("yarn.lock") ? "yarn" : "npm";
-          const lock = manager === "pnpm" ? "pnpm-lock.yaml" : manager === "yarn" ? "yarn.lock" : "package-lock.json";
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `manager=${manager}\nlock=${fs.existsSync(lock) ? "yes" : "no"}\n`);
-          console.log(`Detected ${manager}; lockfile: ${fs.existsSync(lock) ? "present" : "missing"}`);
+
+          const env = process.env;
+          const jobId = env.KYVORIX_JOB_ID || "";
+          const tasks = (env.KYVORIX_TASKS || "").split(",").filter(Boolean);
+          const userCommand = env.KYVORIX_COMMAND || "";
+          const callbackUrl = env.KYVORIX_CALLBACK_URL || "";
+          const callbackToken = env.KYVORIX_CALLBACK_TOKEN || "";
+          const patchPath = env.KYVORIX_PATCH_PATH || "";
+
+          // Commands never see the callback credentials or the runner's internal tokens.
+          const childEnv = Object.assign({}, env);
+          for (const key of ["KYVORIX_CALLBACK_URL", "KYVORIX_CALLBACK_TOKEN", "KYVORIX_COMMAND", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL"]) delete childEnv[key];
+
+          const SECRET_PATTERN = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g;
+          const mask = (text) => text.replace(SECRET_PATTERN, "***");
+
+          // ---- live reporting ---------------------------------------------------------------
+          const queue = [];
+          let sentChars = 0;
+          let truncated = false;
+          let sending = Promise.resolve();
+          const MAX_SENT_CHARS = 400000;
+          const MAX_CHUNK = 6000;
+
+          function enqueueLog(text) {
+            for (let offset = 0; offset < text.length; offset += MAX_CHUNK) {
+              const piece = text.slice(offset, offset + MAX_CHUNK);
+              const last = queue[queue.length - 1];
+              if (last && last.type === "log" && last.text.length + piece.length <= MAX_CHUNK) last.text += piece;
+              else queue.push({ type: "log", text: piece });
+            }
+          }
+
+          function log(text) {
+            const clean = mask(text);
+            process.stdout.write(clean);
+            if (!callbackUrl) return;
+            if (sentChars >= MAX_SENT_CHARS) {
+              if (!truncated) {
+                truncated = true;
+                enqueueLog("\n[Live output truncated. The full log is on the GitHub runner page.]\n");
+              }
+              return;
+            }
+            sentChars += clean.length;
+            enqueueLog(clean);
+          }
+
+          function step(name, command, status, conclusion) {
+            if (!callbackUrl) return;
+            queue.push({ type: "step", name: name.slice(0, 120), command: String(command || "").slice(0, 300), status, conclusion });
+          }
+
+          function flush() {
+            if (!callbackUrl) return Promise.resolve();
+            sending = sending.then(async () => {
+              while (queue.length > 0) {
+                const batch = queue.splice(0, 40);
+                try {
+                  await fetch(callbackUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: "Bearer " + callbackToken },
+                    body: JSON.stringify({ jobId, events: batch }),
+                    signal: AbortSignal.timeout(10000),
+                  });
+                } catch (error) {
+                  // Live output is best-effort; the run itself must never fail because of it.
+                  process.stdout.write("[live output delivery failed: " + (error && error.message ? error.message : "unknown") + "]\n");
+                  return;
+                }
+              }
+            });
+            return sending;
+          }
+
+          // ---- process helpers ----------------------------------------------------------------
+          function exec(file, args, display, stdoutFile) {
+            return new Promise((resolve) => {
+              log("$ " + (display || [file].concat(args).join(" ")) + "\n");
+              let fd = null;
+              if (stdoutFile) fd = fs.openSync(stdoutFile, "w");
+              const child = spawn(file, args, { env: childEnv, cwd: process.cwd(), stdio: ["ignore", fd === null ? "pipe" : fd, "pipe"] });
+              if (fd === null) { child.stdout.setEncoding("utf8"); child.stdout.on("data", (chunk) => log(chunk)); }
+              child.stderr.setEncoding("utf8");
+              child.stderr.on("data", (chunk) => log(chunk));
+              child.on("error", (error) => { if (fd !== null) fs.closeSync(fd); log("Could not start " + file + ": " + error.message + "\n"); resolve(127); });
+              child.on("close", (code) => { if (fd !== null) fs.closeSync(fd); resolve(code === null ? 128 : code); });
+            });
+          }
+
+          async function sequence(commands) {
+            for (const entry of commands) {
+              const code = await exec(entry[0], entry[1], entry[2]);
+              if (code !== 0) return code;
+            }
+            return 0;
+          }
+
+          // ---- project detection ----------------------------------------------------------------
+          const has = (file) => fs.existsSync(file);
+          function readPackage() {
+            try { return JSON.parse(fs.readFileSync("package.json", "utf8")); } catch (error) { return {}; }
+          }
+          const pkg = readPackage();
+
+          function ecosystem() {
+            if (has("package.json")) return "node";
+            if (has("go.mod")) return "go";
+            if (has("Cargo.toml")) return "rust";
+            if (has("pyproject.toml") || has("requirements.txt") || has("setup.py")) return "python";
+            return "unknown";
+          }
+
+          function nodeManager() {
+            const declared = String(pkg.packageManager || "").split("@")[0];
+            if (["pnpm", "yarn", "npm"].includes(declared)) return declared;
+            if (has("pnpm-lock.yaml")) return "pnpm";
+            if (has("yarn.lock")) return "yarn";
+            return "npm";
+          }
+
+          function nodeInstall(manager) {
+            const lock = manager === "pnpm" ? has("pnpm-lock.yaml") : manager === "yarn" ? has("yarn.lock") : has("package-lock.json");
+            if (manager === "pnpm") return lock ? ["pnpm", ["install", "--frozen-lockfile"]] : ["pnpm", ["install"]];
+            if (manager === "yarn") return lock ? ["yarn", ["install", "--immutable"]] : ["yarn", ["install"]];
+            return lock ? ["npm", ["ci"]] : ["npm", ["install"]];
+          }
+
+          function unsupported(what) {
+            log("No supported " + what + " was detected for this repository (looked for package.json, go.mod, Cargo.toml, pyproject.toml, requirements.txt).\n");
+            return 2;
+          }
+
+          async function runScript(name) {
+            const eco = ecosystem();
+            if (eco === "node") {
+              const manager = nodeManager();
+              if (!pkg.scripts || !pkg.scripts[name]) { log("No " + name + " script found in package.json.\n"); return 2; }
+              return exec(manager, name === "test" ? ["test"] : ["run", name]);
+            }
+            if (eco === "go") {
+              if (name === "build") return exec("go", ["build", "./..."]);
+              if (name === "test") return exec("go", ["test", "./..."]);
+              if (name === "lint") return exec("go", ["vet", "./..."]);
+            }
+            if (eco === "rust") {
+              if (name === "build") return exec("cargo", ["build"]);
+              if (name === "test") return exec("cargo", ["test"]);
+              if (name === "lint") return exec("cargo", ["check"]);
+            }
+            if (eco === "python") {
+              if (name === "test") {
+                const probe = await exec("python3", ["-c", "import pytest"], "python3 -c 'import pytest'");
+                if (probe !== 0) { const installed = await exec("python3", ["-m", "pip", "install", "pytest"]); if (installed !== 0) return installed; }
+                return exec("python3", ["-m", "pytest"]);
+              }
+              if (name === "build") return exec("python3", ["-m", "compileall", "-q", "."], "python3 -m compileall -q .");
+              if (name === "lint") return exec("python3", ["-m", "compileall", "-q", "."], "python3 -m compileall -q .");
+            }
+            return unsupported(name + " setup");
+          }
+
+          async function install() {
+            const eco = ecosystem();
+            if (eco === "node") { const entry = nodeInstall(nodeManager()); return exec(entry[0], entry[1]); }
+            if (eco === "go") return exec("go", ["mod", "download"]);
+            if (eco === "rust") return exec("cargo", ["fetch"]);
+            if (eco === "python") {
+              if (has("requirements.txt")) return exec("python3", ["-m", "pip", "install", "-r", "requirements.txt"]);
+              return exec("python3", ["-m", "pip", "install", "-e", "."]);
+            }
+            return unsupported("dependency manifest");
+          }
+
+          async function preparePush() {
+            if (!patchPath) { log("Internal error: no patch location was provided.\n"); return 1; }
+            const staged = await exec("git", ["add", "-A"]);
+            if (staged !== 0) return staged;
+            const diffed = await exec("git", ["diff", "--cached", "--binary"], "git diff --cached --binary > changes.patch", patchPath);
+            if (diffed !== 0) return diffed;
+            const size = fs.statSync(patchPath).size;
+            const changed = size > 0;
+            if (changed) {
+              await exec("git", ["diff", "--cached", "--stat"]);
+              log("Prepared " + size + " bytes of changes for the push step.\n");
+            } else {
+              log("There are no changes to push.\n");
+            }
+            if (size > 25 * 1024 * 1024) { log("The changes are larger than 25 MB and cannot be pushed from the runner.\n"); return 1; }
+            if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, "has_changes=" + (changed ? "true" : "false") + "\n");
+            return 0;
+          }
+
+          const definitions = {
+            clone: { name: "Clone repository", display: "git clone (done by the checkout step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
+            install: { name: "Install dependencies", display: "detected install command", run: install },
+            build: { name: "Build project", display: "detected build command", run: () => runScript("build") },
+            lint: { name: "Run lint checks", display: "detected lint command", run: () => runScript("lint") },
+            test: { name: "Run tests", display: "detected test command", run: () => runScript("test") },
+            inspect: { name: "Inspect repository", display: "ls -la", run: async () => {
+              const code = await exec("ls", ["-la"]);
+              if (has("package.json")) log("package.json: " + JSON.stringify({ name: pkg.name, scripts: pkg.scripts || {}, packageManager: pkg.packageManager || null }, null, 2) + "\n");
+              return code;
+            } },
+            "git-status": { name: "Inspect Git status", display: "git status --short", run: () => exec("git", ["status", "--short"]) },
+            "diff-check": { name: "Check patch whitespace", display: "git diff --check", run: () => exec("git", ["diff", "--check"]) },
+            "live-progress": { name: "Verify KYVORIX live progress", display: "pnpm test:live-progress", run: () => exec("pnpm", ["test:live-progress"]) },
+            "action-engine": { name: "Verify KYVORIX Action Engine", display: "pnpm test:action-engine", run: () => exec("pnpm", ["test:action-engine"]) },
+            "durable-missions": { name: "Verify KYVORIX durable missions", display: "pnpm test:durable-missions", run: () => exec("pnpm", ["test:durable-missions"]) },
+            command: { name: "Run command", display: userCommand.split("\n")[0], run: () => exec("bash", ["-e", "-o", "pipefail", "-c", userCommand], userCommand) },
+            push: { name: "Prepare changes to push", display: "git add -A && git diff --cached --binary", run: preparePush },
+          };
+
+          async function main() {
+            let failed = false;
+            const timer = setInterval(() => { void flush(); }, 2000);
+            log("KYVORIX runner starting job " + jobId + " (" + tasks.join(", ") + ")\n");
+            for (const id of tasks) {
+              const definition = Object.prototype.hasOwnProperty.call(definitions, id) ? definitions[id] : null;
+              if (!definition) { log("Unknown task: " + id + "\n"); failed = true; continue; }
+              if (failed) { step(definition.name, definition.display, "completed", "skipped"); continue; }
+              step(definition.name, definition.display, "in_progress", null);
+              log("\n=== " + definition.name + " ===\n");
+              const code = await definition.run();
+              log("[" + definition.name + "] exit code " + code + "\n");
+              step(definition.name, definition.display, "completed", code === 0 ? "success" : "failure");
+              if (code !== 0) failed = true;
+            }
+            log("\nKYVORIX runner finished: " + (failed ? "FAILED" : "all tasks succeeded") + "\n");
+            clearInterval(timer);
+            await flush();
+            process.exit(failed ? 1 : 0);
+          }
+
+          main().catch(async (error) => {
+            log("Runner error: " + (error && error.message ? error.message : String(error)) + "\n");
+            await flush();
+            process.exit(1);
+          });
           NODE
 
-      - name: Install dependencies
-        if: contains(env.KYVORIX_TASKS, 'install') || contains(env.KYVORIX_TASKS, 'build') || contains(env.KYVORIX_TASKS, 'lint') || contains(env.KYVORIX_TASKS, 'test')
+      - name: Keep changes for the push step
+        if: ${{ steps.run.outputs.has_changes == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyvorix-changes-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/kyvorix-changes.patch
+          retention-days: 1
+
+  publish:
+    name: Push confirmed changes
+    needs: environment
+    if: ${{ inputs.push_branch != '' && needs.environment.outputs.has_changes == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      KYVORIX_JOB_ID: ${{ inputs.job_id }}
+      KYVORIX_PUSH_BRANCH: ${{ inputs.push_branch }}
+      KYVORIX_PUSH_MESSAGE: ${{ inputs.push_message }}
+      KYVORIX_CALLBACK_URL: ${{ inputs.callback_url }}
+      KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref }}
+
+      - name: Download changes
+        uses: actions/download-artifact@v4
+        with:
+          name: kyvorix-changes-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/kyvorix-changes
+
+      - name: Commit and push
         shell: bash
-        env:
-          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
-          HAS_LOCKFILE: ${{ steps.package-manager.outputs.lock }}
         run: |
-          case "$PACKAGE_MANAGER" in
-            pnpm) if [ "$HAS_LOCKFILE" = "yes" ]; then pnpm install --frozen-lockfile; else pnpm install; fi ;;
-            yarn) if [ "$HAS_LOCKFILE" = "yes" ]; then yarn install --immutable || yarn install --frozen-lockfile; else yarn install; fi ;;
-            npm) if [ "$HAS_LOCKFILE" = "yes" ]; then npm ci; else npm install; fi ;;
-            *) echo "Unsupported package manager"; exit 1 ;;
-          esac
-
-      - name: Inspect repository
-        if: contains(env.KYVORIX_TASKS, 'inspect')
-        shell: bash
-        run: |
-          echo "Repository: ${KYVORIX_TARGET_REPO:-$GITHUB_REPOSITORY}"
-          echo "Default ref: $GITHUB_REF_NAME"
-          echo "Top-level files:"
-          ls -la
-          if [ -f package.json ]; then node -e 'const p=require("./package.json"); console.log(JSON.stringify({name:p.name,scripts:p.scripts||{},packageManager:p.packageManager||null},null,2))'; fi
-
-      - name: Build project
-        if: contains(env.KYVORIX_TASKS, 'build')
-        shell: bash
-        env:
-          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
-        run: |
-          node -e 'const p=require("./package.json"); if (!p.scripts?.build) { console.error("No build script found."); process.exit(2); }'
-          "$PACKAGE_MANAGER" run build
-
-      - name: Run lint
-        if: contains(env.KYVORIX_TASKS, 'lint')
-        shell: bash
-        env:
-          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
-        run: |
-          node -e 'const p=require("./package.json"); if (!p.scripts?.lint) { console.error("No lint script found."); process.exit(2); }'
-          "$PACKAGE_MANAGER" run lint
-
-      - name: Run tests
-        if: contains(env.KYVORIX_TASKS, 'test')
-        shell: bash
-        env:
-          PACKAGE_MANAGER: ${{ steps.package-manager.outputs.manager }}
-        run: |
-          node -e 'const p=require("./package.json"); if (!p.scripts?.test) { console.error("No test script found."); process.exit(2); }'
-          "$PACKAGE_MANAGER" test
-
-      - name: Inspect Git status
-        if: contains(env.KYVORIX_TASKS, 'git-status')
-        run: git status --short
-
-      - name: Check patch whitespace
-        if: contains(env.KYVORIX_TASKS, 'diff-check')
-        run: git diff --check
-
-      - name: Verify KYVORIX live progress
-        if: contains(env.KYVORIX_TASKS, 'live-progress')
-        run: pnpm test:live-progress
-
-      - name: Verify KYVORIX Action Engine
-        if: contains(env.KYVORIX_TASKS, 'action-engine')
-        run: pnpm test:action-engine
-
-      - name: Verify KYVORIX durable missions
-        if: contains(env.KYVORIX_TASKS, 'durable-missions')
-        run: pnpm test:durable-missions
+          report() {
+            printf '%s\n' "$1"
+            if [ -n "$KYVORIX_CALLBACK_URL" ]; then
+              REPORT_TEXT="$1" node -e 'fetch(process.env.KYVORIX_CALLBACK_URL,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.KYVORIX_CALLBACK_TOKEN},body:JSON.stringify({jobId:process.env.KYVORIX_JOB_ID,events:[{type:"log",text:process.env.REPORT_TEXT+"\n"},{type:"step",name:"Push confirmed changes",command:"git push origin HEAD:"+process.env.KYVORIX_PUSH_BRANCH,status:process.env.REPORT_STATUS||"in_progress",conclusion:process.env.REPORT_CONCLUSION||null}]}),signal:AbortSignal.timeout(10000)}).catch(()=>{})'
+            fi
+          }
+          git check-ref-format --branch "$KYVORIX_PUSH_BRANCH" >/dev/null || { REPORT_STATUS=completed REPORT_CONCLUSION=failure report "Invalid branch name."; exit 1; }
+          git config user.name "KYVORIX Runner"
+          git config user.email "kyvorix-runner@users.noreply.github.com"
+          git checkout -B "$KYVORIX_PUSH_BRANCH"
+          report "Applying the confirmed changes to $KYVORIX_PUSH_BRANCH"
+          git apply --index --binary "$RUNNER_TEMP/kyvorix-changes/kyvorix-changes.patch" || { REPORT_STATUS=completed REPORT_CONCLUSION=failure report "The changes could not be applied."; exit 1; }
+          git commit -m "${KYVORIX_PUSH_MESSAGE:-KYVORIX: apply confirmed changes}"
+          if git push origin "HEAD:refs/heads/$KYVORIX_PUSH_BRANCH"; then
+            REPORT_STATUS=completed REPORT_CONCLUSION=success report "Pushed $(git rev-parse --short HEAD) to $KYVORIX_PUSH_BRANCH."
+          else
+            REPORT_STATUS=completed REPORT_CONCLUSION=failure report "GitHub refused the push (the branch may be protected or have newer commits)."
+            exit 1
+          fi
