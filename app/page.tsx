@@ -262,6 +262,10 @@ export default function ChatPage() {
   const [browserError, setBrowserError] = useState<string | null>(null);
   const [browserReadResult, setBrowserReadResult] = useState<{ title?: string; url?: string; headings?: string[]; text?: string } | null>(null);
   const [webResearchProgress, setWebResearchProgress] = useState<{ stage: string; message: string; url?: string; completedPages?: number; totalPages?: number } | null>(null);
+  const [imageGenerationProgress, setImageGenerationProgress] = useState<{
+    stage: "understanding" | "translating" | "creating" | "uploading" | "delivering" | "done" | "failed";
+    message: string;
+  } | null>(null);
   const browserRequestRef = useRef<string | null>(null);
 
   // Typing speed tracking starts at the first provider text chunk, not at
@@ -2058,13 +2062,16 @@ export default function ChatPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: user.id, prompt }),
       });
-      const data = (await res.json().catch(() => null)) as { imageUrl?: unknown; error?: unknown; code?: unknown } | null;
+      const data = (await res.json().catch(() => null)) as { imageUrl?: unknown; error?: unknown; code?: unknown; warning?: unknown } | null;
       if (!res.ok) {
         const serverMessage = typeof data?.error === "string" && data.error.trim() ? data.error.trim() : "Cloudflare image generation could not be completed.";
         throw new Error(`${serverMessage} (HTTP ${res.status})`);
       }
       if (typeof data?.imageUrl !== "string" || !data.imageUrl.startsWith("https://")) {
         throw new Error("Cloudflare returned an invalid image URL.");
+      }
+      if (typeof data.warning === "string" && data.warning.trim()) {
+        setImageGenerationProgress({ stage: "creating", message: data.warning.trim() });
       }
       return data.imageUrl;
     } catch (error) {
@@ -2089,6 +2096,8 @@ export default function ChatPage() {
     const assistantId = crypto.randomUUID();
     const nextMessages = [...messages, userMsg];
     const preparing = "";
+    const streamController = startStreamingTurn(assistantId);
+    setImageGenerationProgress({ stage: "understanding", message: "Understanding your image request" });
     setPendingApproval(null);
     setMessages([...nextMessages, { id: assistantId, role: "assistant", content: preparing, modelId: selectedModel }]);
     setInput("");
@@ -2103,14 +2112,24 @@ export default function ChatPage() {
     try {
       // Cloudflare FLUX.1 schnell is the only image provider for this production flow.
       // Do not silently switch providers: the user must see a real configuration/provider error.
+      setImageGenerationProgress({ stage: "translating", message: "Translating the image prompt to English" });
+      setImageGenerationProgress({ stage: "creating", message: "Creating image with subagent" });
       const imageUrl = await generateImageWithCloudflare(cleanImagePrompt(text));
+      setImageGenerationProgress({ stage: "uploading", message: "Uploading the generated image" });
+      setImageGenerationProgress({ stage: "delivering", message: "Delivering the complete image" });
       const assistantContent = buildImageReply(text, imageUrl);
       setMessages((previous) => previous.map((message) => message.id === assistantId ? { ...message, content: assistantContent } : message));
       if (chatId) await saveMessage(chatId, "assistant", assistantContent, selectedModel);
+      setImageGenerationProgress({ stage: "done", message: "Image delivered" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Image generation failed. Please try again.";
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: `Image generation could not be completed.\n\n${message}`, generationState: "failed" } : item));
       if (chatId) await saveMessage(chatId, "assistant", `Image generation could not be completed.\n\n${message}`, selectedModel);
+      setImageGenerationProgress({ stage: "failed", message });
+    } finally {
+      streamController.abort();
+      finishStreamingTurn(assistantId);
+      window.setTimeout(() => setImageGenerationProgress(null), 1500);
     }
   }
 
@@ -2889,6 +2908,7 @@ export default function ChatPage() {
               taskSummary={currentTaskSummary}
               actionEvents={timelineEvents}
               researchProgress={webResearchProgress}
+              imageGeneration={imageGenerationProgress}
             />
 
             <RealityDrawer
