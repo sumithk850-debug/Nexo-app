@@ -28,7 +28,8 @@ export function getActionStatusLabel(phase: ActionPhase): string {
   if (phase === "running") return "calling";
   if (phase === "verifying") return "checking result";
   if (phase === "succeeded") return "verified";
-  if (phase === "failed" || phase === "cancelled") return "failed";
+  if (phase === "failed") return "failed";
+  if (phase === "cancelled") return "cancelled";
   if (phase === "needs_approval") return "approval required";
   if (phase === "needs_connection") return "connection required";
   return "planned";

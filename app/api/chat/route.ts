@@ -1263,11 +1263,11 @@ Structure your review with clear sections and use code examples where helpful.`;
     } : await runNativeToolLoop({
       onActionEvent: (event) => {
         if (event.phase === "running") {
-          progress.start("tool", { id: event.id, arg: getToolDisplayLabel(event.operation) });
+          progress.start("tool", { id: event.actionId, arg: getToolDisplayLabel(event.operation) });
         } else if (event.phase === "succeeded") {
-          progress.done("tool", { id: event.id });
+          progress.done("tool", { id: event.actionId });
         } else if (event.phase === "failed" || event.phase === "cancelled") {
-          progress.fail("tool", { id: event.id });
+          progress.fail("tool", { id: event.actionId });
         }
       },
       provider: config.provider,

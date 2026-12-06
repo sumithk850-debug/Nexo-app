@@ -2438,10 +2438,10 @@ export default function ChatPage() {
                 umbrellaShown = false;
                 dropPreStep(assistantId, umbrellaId);
               }
-              const startedAt = toolStartedAt.get(incoming.id) ?? Date.now();
-              toolStartedAt.set(incoming.id, startedAt);
+              const startedAt = toolStartedAt.get(incoming.actionId) ?? Date.now();
+              toolStartedAt.set(incoming.actionId, startedAt);
               upsertPreStep(assistantId, toolLang, {
-                id: `pre:tool:${incoming.id}`,
+                id: `pre:tool:${incoming.actionId}`,
                 key: "tool",
                 label: progressLabel("tool", toolLang, getToolDisplayLabel(incoming.operation)),
                 arg: getToolDisplayLabel(incoming.operation),
