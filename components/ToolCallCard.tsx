@@ -113,7 +113,7 @@ export function ToolCallCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{PROVIDER_LABELS[provider]}</span>
+            <span className="min-w-0 truncate text-[11px] font-semibold text-ink-faint">{PROVIDER_LABELS[provider]}</span>
             <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 bg-void/30 py-0.5 pl-1.5 pr-2.5 text-[10px] font-semibold ${tone.text}`}>
               <StatusIcon className={`h-3 w-3 ${running ? "animate-spin motion-reduce:animate-none" : ""}`} />
               {status}
