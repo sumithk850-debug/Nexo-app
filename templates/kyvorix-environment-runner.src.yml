@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 4
+# kyvorix-runner-version: 5
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -183,10 +183,30 @@ jobs:
           git config --local --add safe.directory "$GITHUB_WORKSPACE" || true
           echo "Checked out $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD) from $KYVORIX_CLONE_REPO."
 
+      # The orchestrator always runs on a current Node (it uses fetch); the project's own Node version
+      # (.nvmrc / .node-version) is installed afterwards and used only by the commands it runs.
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Remember the orchestrator Node
+        shell: bash
+        run: echo "KYVORIX_ORCHESTRATOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+
+      - name: Set up Node.js for the project
+        if: ${{ hashFiles('.nvmrc') != '' }}
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Node.js for the project (.node-version)
+        if: ${{ hashFiles('.nvmrc') == '' && hashFiles('.node-version') != '' }}
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
 
       - name: Enable Corepack
         run: corepack enable
@@ -199,7 +219,7 @@ jobs:
           KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
           KYVORIX_PATCH_PATH: ${{ runner.temp }}/kyvorix-changes.patch
         run: |
-          node <<'NODE'
+          "${KYVORIX_ORCHESTRATOR_NODE:-node}" <<'NODE'
           # @@KYVORIX_RUNNER_JS@@
           NODE
 

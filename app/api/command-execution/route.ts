@@ -81,7 +81,18 @@ export async function POST(req: NextRequest) {
     if (readError) return errorResponse("Could not read the command task.", 503);
     if (!job) return errorResponse("Command task not found.", 404);
     if (!["queued", "running"].includes(job.status)) return NextResponse.json({ status: job.status });
-    if (!job.workflow_run_id) return errorResponse("The runner is still starting. Refresh and try cancellation again shortly.", 409);
+    if (!job.workflow_run_id) {
+      // The run may exist without being linked yet: look for it before giving up.
+      const current = { ...job } as Record<string, any>;
+      await refreshCommandJobFromGithub(auth.user.id, current);
+      if (!["queued", "running"].includes(current.status)) return NextResponse.json({ status: current.status });
+      if (!current.workflow_run_id) {
+        // Nothing has started on GitHub: cancelling means the runner is refused as soon as it reports in.
+        await admin.from("command_execution_jobs").update({ status: "cancelled", completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", auth.user.id);
+        return NextResponse.json({ status: "cancelled" }, { headers: { "Cache-Control": "no-store" } });
+      }
+      job.workflow_run_id = current.workflow_run_id;
+    }
 
     let github: { token: string; repo: string };
     try { github = await getGithubContext(auth.user.id, job.repo_full_name); }
@@ -92,6 +103,12 @@ export async function POST(req: NextRequest) {
       github.token,
       { method: "POST" },
     );
+    if (cancelled.response.status === 409) {
+      // GitHub only refuses when the run is already over: report its real state instead of an error.
+      const current = { ...job } as Record<string, any>;
+      await refreshCommandJobFromGithub(auth.user.id, current);
+      return NextResponse.json({ status: current.status }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (![202, 204].includes(cancelled.response.status)) {
       return errorResponse(cancelled.response.status === 403
         ? "GitHub cancellation requires Actions: write permission on this repository."

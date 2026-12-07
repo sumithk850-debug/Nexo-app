@@ -113,7 +113,17 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
 
       // Once the runner reports its own steps live, GitHub's coarser step list must not overwrite them.
       const liveReported = typeof job.log_tail === "string" && job.log_tail.length > 0;
+      // A run that failed before the orchestrator could report anything still gets a readable reason.
+      const failedStep = progress.find((step: { conclusion: string | null }) => step.conclusion === "failure") as { name: string } | undefined;
+      const failureNote = nextStatus === "failed" && !job.last_error
+        ? {
+            last_error: failedStep
+              ? `The GitHub step "${failedStep.name}" failed${liveReported ? "" : " before KYVORIX could report any output"}. Open the GitHub run for the full log.`
+              : "The GitHub run failed. Open the GitHub run for the full log.",
+          }
+        : {};
       const update = {
+        ...failureNote,
         status: nextStatus,
         workflow_run_id: run.id,
         workflow_url: run.html_url ?? null,

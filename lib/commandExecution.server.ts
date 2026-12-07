@@ -21,6 +21,7 @@ import { RUNNER_WORKFLOW_VERSION } from "@/lib/runnerWorkflowTemplate";
 import { ensureRunnerWorkflow, githubRequest, RUNNER_WORKFLOW_FILE } from "@/lib/commandRunner.server";
 import { getRepoToken } from "@/lib/githubRepoTokens.server";
 import { putRepositorySecret } from "@/lib/githubSecrets.server";
+import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
 
 export const TARGET_TOKEN_SECRET_NAME = "KYVORIX_TARGET_TOKEN";
 
@@ -323,7 +324,26 @@ export async function queueCommandExecutionForUser(input: {
       .eq("idempotency_key", idempotencyKey)
       .maybeSingle();
     if (error) throw new CommandExecutionError("Could not safely verify the previous task request.", 503);
-    if (existing) return { job: existing, reused: true, runner: null };
+    if (existing && (existing.status === "failed" || existing.status === "cancelled")) {
+      // A request that never ran (rejected dispatch, cancelled) may be retried: free its key instead of replaying the failure.
+      await admin.from("command_execution_jobs").update({ idempotency_key: null }).eq("id", existing.id).eq("user_id", input.userId);
+    } else if (existing) {
+      return { job: existing, reused: true, runner: null };
+    }
+  }
+
+  // Jobs that already finished on GitHub must not keep occupying a slot just because nobody opened the
+  // status page: bring every active job up to date before counting.
+  try {
+    const { data: active } = await queryCommandJobs<Array<Record<string, any>>>((columns) => admin
+      .from("command_execution_jobs")
+      .select(columns)
+      .eq("user_id", input.userId)
+      .in("status", ["queued", "running"])
+      .limit(10) as unknown as PromiseLike<{ data: Array<Record<string, any>> | null; error: { message?: string } | null }>);
+    await Promise.all((active ?? []).slice(0, 10).map((activeJob) => refreshCommandJobFromGithub(input.userId, activeJob)));
+  } catch (error) {
+    console.warn("[command-execution:refresh-active]", error instanceof Error ? error.message : "unknown");
   }
 
   const { count, error: countError } = await admin

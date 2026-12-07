@@ -4,6 +4,8 @@
 // its live output back to KYVORIX. It is tested by scripts/verify-runner-orchestrator.ts.
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 
 const env = process.env;
 const jobId = env.KYVORIX_JOB_ID || "";
@@ -25,6 +27,7 @@ const queue = [];
 let sentChars = 0;
 let truncated = false;
 let sending = Promise.resolve();
+let cancelledByServer = false;
 const MAX_SENT_CHARS = 400000;
 const MAX_CHUNK = 6000;
 
@@ -63,12 +66,14 @@ function flush() {
     while (queue.length > 0) {
       const batch = queue.splice(0, 40);
       try {
-        await fetch(callbackUrl, {
+        const response = await fetch(callbackUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + callbackToken },
           body: JSON.stringify({ jobId, events: batch }),
           signal: AbortSignal.timeout(10000),
         });
+        // 410: the user cancelled this task in KYVORIX. Nothing further may run.
+        if (response.status === 410) { cancelledByServer = true; queue.length = 0; return; }
       } catch (error) {
         // Live output is best-effort; the run itself must never fail because of it.
         process.stdout.write("[live output delivery failed: " + (error && error.message ? error.message : "unknown") + "]\n");
@@ -125,23 +130,53 @@ function nodeManager() {
   return "npm";
 }
 
-function nodeInstall(manager) {
-  const lock = manager === "pnpm" ? has("pnpm-lock.yaml") : manager === "yarn" ? has("yarn.lock") : has("package-lock.json");
-  if (manager === "pnpm") return lock ? ["pnpm", ["install", "--frozen-lockfile"]] : ["pnpm", ["install"]];
-  if (manager === "yarn") return lock ? ["yarn", ["install", "--immutable"]] : ["yarn", ["install"]];
-  return lock ? ["npm", ["ci"]] : ["npm", ["install"]];
+function yarnIsBerry() {
+  const declared = String(pkg.packageManager || "");
+  const major = declared.startsWith("yarn@") ? parseInt(declared.slice(5), 10) : NaN;
+  if (Number.isFinite(major)) return major >= 2;
+  return has(".yarnrc.yml");
 }
+
+function lockfileFor(manager) {
+  return manager === "pnpm" ? "pnpm-lock.yaml" : manager === "yarn" ? "yarn.lock" : "package-lock.json";
+}
+
+// [strict install, relaxed install used only when the lockfile is out of date]
+function nodeInstall(manager) {
+  const lock = has(lockfileFor(manager));
+  if (manager === "pnpm") return [lock ? ["pnpm", ["install", "--frozen-lockfile"]] : ["pnpm", ["install"]], ["pnpm", ["install", "--no-frozen-lockfile"]]];
+  if (manager === "yarn") {
+    if (yarnIsBerry()) return [lock ? ["yarn", ["install", "--immutable"]] : ["yarn", ["install"]], ["yarn", ["install", "--no-immutable"]]];
+    return [lock ? ["yarn", ["install", "--frozen-lockfile"]] : ["yarn", ["install"]], ["yarn", ["install"]]];
+  }
+  return [lock ? ["npm", ["ci"]] : ["npm", ["install"]], ["npm", ["install", "--no-audit", "--no-fund"]]];
+}
+
+// "There is nothing to do here" (no test script, no dependency manifest...) is not a failure of the repository.
+// It is reported as a skipped step and never counted as a success.
+const NOT_APPLICABLE = -2;
 
 function unsupported(what) {
   log("No supported " + what + " was detected for this repository (looked for package.json, go.mod, Cargo.toml, pyproject.toml, requirements.txt).\n");
-  return 2;
+  return NOT_APPLICABLE;
+}
+
+// Ubuntu runners refuse "pip install" into the system Python (PEP 668), so Python projects get a virtual
+// environment that lives outside the repository (nothing extra ends up in a push).
+let venvPython = null;
+async function pythonBinary() {
+  if (venvPython) return venvPython;
+  const dir = path.join(env.RUNNER_TEMP || os.tmpdir(), "kyvorix-venv");
+  const created = await exec("python3", ["-m", "venv", dir], "python3 -m venv (outside the repository)");
+  venvPython = created === 0 ? path.join(dir, "bin", "python") : "python3";
+  return venvPython;
 }
 
 async function runScript(name) {
   const eco = ecosystem();
   if (eco === "node") {
     const manager = nodeManager();
-    if (!pkg.scripts || !pkg.scripts[name]) { log("No " + name + " script found in package.json.\n"); return 2; }
+    if (!pkg.scripts || !pkg.scripts[name]) { log("No " + name + " script found in package.json, so there is nothing to run for this step.\n"); return NOT_APPLICABLE; }
     return exec(manager, name === "test" ? ["test"] : ["run", name]);
   }
   if (eco === "go") {
@@ -156,24 +191,35 @@ async function runScript(name) {
   }
   if (eco === "python") {
     if (name === "test") {
-      const probe = await exec("python3", ["-c", "import pytest"], "python3 -c 'import pytest'");
-      if (probe !== 0) { const installed = await exec("python3", ["-m", "pip", "install", "pytest"]); if (installed !== 0) return installed; }
-      return exec("python3", ["-m", "pytest"]);
+      const python = await pythonBinary();
+      const probe = await exec(python, ["-c", "import pytest"], "python -c 'import pytest'");
+      if (probe !== 0) { const installed = await exec(python, ["-m", "pip", "install", "pytest"]); if (installed !== 0) return installed; }
+      return exec(python, ["-m", "pytest"]);
     }
-    if (name === "build") return exec("python3", ["-m", "compileall", "-q", "."], "python3 -m compileall -q .");
-    if (name === "lint") return exec("python3", ["-m", "compileall", "-q", "."], "python3 -m compileall -q .");
+    if (name === "build" || name === "lint") return exec("python3", ["-m", "compileall", "-q", "."], "python3 -m compileall -q .");
   }
   return unsupported(name + " setup");
 }
 
 async function install() {
   const eco = ecosystem();
-  if (eco === "node") { const entry = nodeInstall(nodeManager()); return exec(entry[0], entry[1]); }
+  if (eco === "node") {
+    const manager = nodeManager();
+    const entry = nodeInstall(manager);
+    const code = await exec(entry[0][0], entry[0][1]);
+    if (code === 0) return 0;
+    log("The strict install failed. Retrying once with a regular install in case the lockfile is out of date.\n");
+    const retried = await exec(entry[1][0], entry[1][1]);
+    // The retry may rewrite the lockfile; that must never leak into a later push.
+    if (has(lockfileFor(manager))) await exec("git", ["checkout", "--", lockfileFor(manager)], "git checkout -- " + lockfileFor(manager) + " (keep the lockfile unchanged)");
+    return retried;
+  }
   if (eco === "go") return exec("go", ["mod", "download"]);
   if (eco === "rust") return exec("cargo", ["fetch"]);
   if (eco === "python") {
-    if (has("requirements.txt")) return exec("python3", ["-m", "pip", "install", "-r", "requirements.txt"]);
-    return exec("python3", ["-m", "pip", "install", "-e", "."]);
+    const python = await pythonBinary();
+    if (has("requirements.txt")) return exec(python, ["-m", "pip", "install", "-r", "requirements.txt"]);
+    return exec(python, ["-m", "pip", "install", "-e", "."]);
   }
   return unsupported("dependency manifest");
 }
@@ -219,20 +265,28 @@ const definitions = {
 
 async function main() {
   let failed = false;
+  const skippedNames = [];
   const timer = setInterval(() => { void flush(); }, 2000);
   log("KYVORIX runner starting job " + jobId + " (" + tasks.join(", ") + ")\n");
   for (const id of tasks) {
     const definition = Object.prototype.hasOwnProperty.call(definitions, id) ? definitions[id] : null;
     if (!definition) { log("Unknown task: " + id + "\n"); failed = true; continue; }
+    if (cancelledByServer) { process.stdout.write("This task was cancelled in KYVORIX; stopping.\n"); process.exit(1); }
     if (failed) { step(definition.name, definition.display, "completed", "skipped"); continue; }
     step(definition.name, definition.display, "in_progress", null);
     log("\n=== " + definition.name + " ===\n");
     const code = await definition.run();
+    if (code === NOT_APPLICABLE) {
+      log("[" + definition.name + "] skipped: nothing to do for this repository\n");
+      step(definition.name, definition.display, "completed", "skipped");
+      skippedNames.push(definition.name);
+      continue;
+    }
     log("[" + definition.name + "] exit code " + code + "\n");
     step(definition.name, definition.display, "completed", code === 0 ? "success" : "failure");
     if (code !== 0) failed = true;
   }
-  log("\nKYVORIX runner finished: " + (failed ? "FAILED" : "all tasks succeeded") + "\n");
+  log("\nKYVORIX runner finished: " + (failed ? "FAILED" : skippedNames.length ? "no failures, but these steps had nothing to run: " + skippedNames.join(", ") : "all tasks succeeded") + "\n");
   clearInterval(timer);
   await flush();
   process.exit(failed ? 1 : 0);

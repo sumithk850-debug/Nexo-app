@@ -153,8 +153,31 @@ if (spawnSync("go", ["version"]).status === 0) {
 }
 dir = makeRepo({ "notes.txt": "hello" });
 result = await runStepIn(dir, { KYVORIX_TASKS: "install" });
-assert.equal(result.code, 1);
+assert.equal(result.code, 0, "a repository with nothing to install is not a failed run");
 assert.match(result.log, /No supported dependency manifest/);
+assert.equal(conclusionOf(result.steps, "Install dependencies"), "skipped", "and it is never reported as a success either");
+assert.match(result.log, /had nothing to run: Install dependencies/);
+
+// 7b. A missing build/lint/test script is reported as skipped, not as a failure, and later tasks still run.
+dir = makeRepo({ "package.json": JSON.stringify({ name: "noscripts", scripts: { test: "node -e \"console.log('ran')\"" } }) });
+result = await runStepIn(dir, { KYVORIX_TASKS: "lint,build,test" });
+assert.equal(result.code, 0, result.stdout);
+assert.equal(conclusionOf(result.steps, "Run lint checks"), "skipped");
+assert.equal(conclusionOf(result.steps, "Build project"), "skipped");
+assert.equal(conclusionOf(result.steps, "Run tests"), "success");
+
+// 7c. An out-of-date lockfile no longer fails the whole run: one regular install, and the lockfile stays untouched.
+const staleLock = JSON.stringify({ name: "stale", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "stale", version: "1.0.0" } } }, null, 2);
+// package.json declares a dependency the lockfile does not know: "npm ci" refuses, a regular install repairs it.
+// The dependency is optional-free and offline: a file: dependency on a local folder needs no network.
+dir = makeRepo({ "package.json": JSON.stringify({ name: "stale", version: "1.0.0", dependencies: { localdep: "file:./localdep" } }), "package-lock.json": staleLock, "localdep/package.json": JSON.stringify({ name: "localdep", version: "1.0.0" }) });
+result = await runStepIn(dir, { KYVORIX_TASKS: "install", npm_config_offline: "true" });
+assert.match(result.log, /Retrying once with a regular install/);
+assert.equal(readFileSync(join(dir, "package-lock.json"), "utf8"), staleLock, "the lockfile is restored after the retry");
+assert.equal(result.code, 0, result.stdout);
+
+// 7d. A project that pins an old Node does not break the orchestrator (checked structurally: it runs with its own node).
+assert.ok(environment.steps.some((item) => item.name === "Set up Node.js for the project"), "the project's own Node version is set up separately");
 
 // 8. An unknown task is refused by the orchestrator even if validation were bypassed.
 result = await runStepIn(dir, { KYVORIX_TASKS: "rm-rf" });
