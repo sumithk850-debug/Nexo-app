@@ -450,3 +450,8 @@ button, a, input, textarea, select {
 @media (min-width: 641px) {
   .kyvorix-surface { transition: background-color .25s ease, border-color .25s ease, box-shadow .25s ease; }
 }
+
+@keyframes kyvorix-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

@@ -15,7 +15,13 @@ export function SupabaseReadCard({ card }: { card: SupabaseReadCardData }) {
       : "border-amber-400/35 bg-amber-400/5 text-amber-300";
 
   return (
-    <section className={`my-3 overflow-hidden rounded-2xl border shadow-sm ${accent}`} aria-live="polite">
+    <section className={`relative my-3 overflow-hidden rounded-2xl border shadow-sm ${accent}`} aria-live="polite" aria-busy={isLoading}>
+      <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] bg-current ${isLoading ? "opacity-60" : "opacity-90"}`} />
+      {isLoading && (
+        <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] overflow-hidden">
+          <span className="block h-full w-1/3 bg-current animate-[kyvorix-sweep_1.4s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:w-full motion-reduce:opacity-40" />
+        </span>
+      )}
       <div className="flex items-start gap-3 px-4 py-3.5">
         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-void/45">
           <Icon className={`h-5 w-5 ${isLoading ? "animate-spin" : ""}`} />
