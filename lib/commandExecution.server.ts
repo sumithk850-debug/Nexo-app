@@ -452,15 +452,17 @@ export async function queueCommandExecutionForUser(input: {
   );
   let dispatch = await dispatchOnce();
   // A just-installed workflow can take a moment before GitHub accepts dispatches (404/422).
-  if (dispatch.response.status !== 204 && (runner.installed || runner.upgraded)) {
+  // GitHub answers 204, or 200 with run details on newer API versions; both mean "accepted".
+  const dispatchAccepted = (response: Response) => response.status === 204 || response.status === 200 || response.status === 201;
+  if (!dispatchAccepted(dispatch.response) && (runner.installed || runner.upgraded)) {
     const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    for (let attempt = 1; attempt <= 4 && dispatch.response.status !== 204; attempt += 1) {
+    for (let attempt = 1; attempt <= 4 && !dispatchAccepted(dispatch.response); attempt += 1) {
       await sleep(2_000 * attempt);
       dispatch = await dispatchOnce();
     }
   }
 
-  if (dispatch.response.status !== 204) {
+  if (!dispatchAccepted(dispatch.response)) {
     const status = dispatch.response.status;
     const message = status === 403
       ? "The connected GitHub App needs Actions: write permission on the runner repository to start the isolated runner."

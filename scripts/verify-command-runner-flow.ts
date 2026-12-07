@@ -322,6 +322,14 @@ async function main() {
   assert.equal(error.code, "runner_permission");
   assert.equal(db.command_execution_jobs[0].status, "failed");
 
+  // 14b. GitHub may answer 200 (with run details) instead of 204: that is an accepted dispatch.
+  reset();
+  repos["me/app"].workflow = RUNNER_WORKFLOW_TEMPLATE;
+  dispatchStatusOverride = 200;
+  result = await queue({});
+  assert.notEqual(db.command_execution_jobs[0].status, "failed");
+  assert.equal(result.reused, false);
+
   // 15. Idempotent retry returns the earlier job without touching GitHub again.
   reset();
   repos["me/app"].workflow = RUNNER_WORKFLOW_TEMPLATE;
