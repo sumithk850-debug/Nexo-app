@@ -8,6 +8,7 @@ const TOOL_LABELS: Record<string, string> = {
   github_public_repo: "GitHub public repository",
   github_list_files: "GitHub list files",
   github_read_file: "GitHub read file",
+  github_read_files: "GitHub read files",
   supabase_list_projects: "Supabase list projects",
   supabase_list_tables: "Supabase list tables",
   supabase_describe_table: "Supabase inspect table",

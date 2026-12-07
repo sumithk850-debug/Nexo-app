@@ -174,6 +174,17 @@ function readVerifiedPaths(response: Response): string[] {
   }
 }
 
+/** True when the reply holds real prose, not just file-status lines, cards' blocks and markers. */
+function hasVisibleAnswer(content: string): boolean {
+  const prose = stripRawToolCallText(stripWikipediaChatMarkers(content))
+    .replace(/```(?:github-live-action|task-summary|kyvorix-token-request|supabase-read|vercel-read)[\s\S]*?```/gi, "")
+    .replace(/^\[(?:READING|CREATING|EDITING|DELETING) FILE\][^\n]*$/gim, "")
+    .replace(/^Repository read not verified for[^\n]*$/gim, "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+  return prose.length > 0;
+}
+
 function normalizeRepositoryReadClaims(content: string, verifiedPaths: string[]): string {
   const verified = new Set(verifiedPaths);
   const withoutUnverifiedMarkers = content.replace(
@@ -1273,7 +1284,8 @@ export default function ChatPage() {
     webResearchToken?: string,
     nativeToolToken?: string,
     responseRecoveryDepth = 0,
-    persistedMessageId?: string
+    persistedMessageId?: string,
+    answerNow = false
   ) {
     const effectiveModel = override
       ? override.modelId
@@ -1407,6 +1419,7 @@ export default function ChatPage() {
           persona: activePersona,
           webResearchToken,
           nativeToolToken,
+          ...(answerNow ? { answerNow: true } : {}),
         }),
       });
       // Turns the live-progress stream back into the original Response (same
@@ -1649,6 +1662,35 @@ export default function ChatPage() {
           responseRecoveryDepth,
           durableMessageId
         );
+      }
+
+      // The model finished but wrote no answer (typically all of its budget went into hidden reasoning after a big
+      // tool result). Ask once more with reasoning cut down, using the same verified tool results, instead of
+      // leaving the card done and the reply empty.
+      if (
+        !controller.signal.aborted &&
+        !needsAutomaticContinuation &&
+        responseRecoveryDepth < 2 &&
+        !hasVisibleAnswer(accumulated)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await streamResponse(
+          chatId,
+          conversationSoFar,
+          assistantId,
+          override,
+          uploadedImages,
+          controller,
+          accumulated,
+          liveToolDepth,
+          responseContinuationDepth,
+          webResearchToken,
+          nativeToolToken,
+          responseRecoveryDepth + 1,
+          durableMessageId,
+          true
+        );
+        return;
       }
 
       // A provider can occasionally end immediately after emitting a verified

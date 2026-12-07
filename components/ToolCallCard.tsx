@@ -39,7 +39,7 @@ const PROVIDER_LABELS: Record<ActionProvider, string> = {
 };
 
 function providerIcon(provider: ActionProvider, operation: string) {
-  if (provider === "github") return operation === "github_read_file" ? FileSearch : operation === "github_list_files" ? FolderTree : Github;
+  if (provider === "github") return operation === "github_read_file" || operation === "github_read_files" ? FileSearch : operation === "github_list_files" ? FolderTree : Github;
   if (provider === "supabase") return Database;
   if (provider === "vercel") return Rocket;
   if (provider === "wikipedia" || provider === "research") return Search;

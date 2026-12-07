@@ -76,6 +76,14 @@ const DOCUMENTATION: Record<string, Omit<ToolDocumentation, "name">> = {
     evidence: "The returned repository, kind, path and truncation flag prove what was read from GitHub.",
     risk: "read_only",
   },
+  github_read_files: {
+    version: TOOL_DOCUMENTATION_VERSION,
+    purpose: "Read up to 25 text files from the user's selected GitHub repository in one call, for reading a whole repository or folder.",
+    workflow: [...COMMON_WORKFLOW, "List the files first, choose the source files that matter (skip lockfiles, binaries, images and build output), then read them together; call again with incompletePaths until everything needed has been read."],
+    safety: [...COMMON_SAFETY, "Reject absolute paths and traversal; this tool never edits, commits, pushes, or merges."],
+    evidence: "Each returned file's path, content, offsets and hasMore flag prove exactly what was fetched; skipped or cut files are listed in incompletePaths.",
+    risk: "read_only",
+  },
   github_read_file: {
     version: TOOL_DOCUMENTATION_VERSION,
     purpose: "Read one text file from the user's selected GitHub repository.",

@@ -79,6 +79,7 @@ export function verifyToolResult(toolName: string, result: unknown): ToolVerific
     web_fetch_url: () => typeof result.url === "string" && typeof result.content === "string" && result.content.trim().length > 0,
     wikipedia_search: () => Array.isArray(result.results),
     github_read_file: () => typeof result.repository === "string" && typeof result.path === "string" && typeof result.content === "string",
+    github_read_files: () => typeof result.repository === "string" && Array.isArray(result.files),
     github_list_files: () => typeof result.repository === "string" && Array.isArray(result.files),
     github_public_repo: () => typeof result.repository === "string" && (result.kind === "overview" || result.kind === "directory" || result.kind === "file"),
     github_search_repositories: () => typeof result.query === "string" && Array.isArray(result.repositories),

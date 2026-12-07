@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 3
+# kyvorix-runner-version: 4
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -122,12 +122,66 @@ jobs:
       # (public, or private with the user's expiring KYVORIX_TARGET_TOKEN secret,
       # which is only ever passed to this checkout step).
       - name: Clone repository
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.target_repo != '' && inputs.target_repo || github.repository }}
-          ref: ${{ inputs.target_ref }}
-          token: ${{ inputs.use_target_token == 'true' && secrets.KYVORIX_TARGET_TOKEN || github.token }}
-          persist-credentials: false
+        shell: bash
+        env:
+          KYVORIX_CLONE_REPO: ${{ inputs.target_repo != '' && inputs.target_repo || github.repository }}
+          KYVORIX_CLONE_REF: ${{ inputs.target_ref }}
+          KYVORIX_CLONE_TOKEN: ${{ inputs.use_target_token == 'true' && secrets.KYVORIX_TARGET_TOKEN || github.token }}
+          KYVORIX_CALLBACK_URL: ${{ inputs.callback_url }}
+          KYVORIX_CALLBACK_TOKEN: ${{ inputs.callback_token }}
+        run: |
+          set -u
+          AUTH_VALUE="$(printf 'x-access-token:%s' "$KYVORIX_CLONE_TOKEN" | base64 -w0)"
+          echo "::add-mask::$AUTH_VALUE"
+          URL="https://github.com/${KYVORIX_CLONE_REPO}.git"
+          LOG="$RUNNER_TEMP/kyvorix-clone.log"
+          # The credential is passed per command and never stored in .git/config.
+          gitx() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_VALUE" "$@"; }
+          report() {
+            [ -n "$KYVORIX_CALLBACK_URL" ] || return 0
+            REPORT_TEXT="$1" REPORT_CONCLUSION="$2" node -e 'fetch(process.env.KYVORIX_CALLBACK_URL,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.KYVORIX_CALLBACK_TOKEN},body:JSON.stringify({jobId:process.env.KYVORIX_JOB_ID,events:[{type:"log",text:process.env.REPORT_TEXT+"\n"},{type:"step",name:"Clone repository",command:"git clone",status:"completed",conclusion:process.env.REPORT_CONCLUSION}]}),signal:AbortSignal.timeout(10000)}).catch(()=>{})'
+          }
+          clean() { find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true; }
+          attempt() {
+            echo "--> $1"
+            shift
+            clean
+            if "$@" >"$LOG" 2>&1; then cat "$LOG"; return 0; fi
+            cat "$LOG"; return 1
+          }
+          cd "$GITHUB_WORKSPACE"
+          REF="$KYVORIX_CLONE_REF"
+          ok=0
+          if [ -z "$REF" ]; then
+            attempt "Shallow clone of the default branch" gitx clone --depth 1 "$URL" . && ok=1
+          else
+            attempt "Shallow clone of $REF" gitx clone --depth 1 --branch "$REF" "$URL" . && ok=1
+            if [ "$ok" = 0 ] && printf '%s' "$REF" | grep -Eq '^[0-9a-fA-F]{7,40}$'; then
+              attempt "Fetch commit $REF" bash -c 'git init -q . && git remote add origin "$1" && git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $2" fetch --depth 1 origin "$3" && git checkout -q FETCH_HEAD' _ "$URL" "$AUTH_VALUE" "$REF" && ok=1
+            fi
+          fi
+          if [ "$ok" = 0 ]; then
+            if [ -z "$REF" ]; then
+              attempt "Full clone of the default branch" gitx clone "$URL" . && ok=1
+            else
+              attempt "Full clone of $REF" gitx clone --branch "$REF" "$URL" . && ok=1
+            fi
+          fi
+          if [ "$ok" = 0 ]; then
+            DETAIL="$(tail -n 20 "$LOG" | sed -E 's#(AUTHORIZATION: basic )[A-Za-z0-9+/=]+#\1***#g')"
+            HINT=""
+            if [ -n "$REF" ]; then
+              HINT="$(gitx ls-remote --heads --tags "$URL" 2>/dev/null | sed -E 's#^[0-9a-f]+\s+refs/(heads|tags)/##' | head -n 15 | tr '\n' ' ')"
+              [ -n "$HINT" ] && HINT="Available branches/tags: $HINT"
+            fi
+            MESSAGE="Could not clone $KYVORIX_CLONE_REPO${REF:+ at $REF}. $HINT
+          $DETAIL"
+            echo "::error::$MESSAGE"
+            report "$MESSAGE" failure
+            exit 1
+          fi
+          git config --local --add safe.directory "$GITHUB_WORKSPACE" || true
+          echo "Checked out $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD) from $KYVORIX_CLONE_REPO."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -346,7 +400,7 @@ jobs:
           }
 
           const definitions = {
-            clone: { name: "Clone repository", display: "git clone (done by the checkout step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
+            clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
             install: { name: "Install dependencies", display: "detected install command", run: install },
             build: { name: "Build project", display: "detected build command", run: () => runScript("build") },
             lint: { name: "Run lint checks", display: "detected lint command", run: () => runScript("lint") },

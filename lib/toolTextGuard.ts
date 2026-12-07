@@ -15,6 +15,7 @@ export const KNOWN_TOOL_NAMES = [
   "wikipedia_search",
   "github_list_files",
   "github_read_file",
+  "github_read_files",
   "github_public_repo",
   "github_search_repositories",
   "supabase_list_projects",

@@ -81,7 +81,7 @@ const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
 const chatRouting = readFileSync("lib/chatRouting.ts", "utf8");
 const chatPage = readFileSync("app/page.tsx", "utf8");
 assert(chatRoute.includes('const groqApiKey = process.env.GROQ_API_KEY'), "Brainex must read the Groq key only from server-side environment variables");
-assert(chatRoute.includes('reasoning_effort: "high"'), "Brainex must use high reasoning effort on Groq");
+assert(chatRoute.includes('reasoning_effort: answerNow ? "low" : hasToolContext ? "medium" : "high"'), "Brainex uses high reasoning effort on Groq, lowered only after verified tool results or an empty first attempt");
 assert(chatRoute.includes('{ type: "browser_search" }') && chatRoute.includes('{ type: "code_interpreter" }'), "Brainex must enable Groq built-in browser search and code execution");
 assert(chatRoute.includes("requestedLockedCoderModel"), "Server must enforce the paid Craft model lock");
 assert(chatRouting.includes('coderModel === "craft-v3" || coderModel === "craft-v4"'), "Both paid Coder variants must be locked server-side");

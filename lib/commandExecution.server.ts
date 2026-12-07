@@ -214,6 +214,20 @@ export async function queueCommandExecutionForUser(input: {
   if (!targetDefaultBranch) throw new CommandExecutionError("GitHub did not return a default branch for this repository.", 409);
   const targetIsPrivate = access.payload.private === true;
 
+  // A branch, tag or commit that does not exist would only fail later inside the GitHub run with a cryptic git
+  // error. Check it first and tell the user (and the model) what is available.
+  if (targetRef) {
+    const refCheck = await githubRequest(`https://api.github.com/repos/${target}/commits/${targetRef.split("/").map(encodeURIComponent).join("/")}`, access.token);
+    if (refCheck.response.status === 404 || refCheck.response.status === 422) {
+      throw new CommandExecutionError(
+        `The branch, tag or commit "${targetRef}" was not found in ${target}. Its default branch is "${targetDefaultBranch}". Use that name (or leave the branch empty) and try again.`,
+        404,
+        "ref_not_found",
+        { repository: target },
+      );
+    }
+  }
+
   // ---- Where does the runner live? ---------------------------------------------
   const writable = access.source === "connection" && canWrite(access.payload, !viaConnection.ok ? false : viaConnection.appOnly);
   let host: string;

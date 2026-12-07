@@ -198,7 +198,7 @@ async function preparePush() {
 }
 
 const definitions = {
-  clone: { name: "Clone repository", display: "git clone (done by the checkout step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
+  clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
   install: { name: "Install dependencies", display: "detected install command", run: install },
   build: { name: "Build project", display: "detected build command", run: () => runScript("build") },
   lint: { name: "Run lint checks", display: "detected lint command", run: () => runScript("lint") },

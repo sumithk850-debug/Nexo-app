@@ -43,14 +43,14 @@ internals._load = function (request: string, parent: unknown, isMain: boolean) {
   return originalLoad.call(Module, request, parent, isMain);
 };
 
-type Scenario = { file: string | null; githubStatus: number; fileText: string };
+type Scenario = { file: string | null; githubStatus: number; fileText: string; batch?: string[]; perFile?: (path: string) => string };
 let scenario: Scenario = { file: "a.ts", githubStatus: 200, fileText: "hello" };
 let modelCalls = 0;
 let githubCalls: string[] = [];
 let readOffsets: unknown[] = [];
 
-function toolCallResponse(args: Record<string, unknown>) {
-  return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "github_read_file", arguments: JSON.stringify(args) } }] } }] });
+function toolCallResponse(args: Record<string, unknown>, name = "github_read_file") {
+  return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
 }
 globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const url = String(input);
@@ -58,6 +58,7 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     modelCalls += 1;
     const body = JSON.parse(String(init?.body ?? "{}"));
     const hasToolResult = (body.messages ?? []).some((m: { role: string }) => m.role === "tool");
+    if (!hasToolResult && scenario.batch) return toolCallResponse({ paths: scenario.batch }, "github_read_files");
     if (!hasToolResult && scenario.file) return toolCallResponse({ path: scenario.file });
     return Response.json({ choices: [{ message: { role: "assistant", content: "done" } }] });
   }
@@ -65,7 +66,10 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     githubCalls.push(url);
     await new Promise((resolve) => setTimeout(resolve, 20));
     if (scenario.githubStatus !== 200) return Response.json({ message: "x" }, { status: scenario.githubStatus });
-    return Response.json({ type: "file", encoding: "base64", sha: "a".repeat(40), size: scenario.fileText.length, content: Buffer.from(scenario.fileText).toString("base64") });
+    const requestedPath = decodeURIComponent(url.split("/contents/")[1] ?? "");
+    const text = scenario.perFile ? scenario.perFile(requestedPath) : scenario.fileText;
+    if (text === "__missing__") return Response.json({ message: "Not Found" }, { status: 404 });
+    return Response.json({ type: "file", encoding: "base64", sha: "a".repeat(40), size: text.length, content: Buffer.from(text).toString("base64") });
   }
   return new Response("{}", { status: 599 });
 }) as typeof fetch;
@@ -118,6 +122,27 @@ async function main() {
   assert.match(ctx, /"totalChars":28000/);
   assert.equal(out.result.githubActivities[0].state, "success");
   assert.match(out.result.githubActivities[0].summary, /more remains/);
+
+  // 5. Whole-repository read: 25 files in one call, in order, one card, everything small is complete.
+  const names = Array.from({ length: 25 }, (_, i) => "src/f" + i + ".ts");
+  scenario = { file: null, githubStatus: 200, fileText: "", batch: names, perFile: (p) => p === "src/f7.ts" ? "__missing__" : "export const v = '" + p + "';\n" };
+  githubCalls = [];
+  out = await run();
+  const batchPhases = out.events.filter((e) => e.operation === "github_read_files").map((e) => e.phase).filter((p) => p !== "queued");
+  assert.deepEqual(batchPhases, ["running", "verifying", "succeeded"]);
+  assert.equal(githubCalls.length, 25, "all 25 files fetched");
+  assert.match(out.result.contextBlock, /"read":24/, "24 readable files, 1 missing");
+  assert.match(out.result.contextBlock, /src\/f24\.ts/);
+  assert.match(out.result.contextBlock, /not found/i, "the missing file is reported, not hidden");
+  assert.ok(!/incompletePaths/.test(out.result.contextBlock), "small files all fit the budget");
+
+  // 6. Big files: the shared budget is respected, long/skipped files are listed so the model can ask again.
+  scenario = { file: null, githubStatus: 200, fileText: "", batch: names, perFile: () => "const x = 1; // padding\n".repeat(1_000) };
+  out = await run();
+  assert.match(out.result.contextBlock, /incompletePaths/);
+  assert.match(out.result.contextBlock, /"skipped":true/);
+  assert.ok(out.result.contextBlock.length < 140_000, "context stays bounded");
+  assert.equal(out.events.filter((e) => e.operation === "github_read_files").at(-1)!.phase, "succeeded");
 
   console.log("Native tool loop behavior checks passed: live lifecycle order, disconnect safety, failure reasons, chunked reads.");
 }

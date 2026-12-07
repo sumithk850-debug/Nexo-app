@@ -595,6 +595,8 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
     const isAutomaticContinuation =
       body.isAutomaticContinuation === true;
+    // Set by the browser when a first attempt ended without any visible answer: reasoning is cut to the minimum.
+    const answerNow = body.answerNow === true;
 
     let userId = body.userId as string | undefined;
 
@@ -1306,6 +1308,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     }
 
     systemPrompt += NO_RAW_TOOL_SYNTAX_RULE;
+    if (answerNow) systemPrompt += "\n\nANSWER NOW: Write the final answer to the user directly, in plain text, using the verified material above. Do not spend time deliberating and do not call any tool.";
 
     const responseTemperature =
       isSupabaseQuestion ? 0.2 : 1.0;
@@ -1322,6 +1325,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           )
         : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
 
+    const hasToolContext = Boolean(nativeToolResult.contextBlock);
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
     const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = 240_000;
@@ -1444,6 +1448,11 @@ Structure your review with clear sections and use code examples where helpful.`;
                           topP: 1.0,
                           maxOutputTokens:
                             outputTokenLimit,
+                          // Gemini 2.5 "thinking" tokens are taken from maxOutputTokens; unbounded, they can use all of it
+                          // and return an empty answer. Only models that support the setting receive it.
+                          ...(/gemini-2\.5/.test(candidateModel)
+                            ? { thinkingConfig: { thinkingBudget: answerNow ? (/pro/.test(candidateModel) ? 128 : 0) : (/pro/.test(candidateModel) ? 1024 : 768) } }
+                            : {}),
                         },
                       };
                     })()
@@ -1454,13 +1463,15 @@ Structure your review with clear sections and use code examples where helpful.`;
                       top_p: useGroq ? 0.95 : 1.0,
                       ...(useGroq
                         ? {
-                            max_completion_tokens: Math.min(outputTokenLimit, 4096),
-                            reasoning_effort: "high",
+                            // Reasoning tokens count against the limit: with large file context a "high" effort
+                            // can use the whole budget and leave no visible answer. Verified tool results mean the
+                            // material is already here, so no built-in search/code tools and less deliberation.
+                            max_completion_tokens: Math.min(outputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
+                            reasoning_effort: answerNow ? "low" : hasToolContext ? "medium" : "high",
                             include_reasoning: false,
-                            tools: [
-                              { type: "browser_search" },
-                              { type: "code_interpreter" },
-                            ],
+                            ...(hasToolContext || answerNow
+                              ? {}
+                              : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
                           }
                         : { max_tokens: outputTokenLimit }),
                       messages: [
