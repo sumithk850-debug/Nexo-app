@@ -50,7 +50,7 @@ const TRANSITIONS: Record<ActionPhase, readonly ActionPhase[]> = {
 };
 
 function safeText(value: string, max = 500): string {
-  return value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, max);
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 }
 function safeDetails(input?: Record<string, unknown>): Record<string, string | number | boolean | null> | undefined {
   if (!input) return undefined;

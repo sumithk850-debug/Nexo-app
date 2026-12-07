@@ -1,4 +1,4 @@
-import type { ActionEvent, ActionPhase } from "@/lib/actionEngine";
+import type { ActionEvent, ActionPhase } from "./actionEngine";
 
 const TOOL_LABELS: Record<string, string> = {
   web_fetch_url: "Web page",
@@ -50,11 +50,49 @@ export function latestActionEvents(events: readonly ActionEvent[]): ActionEvent[
   return [...latest.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
-export function createToolCallStreamMarker(events: readonly ActionEvent[]): string {
-  return `<kyvorix-action>${JSON.stringify(events.slice(0, 12))}</kyvorix-action>`;
+const PROVIDERS = new Set(["github", "supabase", "vercel", "browser", "research", "wikipedia", "custom"]);
+const PHASES = new Set(["queued", "running", "verifying", "succeeded", "failed", "needs_approval", "needs_connection", "cancelled"]);
+const LEVELS = new Set(["none", "provider_acknowledged", "result_checked"]);
+
+function clip(value: unknown, max: number): string | null {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : null;
 }
 
-export function consumeToolCallStreamMarkers(text: string): {
+/** Strict re-validation of an event that crossed a trust boundary (stream, header, storage). */
+export function sanitizeActionEvent(raw: unknown): ActionEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  const id = clip(e.id, 140);
+  const actionId = clip(e.actionId, 120) ?? (id ? id.replace(/:\d+$/, "") : null);
+  const operation = clip(e.operation, 100);
+  const summary = clip(e.summary, 500);
+  const target = clip(e.target, 400) ?? "";
+  if (!id || !actionId || !operation || summary === null) return null;
+  if (typeof e.provider !== "string" || !PROVIDERS.has(e.provider)) return null;
+  if (typeof e.phase !== "string" || !PHASES.has(e.phase)) return null;
+  const verification = typeof e.verification === "string" && LEVELS.has(e.verification) ? e.verification : "none";
+  // A success must carry real verification; anything else is shown as unverified work in progress.
+  const phase = e.phase === "succeeded" && verification === "none" ? "verifying" : e.phase;
+  return {
+    id, actionId, provider: e.provider as ActionEvent["provider"], operation, phase: phase as ActionEvent["phase"],
+    target, summary, verification: verification as ActionEvent["verification"],
+    createdAt: typeof e.createdAt === "number" && Number.isFinite(e.createdAt) ? e.createdAt : 0,
+  };
+}
+
+export function sanitizeActionEvents(raw: unknown, max = 24): ActionEvent[] {
+  return Array.isArray(raw) ? raw.slice(0, max).flatMap((item) => { const event = sanitizeActionEvent(item); return event ? [event] : []; }) : [];
+}
+
+/**
+ * Live markers carry a per-response secret nonce that only the server knows (it travels in a response
+ * header, never in the prompt), so text written by the model can never pass for a real tool event.
+ */
+export function createToolCallStreamMarker(events: readonly ActionEvent[], nonce: string): string {
+  return `<kyvorix-action>${JSON.stringify({ n: nonce, e: events.slice(0, 12) })}</kyvorix-action>`;
+}
+
+export function consumeToolCallStreamMarkers(text: string, nonce: string | null | undefined): {
   content: string;
   events: ActionEvent[];
   pending: string;
@@ -65,24 +103,17 @@ export function consumeToolCallStreamMarkers(text: string): {
   if (start >= 0 && working.indexOf("</kyvorix-action>", start) < 0) {
     const pending = working.slice(start);
     working = working.slice(0, start);
-    const parsedContent = consumeToolCallStreamMarkers(working);
+    const parsedContent = consumeToolCallStreamMarkers(working, nonce);
     return { content: parsedContent.content, events: parsedContent.events, pending };
   }
   const content = working.replace(/<kyvorix-action>([\s\S]*?)<\/kyvorix-action>/g, (_match, raw: string) => {
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const event of parsed) {
-          if (
-            event && typeof event === "object" &&
-            typeof event.id === "string" && typeof event.actionId === "string" &&
-            typeof event.operation === "string" && typeof event.phase === "string" &&
-            typeof event.summary === "string"
-          ) events.push(event as ActionEvent);
-        }
+      if (nonce && parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as { n?: unknown }).n === nonce) {
+        events.push(...sanitizeActionEvents((parsed as { e?: unknown }).e, 12));
       }
     } catch {
-      // Malformed markers are removed and never become assistant-visible content.
+      // Malformed or forged markers are removed and never become assistant-visible content.
     }
     return "";
   });

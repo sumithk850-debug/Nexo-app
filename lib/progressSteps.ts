@@ -40,6 +40,9 @@ export interface ProgressStep {
   endedAt?: number;
 }
 
+import type { ActionEvent } from "./actionEngine";
+import { latestActionEvents, sanitizeActionEvents } from "./toolCallDisplay";
+
 export interface ProgressSnapshot {
   lang: ProgressLanguage;
   /** The complete, ordered list of visible steps for one request. */
@@ -48,6 +51,8 @@ export interface ProgressSnapshot {
   headline?: string;
   /** Brief user-facing approach summary; never private chain-of-thought. */
   thoughtSummary?: string;
+  /** Latest state of each tool call, so tool cards survive a chat reload (validated on every read). */
+  toolEvents?: ActionEvent[];
 }
 
 /** Per-message progress held in browser state (steps from every request of the reply). */
@@ -172,7 +177,7 @@ function cleanText(value: unknown, max: number): string | undefined {
 
 export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown };
+  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown; toolEvents?: unknown };
   const lang: ProgressLanguage = candidate.lang === "si" ? "si" : "en";
   if (!Array.isArray(candidate.steps)) return null;
   const steps: ProgressStep[] = [];
@@ -201,7 +206,8 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   }
   const headline = cleanHeadline(candidate.headline);
   const thoughtSummary = cleanThoughtSummary(candidate.thoughtSummary);
-  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) };
+  const toolEvents = latestActionEvents(sanitizeActionEvents(candidate.toolEvents, 24)).slice(-12);
+  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}) };
 }
 
 /** A model-written task sentence, reduced to safe single-line plain text. */
@@ -491,11 +497,12 @@ const MAX_STORED_PROGRESS_CHARS = 12_000;
  */
 export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null {
   const snapshot = parseProgressSnapshot(raw);
-  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary)) return null;
+  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary && !snapshot.toolEvents?.length)) return null;
   let steps = snapshot.steps;
   const headline = snapshot.headline;
   const thoughtSummary = snapshot.thoughtSummary;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) });
+  const toolEvents = snapshot.toolEvents;
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents?.length ? { toolEvents } : {}) });
   // Preserve the opening context and newest steps when an unusually long timeline must be bounded.
   while (steps.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
     if (steps.length > 12) steps = [...steps.slice(0, 4), ...steps.slice(5)];

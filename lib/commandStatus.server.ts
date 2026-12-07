@@ -54,6 +54,14 @@ async function getGithubContext(userId: string, repoOverride: string) {
   return { token: credential.token, repo };
 }
 
+/** A dispatched job whose workflow run cannot be found after this long is treated as lost. */
+export const COMMAND_QUEUE_LOST_AFTER_MS = 15 * 60_000;
+
+export function isStaleUnmatchedJob(createdAt: unknown, now = Date.now()): boolean {
+  const created = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
+  return Number.isFinite(created) && now - created >= COMMAND_QUEUE_LOST_AFTER_MS;
+}
+
 /**
  * Refreshes a queued/running job from GitHub Actions and persists the result.
  * Mutates and returns `job`. Never throws: a failed refresh leaves the stored row as is.
@@ -118,6 +126,18 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
       };
       await admin.from("command_execution_jobs").update(update).eq("id", id).eq("user_id", userId);
       Object.assign(job, update);
+    } else if (!job.workflow_run_id && job.status === "queued" && isStaleUnmatchedJob(job.created_at)) {
+      // The workflow run never showed up (dispatch lost, workflow disabled, run list rolled over). Without this
+      // the job would sit in "queued" forever and keep occupying one of the user's concurrent-task slots.
+      const now = new Date().toISOString();
+      const update = {
+        status: "failed",
+        last_error: "GitHub never started this task (no workflow run was found). Nothing ran; you can request it again.",
+        completed_at: now,
+        updated_at: now,
+      };
+      const { error: staleError } = await admin.from("command_execution_jobs").update(update).eq("id", id).eq("user_id", userId).eq("status", "queued");
+      if (!staleError) Object.assign(job, update);
     }
   } catch (error) {
     console.warn("[command-execution:poll]", error instanceof Error ? error.message : "Unknown status error");

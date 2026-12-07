@@ -21,7 +21,11 @@ export async function POST(request: NextRequest) {
     const verified = await requireVerifiedUser(request, userId);
     if (verified.response) return verified.response;
 
-    const config = (PROVIDER_CONFIG as Record<string, ProviderConfig | undefined>)[modelId];
+    // Craft V5 runs on the Brainex 10.8 route in chat, so its tool preparation must use the same engine and limits.
+    const coderModel = typeof body.coderModel === "string" ? body.coderModel : "";
+    const capabilityModelId = modelId === "craft-v3" && /^craft-v[345](?:-lite)?$/.test(coderModel) ? coderModel : modelId;
+    const routeModelId = capabilityModelId === "craft-v5" ? "brainex-10.8" : modelId;
+    const config = (PROVIDER_CONFIG as Record<string, ProviderConfig | undefined>)[routeModelId];
     if (!config) {
       return Response.json({ error: "Tool preparation is not available for this model." }, { status: 400 });
     }
@@ -47,6 +51,7 @@ export async function POST(request: NextRequest) {
           const result = await runNativeToolLoop({
             provider: config.provider,
             model: config.model,
+            capabilityModelId,
             fallbackModels: config.fallbackModels,
             systemPrompt: config.systemPrompt,
             messages,
@@ -61,7 +66,8 @@ export async function POST(request: NextRequest) {
             onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
           });
           send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
-        } catch {
+        } catch (error) {
+          console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.message : "unknown error");
           send({ type: "error", message: "Tool preparation could not be completed." });
         } finally {
           controller.close();

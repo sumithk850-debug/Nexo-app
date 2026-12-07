@@ -1272,6 +1272,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       },
       provider: config.provider,
       model: config.model,
+      capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
       systemPrompt,
       messages,
@@ -1613,6 +1614,8 @@ Structure your review with clear sections and use code examples where helpful.`;
     const upstreamReader =
       upstreamRes.body!.getReader();
 
+    // Secret per-response nonce: only markers carrying it are trusted by the client.
+    const toolMarkerNonce = crypto.randomUUID();
     const stream = new ReadableStream({
       async start(controller) {
         const reader = upstreamReader;
@@ -1627,7 +1630,7 @@ Structure your review with clear sections and use code examples where helpful.`;
 
         const callingEvents = (nativeToolResult.actionEvents ?? []).filter((event) => event.phase === "running");
         if (callingEvents.length > 0) {
-          controller.enqueue(encoder.encode(createToolCallStreamMarker(callingEvents)));
+          controller.enqueue(encoder.encode(createToolCallStreamMarker(callingEvents, toolMarkerNonce)));
         }
 
         let buffer = "";
@@ -1880,6 +1883,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           ),
         "X-Kyvorix-GitHub-Activities": encodeURIComponent(JSON.stringify(nativeToolResult.githubActivities ?? [])),
         "X-Kyvorix-Action-Events": encodeURIComponent(JSON.stringify(nativeToolResult.actionEvents ?? [])),
+        "X-Kyvorix-Marker-Nonce": toolMarkerNonce,
         "X-Kyvorix-Token-Requests": encodeURIComponent(JSON.stringify(nativeToolResult.tokenRequests ?? [])),
       },
     });

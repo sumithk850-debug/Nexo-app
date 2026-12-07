@@ -14,4 +14,12 @@ assert.throws(() => transitionAction(queued, "succeeded", { phase: "succeeded", 
 assert.throws(() => transitionAction(done, "running"), /Invalid action transition|Terminal action/);
 assert.equal(deduplicateActionEvents([queued, queued, running]).length, 2);
 assert.throws(() => createActionEvent({ ...start, target: " " }), /required/);
+
+// Tool names, repo paths and summaries must come through the sanitizer unchanged; only control characters are removed.
+const named = createActionEvent({ id: "plan-0-0-github_read_file", provider: "github", operation: "github_read_file", target: "owner/repo:docs/u0_final7.md", summary: "Read file f1 u7 \\ ok." });
+assert.equal(named.operation, "github_read_file");
+assert.equal(named.actionId, "plan-0-0-github_read_file");
+assert.equal(named.target, "owner/repo:docs/u0_final7.md");
+assert.equal(named.summary, "Read file f1 u7 \\ ok.");
+assert.equal(createActionEvent({ ...start, summary: "a\u0000b\u001fc\u007fd" }).summary, "a b c d");
 console.log("Central action engine lifecycle, verification, and deduplication checks passed.");

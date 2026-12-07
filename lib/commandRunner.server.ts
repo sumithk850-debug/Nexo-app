@@ -28,6 +28,15 @@ export type EnsureRunnerResult =
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+function normalizeWorkflowText(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+}
+
+/** True only when the installed workflow is byte-for-byte (modulo line endings) the one KYVORIX ships. */
+export function runnerWorkflowMatchesTemplate(installed: string): boolean {
+  return normalizeWorkflowText(installed) === normalizeWorkflowText(RUNNER_WORKFLOW_TEMPLATE);
+}
+
 export function parseRunnerWorkflowVersion(content: string): number {
   const match = content.match(/^# kyvorix-runner-version:\s*(\d+)\s*$/m);
   return match ? Number(match[1]) : 1;
@@ -104,9 +113,14 @@ export async function ensureRunnerWorkflow(input: {
   const existing = await githubRequest(`${base}/contents/${RUNNER_WORKFLOW_PATH}?ref=${encodeURIComponent(defaultBranch)}`, token);
   let version = 0;
   let sha: string | null = null;
+  // The version comment alone proves nothing: anyone who can write to the runner repository could keep it and
+  // change what the workflow does with the repository token. The whole file must match what KYVORIX ships.
+  let tampered = false;
   if (existing.response.ok && typeof existing.payload?.content === "string") {
     sha = typeof existing.payload.sha === "string" ? existing.payload.sha : null;
-    version = parseRunnerWorkflowVersion(Buffer.from(existing.payload.content.replace(/\s/g, ""), "base64").toString("utf8"));
+    const installedText = Buffer.from(existing.payload.content.replace(/\s/g, ""), "base64").toString("utf8");
+    version = parseRunnerWorkflowVersion(installedText);
+    tampered = !runnerWorkflowMatchesTemplate(installedText);
   } else if (existing.response.status !== 404) {
     const status = existing.response.status;
     return status === 401 || status === 403
@@ -116,8 +130,8 @@ export async function ensureRunnerWorkflow(input: {
 
   let installed = false;
   let upgraded = false;
-  if (version < RUNNER_WORKFLOW_VERSION) {
-    const mustWrite = version < minimumVersion;
+  if (version < RUNNER_WORKFLOW_VERSION || tampered) {
+    const mustWrite = version < minimumVersion || tampered;
     const written = await githubRequest(`${base}/contents/${RUNNER_WORKFLOW_PATH}`, token, {
       method: "PUT",
       body: JSON.stringify({
@@ -130,6 +144,7 @@ export async function ensureRunnerWorkflow(input: {
     if (written.response.status === 200 || written.response.status === 201) {
       installed = version === 0;
       upgraded = version > 0;
+      tampered = false;
       version = RUNNER_WORKFLOW_VERSION;
     } else if (mustWrite) {
       // Usually a protected default branch: fall back to a pull request the user merges once.

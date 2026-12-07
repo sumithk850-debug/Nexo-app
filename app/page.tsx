@@ -59,7 +59,7 @@ import { cleanImagePrompt, isImageGenerationRequest } from "@/lib/imageIntent";
 import { inferBrowserAction, isBrowserIntent } from "@/lib/browserIntent";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
 import { getActiveModelDisplayName, getModelDisplayName } from "@/lib/modelDisplay";
-import { consumeToolCallStreamMarkers, getToolDisplayLabel } from "@/lib/toolCallDisplay";
+import { consumeToolCallStreamMarkers, getToolDisplayLabel, latestActionEvents, sanitizeActionEvents } from "@/lib/toolCallDisplay";
 import {
   applyProgressSnapshot,
   consumeProgressMarkers,
@@ -916,6 +916,7 @@ export default function ChatPage() {
               content: m.content,
               modelId: modelId as NexoModelId | undefined,
               ...(isCoderMessage && modelId ? { modelLabel: getModelDisplayName(modelId, true) } : {}),
+              ...(storedProgress?.toolEvents?.length ? { actionEvents: storedProgress.toolEvents } : {}),
               ...(storedProgress && (storedProgress.steps.length > 0 || storedProgress.headline || storedProgress.thoughtSummary) ? { progress: { lang: storedProgress.lang, steps: storedProgress.steps, ...(storedProgress.headline ? { headline: storedProgress.headline } : {}), ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}) } } : {}),
               persisted: true,
             };
@@ -960,7 +961,7 @@ export default function ChatPage() {
       const response = await fetch(`/api/chats/${chatId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, content, modelId, sessionId, ...(progress && (progress.steps.length > 0 || progress.headline || progress.thoughtSummary) ? { progress } : {}) }),
+        body: JSON.stringify({ role, content, modelId, sessionId, ...(progress && (progress.steps.length > 0 || progress.headline || progress.thoughtSummary || (progress as { toolEvents?: unknown[] }).toolEvents?.length) ? { progress } : {}) }),
       });
       const payload = await response.json().catch(() => null);
       return response.ok && typeof payload?.message?.id === "string" ? payload.message.id : undefined;
@@ -977,7 +978,7 @@ export default function ChatPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messageId, content, modelId, sessionId,
-          ...(progress && (progress.steps.length > 0 || progress.headline) ? { progress } : {}),
+          ...(progress && (progress.steps.length > 0 || progress.headline || (progress as { toolEvents?: unknown[] }).toolEvents?.length) ? { progress } : {}),
         }),
       });
     } catch {
@@ -1320,7 +1321,11 @@ export default function ChatPage() {
 
     const persistAssistantContent = async (content: string) => {
       if (!chatId || !content) return;
-      const progress = progressByMessageRef.current.get(assistantId);
+      const baseProgress = progressByMessageRef.current.get(assistantId);
+      const toolEvents = latestMessagesRef.current.find((m) => m.id === assistantId)?.actionEvents;
+      const progress = toolEvents?.length
+        ? ({ ...(baseProgress ?? { lang: "en" as const, steps: [] }), toolEvents: latestActionEvents(toolEvents).slice(-12) } as MessageProgress)
+        : baseProgress;
       if (durableMessageId) {
         await updateSavedMessage(chatId, durableMessageId, content, persistedModelId, progress);
       } else {
@@ -1468,14 +1473,7 @@ export default function ChatPage() {
         try {
           const raw = res.headers.get("X-Kyvorix-Action-Events");
           if (!raw) return [];
-          const parsed = JSON.parse(decodeURIComponent(raw));
-          return Array.isArray(parsed) ? parsed.filter((event) =>
-            event && typeof event.id === "string" &&
-            typeof event.provider === "string" &&
-            typeof event.operation === "string" &&
-            typeof event.phase === "string" &&
-            typeof event.summary === "string"
-          ).slice(0, 48) : [];
+          return sanitizeActionEvents(JSON.parse(decodeURIComponent(raw)), 48);
         } catch {
           return [];
         }
@@ -1512,6 +1510,7 @@ export default function ChatPage() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let actionMarkerBuffer = "";
+      const markerNonce = res.headers.get("X-Kyvorix-Marker-Nonce");
       let progressMarkerBuffer = "";
       let summaryMarkerBuffer = "";
       let thoughtMarkerBuffer = "";
@@ -1539,7 +1538,7 @@ export default function ChatPage() {
         thoughtMarker.thoughts.forEach((thought) =>
           updateProgress(assistantId, (previous) => setProgressThoughtSummary(previous, progressLanguage, thought))
         );
-        const toolMarker = consumeToolCallStreamMarkers(actionMarkerBuffer + thoughtMarker.content);
+        const toolMarker = consumeToolCallStreamMarkers(actionMarkerBuffer + thoughtMarker.content, markerNonce);
         actionMarkerBuffer = toolMarker.pending;
         if (toolMarker.events.length > 0) {
           setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: [...(m.actionEvents ?? []), ...toolMarker.events] } : m));
@@ -1983,11 +1982,7 @@ export default function ChatPage() {
     const researchActionEvents = (() => {
       try {
         const raw = response.headers.get("X-Kyvorix-Action-Events");
-        const parsed = raw ? JSON.parse(decodeURIComponent(raw)) : [];
-          return Array.isArray(parsed) ? parsed.filter((event) =>
-            event && typeof event.provider === "string" && typeof event.operation === "string" &&
-            typeof event.phase === "string" && typeof event.summary === "string"
-          ).slice(0, 48) : [];
+        return sanitizeActionEvents(raw ? JSON.parse(decodeURIComponent(raw)) : [], 48);
       } catch {
         return [];
       }
@@ -2395,6 +2390,7 @@ export default function ChatPage() {
         body: JSON.stringify({
           userId: user.id,
           modelId: isCoderMode ? "craft-v3" : selectedModel,
+          ...(isCoderMode ? { coderModel } : {}),
           query: text,
           messages: history.slice(-10),
           githubEnabled: githubIntegrationEnabled,
