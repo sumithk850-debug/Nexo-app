@@ -92,7 +92,7 @@ export function ToolCallCard({
   const title = getToolDisplayLabel(operation);
   const done = stepsDone(phase);
   const problem = phase === "failed" || phase === "cancelled";
-  const showSteps = !compact && !(phase === "needs_approval" || phase === "needs_connection" || phase === "queued");
+  const showSteps = !(phase === "needs_approval" || phase === "needs_connection" || phase === "queued");
 
   return (
     <section

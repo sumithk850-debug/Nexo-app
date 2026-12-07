@@ -219,9 +219,13 @@ export function MessageBubble({
     target: match[1].trim(),
     summary: "The app did not verify a successful repository read. No file contents or findings are being claimed.",
   }));
+  // A repository read that already has its live tool card is not shown a second time as an activity card.
+  const toolCardOperations = new Set((message.actionEvents ?? []).map((event) => event.operation));
+  const duplicatesToolCard = (operation: "read_file" | "list_files") =>
+    toolCardOperations.has(operation === "read_file" ? "github_read_file" : "github_list_files");
   const visibleGithubActions = [
-    ...githubActionCards,
-    ...unverifiedGithubReads.filter((fallback) => !githubActionCards.some((activity) => activity.operation === "read_file" && activity.target === fallback.target)),
+    ...githubActionCards.filter((activity) => !duplicatesToolCard(activity.operation)),
+    ...unverifiedGithubReads.filter((fallback) => !duplicatesToolCard("read_file") && !githubActionCards.some((activity) => activity.operation === "read_file" && activity.target === fallback.target)),
   ];
   const clarificationCards = isUser ? [] : parseClarificationBlocks(message.content);
   const wikipediaSearching = !isUser && isStreaming && hasWikipediaSearchMarker(message.content);
@@ -393,7 +397,7 @@ export function MessageBubble({
             {latestActionEvents(message.actionEvents).map((event) => {
               return (
                 <ToolCallCard
-                  key={event.id}
+                  key={event.actionId}
                   provider={event.provider}
                   operation={event.operation}
                   phase={event.phase}

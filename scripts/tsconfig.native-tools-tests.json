@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "incremental": false,
+    "plugins": [],
+    "rootDir": "..",
+    "outDir": "../.tmp-native-tool-loop-test"
+  },
+  "include": ["verify-native-tool-loop.ts", "../lib/nativeTools.server.ts"],
+  "exclude": ["../node_modules"]
+}

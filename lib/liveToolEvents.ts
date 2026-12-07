@@ -55,17 +55,18 @@ export function finishLiveToolCall(input: {
   call: LiveToolCall | null;
   failed: boolean;
   summary: string;
+  details?: Record<string, string | number | boolean | null>;
 }): void {
   const { emit, call } = input;
   if (!emit || !call) return;
   try {
     if (input.failed) {
-      safeEmit(emit, transitionAction(call.event, "failed", { phase: "failed", summary: input.summary, verification: "none" }));
+      safeEmit(emit, transitionAction(call.event, "failed", { phase: "failed", summary: input.summary, verification: "none", ...(input.details ? { details: input.details } : {}) }));
       return;
     }
     const verifying = transitionAction(call.event, "verifying", { phase: "succeeded", summary: "Provider responded; checking the result.", verification: "provider_acknowledged" });
     safeEmit(emit, verifying);
-    safeEmit(emit, transitionAction(verifying, "succeeded", { phase: "succeeded", summary: input.summary, verification: "result_checked" }));
+    safeEmit(emit, transitionAction(verifying, "succeeded", { phase: "succeeded", summary: input.summary, verification: "result_checked", ...(input.details ? { details: input.details } : {}) }));
   } catch {
     // An impossible transition must not leave the card spinning: close it as failed.
     try {
