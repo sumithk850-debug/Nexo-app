@@ -1,3 +1,4 @@
+import { buildFallbackToolAnswer } from "@/lib/toolFallbackAnswer";
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
@@ -1652,6 +1653,22 @@ Structure your review with clear sections and use code examples where helpful.`;
         let sawDoneSignal = false;
         let sawProviderFinish = false;
 
+        // The retry (answerNow) must never end empty: if the model still wrote nothing, show the verified results.
+        let fallbackSent = false;
+        const emitFallbackIfEmpty = () => {
+          if (fallbackSent || !answerNow || !hasToolContext) return;
+          const visible = responseText
+            .replace(/```task-summary[\s\S]*?```/gi, "")
+            .replace(/<[^>]+>/g, "")
+            .trim();
+          if (visible.length > 0) return;
+          const fallback = buildFallbackToolAnswer(nativeToolResult.contextBlock ?? "", lastUserMessage?.content ?? "");
+          if (!fallback) return;
+          fallbackSent = true;
+          responseText += fallback;
+          controller.enqueue(encoder.encode(fallback));
+        };
+
         const persistTokenUsage = async () => {
           if (
             usageRecorded ||
@@ -1769,6 +1786,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                   );
                 }
 
+                emitFallbackIfEmpty();
                 await persistTokenUsage();
 
                 controller.close();
@@ -1855,6 +1873,7 @@ Structure your review with clear sections and use code examples where helpful.`;
             );
           }
 
+          emitFallbackIfEmpty();
           await persistTokenUsage();
 
           controller.close();

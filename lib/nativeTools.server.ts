@@ -452,7 +452,10 @@ function redactRows(value: unknown) {
   });
 }
 
-interface ToolExecutionContext { userMessage?: string; turnStartedAt?: number; maxResultChars?: number }
+/** The native-tools request may run for 120s; the loop stops starting new work well before that. */
+const TOOL_LOOP_BUDGET_MS = 90_000;
+const MODEL_ROUND_RESERVE_MS = 30_000;
+interface ToolExecutionContext { userMessage?: string; turnStartedAt?: number; maxResultChars?: number; deadlineAt?: number }
 
 async function executeNativeTool(name: string, rawArgs: unknown, userId?: string, context: ToolExecutionContext = {}): Promise<unknown> {
   const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
@@ -541,7 +544,9 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     if (name === "kyvorix_get_development_task_status") {
       const wanted = typeof args.job_id === "string" ? args.job_id.trim() : "";
       if (wanted && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(wanted)) return { ok: false, error: "That task ID is not valid." };
-      const waitMs = Math.max(0, Math.min(45, typeof args.wait_seconds === "number" ? args.wait_seconds : 0)) * 1000;
+      const requestedWaitMs = Math.max(0, Math.min(45, typeof args.wait_seconds === "number" ? args.wait_seconds : 0)) * 1000;
+      // Never wait past the request's own time limit: a timed-out request would lose the whole answer.
+      const waitMs = context.deadlineAt ? Math.max(0, Math.min(requestedWaitMs, context.deadlineAt - Date.now() - 5_000)) : requestedWaitMs;
       const admin = getSupabaseAdmin();
       const loadJob = () => queryCommandJobs<Record<string, any>>((columns) => {
         const query = admin.from("command_execution_jobs").select(columns).eq("user_id", userId);
@@ -795,6 +800,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     const openMessages: any[] = [{ role: "system", content: toolSystemPrompt }, ...history.map((message) => ({ role: message.role, content: message.content }))];
     const geminiContents: any[] = history.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
     for (let round = 0; round < Math.min(input.maxRounds ?? capability.maxRounds, capability.maxRounds, MAX_TOOL_ROUNDS); round++) {
+      // Out of time for another model round: answer from what was already verified.
+      if (executed.length > 0 && Date.now() > turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS) break;
       let response: Response;
       try {
         response = await fetch(useGemini
@@ -881,7 +888,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           ? { ok: false, error: "This tool is not available for the current account. No action was performed." }
           : !validation.valid
             ? { ok: false, error: "Tool arguments failed schema validation. No action was performed.", validationErrors: validation.errors }
-            : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, maxResultChars: capability.maxResultChars }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
+            : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
         executed.push({ name: call.name, args: validation.args, result });
         if (liveCall) {
           const record = typeof result === "object" && result !== null ? result as Record<string, unknown> : {};
