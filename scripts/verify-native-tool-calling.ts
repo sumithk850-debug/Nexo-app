@@ -1,4 +1,4 @@
-import { isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "../lib/nativeToolParsing";
+import { echoAssistantToolCalls, isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "../lib/nativeToolParsing";
 import { buildToolDocumentationContext, getToolDocumentation } from "../lib/toolDocumentation";
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
 import assert from "node:assert/strict";
@@ -139,3 +139,21 @@ for (const modelId of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "
 assert.match(capabilitySource, /supportsToolCalling: true/, "Shared model capability registry enables tool calling");
 assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /file mutations are prepared as Craft file-action blocks[\s\S]*existing Approval Card workflow/, "All models receive the shared approval-card format");
 assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /Approval Card creates a server-side proposal/, "Native read tools point to the explicit write approval workflow");
+
+// Parallel calls of the same tool without ids (or with a repeated id) each get their own id and a matching echoed tool_call.
+const dupMessage = { role: "assistant", content: null, tool_calls: [
+  { type: "function", function: { name: "github_read_file", arguments: "{\"path\":\"a.ts\"}" } },
+  { type: "function", function: { name: "github_read_file", arguments: "{\"path\":\"b.ts\"}" } },
+  { id: "same", type: "function", function: { name: "github_read_file", arguments: "{\"path\":\"c.ts\"}" } },
+  { id: "same", type: "function", function: { name: "github_read_file", arguments: "{\"path\":\"d.ts\"}" } },
+  { type: "function", function: { name: "", arguments: "{}" } },
+] };
+const dupCalls = parseOpenRouterToolCalls({ choices: [{ message: dupMessage }] });
+assert.equal(dupCalls.length, 4, "Nameless calls are dropped, the rest kept");
+assert.equal(new Set(dupCalls.map((call) => call.id)).size, 4, "Every parsed call has a unique id");
+const echoed = echoAssistantToolCalls(dupMessage, dupCalls) as { tool_calls: Array<{ id: string; function: { arguments: string } }> };
+assert.deepEqual(echoed.tool_calls.map((call) => call.id), dupCalls.map((call) => call.id), "The echoed message carries the same unique ids the results will use");
+assert.equal(echoed.tool_calls[3].function.arguments, "{\"path\":\"d.ts\"}", "Each id stays attached to its own arguments");
+// Empty argument strings are valid "no arguments" calls, not malformed ones.
+assert.equal(parseOpenRouterToolCalls({ choices: [{ message: { tool_calls: [{ id: "x", function: { name: "t", arguments: "" } }] } }] })[0].validArguments, true);
+console.log("Parallel tool-call id checks passed.");

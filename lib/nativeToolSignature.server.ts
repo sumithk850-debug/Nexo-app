@@ -5,10 +5,13 @@ import type { NativeToolLoopResult } from "@/lib/nativeTools.server";
 type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests">;
 type SignedNativeToolPayload = VerifiedNativeToolContext & { userId: string; query: string; issuedAt: number };
 
-const MAX_TOKEN_CHARS = 90_000;
+/** toolContext caps its JSON at 130k chars; the signed copy must hold all of it or the model would see a cut-off result. */
+export const SIGNED_CONTEXT_MAX_CHARS = 140_000;
+const MAX_TOKEN_CHARS = 280_000;
 
 function signingSecret(): string {
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // A dedicated secret is preferred; the service-role key remains a fallback so existing deployments keep working.
+  const secret = process.env.TOOL_SIGNING_SECRET && process.env.TOOL_SIGNING_SECRET.length >= 32 ? process.env.TOOL_SIGNING_SECRET : process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret || secret.length < 32) throw new Error("Server signing secret is unavailable.");
   return secret;
 }
@@ -17,7 +20,7 @@ export function signNativeToolContext(input: { userId: string; query: string; re
   const payload: SignedNativeToolPayload = {
     userId: input.userId,
     query: input.query.trim().slice(0, 4_000),
-    contextBlock: input.result.contextBlock.slice(0, 24_000),
+    contextBlock: input.result.contextBlock.slice(0, SIGNED_CONTEXT_MAX_CHARS),
     usedTools: input.result.usedTools.slice(0, 20),
     githubActivities: (input.result.githubActivities ?? []).slice(0, 8),
     actionEvents: (input.result.actionEvents ?? []).slice(0, 24),

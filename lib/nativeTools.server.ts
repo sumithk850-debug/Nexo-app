@@ -13,7 +13,7 @@ import { githubPublicRepo, githubSearchRepositories } from "@/lib/githubPublic.s
 import { shouldUseWebBrowseIntent } from "@/lib/webBrowseIntent";
 import { isRepositoryQuestion } from "@/lib/githubRepoHeuristics";
 import { searchAndReadWithTavily } from "@/lib/tavily.server";
-import { isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "@/lib/nativeToolParsing";
+import { echoAssistantToolCalls, isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "@/lib/nativeToolParsing";
 import { createActionEvent, transitionAction, type ActionEvent, type ActionProvider } from "@/lib/actionEngine";
 import { finishLiveToolCall, safeEmit, startLiveToolCall } from "@/lib/liveToolEvents";
 import { buildToolDocumentationContext } from "@/lib/toolDocumentation";
@@ -863,7 +863,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         taskSummarySent = true;
       }
       if (!useGemini) {
-        openMessages.push(payload?.choices?.[0]?.message ?? { role: "assistant", content: null });
+        openMessages.push(echoAssistantToolCalls(payload?.choices?.[0]?.message, calls));
       } else if (payload?.candidates?.[0]?.content) {
         geminiContents.push(payload.candidates[0].content);
       }
@@ -878,7 +878,13 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         });
       }
       for (const [callIndex, call] of calls.entries()) {
-        if (totalCalls >= Math.min(MAX_TOOL_CALLS, capability.maxCalls)) break;
+        if (totalCalls >= Math.min(MAX_TOOL_CALLS, capability.maxCalls)) {
+          // Not run: still answer it, otherwise the provider rejects the following request.
+          const skipped = { ok: false, error: "Not executed: the tool-call limit for this request was reached." };
+          if (!useGemini) openMessages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: JSON.stringify(skipped) });
+          else geminiContents.push({ role: "user", parts: [{ functionResponse: { name: call.name, response: { result: skipped } } }] });
+          continue;
+        }
         totalCalls += 1;
         const definition = definitionByName.get(call.name);
         const validation = definition ? validateToolCall(definition, call.validArguments ? call.args : null) : { valid: false, args: {}, errors: ["This tool is not available for the current account."] };
