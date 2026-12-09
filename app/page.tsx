@@ -1844,6 +1844,7 @@ export default function ChatPage() {
         toDelete.map((m) =>
           fetch(`/api/chats/${chatId}/messages?id=${m.id}`, {
             method: "DELETE",
+            headers: { "x-session-id": sessionId },
           }).catch(() => {})
         )
       );
@@ -1976,7 +1977,7 @@ export default function ChatPage() {
       if (chatId) await saveMessage(chatId, "assistant", summary, selectedModel);
       if (chatId && messages.length === 0) {
         const title = prompt.split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
-        fetch("/api/chats", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: chatId, title: title || "Artifact Studio" }) }).catch(() => {});
+        fetch("/api/chats", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: chatId, title: title || "Artifact Studio", sessionId }) }).catch(() => {});
         setChats((previous) => previous.map((chat) => chat.id === chatId ? { ...chat, title: title || "Artifact Studio" } : chat));
       }
     } catch (error) {
@@ -2144,7 +2145,7 @@ export default function ChatPage() {
       await saveMessage(chatId, "user", text, selectedModel);
       if (messages.length === 0) {
         const title = `${text.split(/\s+/).slice(0, 5).join(" ")}...`;
-        void fetch("/api/chats", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: chatId, title }) });
+        void fetch("/api/chats", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: chatId, title, sessionId }) });
       }
     }
     try {
@@ -2380,7 +2381,7 @@ export default function ChatPage() {
       fetch("/api/chats", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: chatId, title }),
+        body: JSON.stringify({ id: chatId, title, sessionId }),
       }).catch(() => {});
 
       setChats((prev) =>
@@ -2539,7 +2540,7 @@ export default function ChatPage() {
       fetch("/api/chats", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: chatId, title }),
+        body: JSON.stringify({ id: chatId, title, sessionId }),
       }).catch(() => {});
       setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
     }
@@ -2565,7 +2566,7 @@ export default function ChatPage() {
       setMessages([]);
     }
     try {
-      await fetch(`/api/chats?id=${chatId}`, { method: "DELETE" });
+      await fetch(`/api/chats?id=${encodeURIComponent(chatId)}`, { method: "DELETE", headers: { "x-session-id": sessionId } });
     } catch {
       // list already updated optimistically
     }
@@ -2579,7 +2580,7 @@ export default function ChatPage() {
       await fetch("/api/chats", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: chatId, title: newTitle }),
+        body: JSON.stringify({ id: chatId, title: newTitle, sessionId }),
       });
     } catch {
       // fail silently

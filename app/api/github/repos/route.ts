@@ -96,8 +96,33 @@ export async function GET(req: NextRequest) {
       updatedAt: repo.updated_at,
     }));
 
-    const selectedIsAvailable = simplified.some((repo: any) => repo.fullName === connection.selected_repo);
+    let selectedIsAvailable = simplified.some((repo: any) => String(repo.fullName).toLowerCase() === String(connection.selected_repo).toLowerCase());
+    let selectedIsGone = false;
     if (connection.selected_repo && !selectedIsAvailable) {
+      // The lists above are capped (no pagination), so absence proves nothing: ask GitHub about this repository itself.
+      // Only a definite "gone / no access" answer may clear the selection; a timeout or 5xx keeps it.
+      try {
+        let direct = await fetch("https://api.github.com/repos/" + connection.selected_repo, {
+          headers: githubApiHeaders(credential.token),
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
+        });
+        // A repository created through OAuth may be invisible to a restricted App installation.
+        if (!direct.ok && oauthToken && oauthToken !== credential.token) {
+          direct = await fetch("https://api.github.com/repos/" + connection.selected_repo, {
+            headers: githubApiHeaders(oauthToken),
+            cache: "no-store",
+            signal: AbortSignal.timeout(10_000),
+          });
+        }
+        if (direct.ok) selectedIsAvailable = true;
+        else selectedIsGone = direct.status === 404 || direct.status === 403 || direct.status === 401;
+        if (!direct.ok && !selectedIsGone) selectedIsAvailable = true;
+      } catch {
+        selectedIsAvailable = true;
+      }
+    }
+    if (connection.selected_repo && selectedIsGone) {
       await getSupabaseAdmin()
         .from("github_connections")
         .update({ selected_repo: null })
@@ -129,7 +154,7 @@ export async function POST(req: NextRequest) {
   if (!userId || !repoFullName) {
     return new Response(JSON.stringify({ error: "Missing userId or repoFullName" }), { status: 400 });
   }
-  if (typeof repoFullName !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repoFullName)) {
+  if (typeof repoFullName !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repoFullName) || repoFullName.split("/").some((part) => part === "." || part === "..")) {
     return new Response(JSON.stringify({ error: "Invalid repository name" }), { status: 400 });
   }
   const verified = await requireVerifiedUser(req, userId);

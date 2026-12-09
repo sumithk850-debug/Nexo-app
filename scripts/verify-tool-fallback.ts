@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { validateToolCall } from "../lib/toolCallGuard";
 import { buildFallbackToolAnswer } from "../lib/toolFallbackAnswer";
 
 function block(results: unknown[]): string {
@@ -30,5 +31,14 @@ assert.match(read, /could not be completed: File not found/);
 // Unparseable or empty context yields nothing (caller keeps the normal retry behaviour).
 assert.equal(buildFallbackToolAnswer("no results here", "x"), "");
 assert.equal(buildFallbackToolAnswer(block([]), "x"), "");
+
+// Argument coercion: models send numbers, booleans and arrays as strings; exact conversions are accepted, nonsense is not.
+const def = { name: "t", description: "d", parameters: { type: "object" as const, properties: { n: { type: "number" }, b: { type: "boolean" }, a: { type: "array", items: { type: "string" } }, s: { type: "string" } }, additionalProperties: false } };
+const ok = validateToolCall(def, { n: "5", b: "TRUE", a: "[\"x\",\"y\"]", s: "keep" });
+assert.equal(ok.valid, true);
+assert.deepEqual(ok.args, { n: 5, b: true, a: ["x", "y"], s: "keep" });
+assert.equal(validateToolCall(def, { n: "five" }).valid, false);
+assert.equal(validateToolCall(def, { a: "[1,2]" }).valid, false);
+assert.equal(validateToolCall(def, { s: 5 }).valid, false);
 
 console.log("Tool fallback answer checks passed: queued, failed, approval, read errors, empty context.");

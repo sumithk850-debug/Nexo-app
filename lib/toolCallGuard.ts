@@ -37,8 +37,20 @@ function matchesType(value: unknown, type: string): boolean {
 export function validateToolCall(definition: ToolDefinitionLike, rawArgs: unknown): ToolValidationResult {
   const errors: string[] = [];
   if (!isRecord(rawArgs)) return { valid: false, args: {}, errors: ["Arguments must be a JSON object."] };
-  const args = rawArgs;
   const properties = definition.parameters.properties ?? {};
+  // Models often send numbers/booleans/arrays as strings ("5", "true", "[\"a\"]"): accept those safely
+  // instead of failing the call, but only when the conversion is exact.
+  const args: Record<string, unknown> = { ...rawArgs };
+  for (const [name, value] of Object.entries(args)) {
+    const property = properties[name];
+    if (!property || typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (property.type === "number" && trimmed !== "" && Number.isFinite(Number(trimmed))) args[name] = Number(trimmed);
+    else if (property.type === "boolean" && /^(true|false)$/i.test(trimmed)) args[name] = trimmed.toLowerCase() === "true";
+    else if (property.type === "array" && trimmed.startsWith("[")) {
+      try { const parsed = JSON.parse(trimmed); if (Array.isArray(parsed)) args[name] = parsed; } catch { /* reported below as a type error */ }
+    }
+  }
   const required = definition.parameters.required ?? [];
 
   for (const name of required) {

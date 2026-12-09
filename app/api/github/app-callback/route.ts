@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { verifyOAuthState } from "@/lib/oauthState.server";
+import { githubApiHeaders } from "@/lib/githubApp.server";
+import { resolveGithubOAuthToken } from "@/lib/githubOAuth.server";
 
 export const runtime = "nodejs";
 
@@ -38,7 +40,30 @@ export async function GET(req: NextRequest) {
     return backToApp(req, { github: "error", reason: "installation_suspended" });
   }
 
-  const { data, error } = await getSupabaseAdmin()
+  // The installation id comes from the URL: make sure it belongs to this user, so nobody can attach
+  // someone else's installation (and its repositories) to their own account.
+  const admin = getSupabaseAdmin();
+  const { data: existing } = await admin.from("github_connections").select("access_token").eq("user_id", userId).maybeSingle();
+  const oauthToken = existing?.access_token ? resolveGithubOAuthToken(existing.access_token) : null;
+  if (oauthToken) {
+    try {
+      const listed = await fetch("https://api.github.com/user/installations?per_page=100", {
+        headers: githubApiHeaders(oauthToken),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (listed.ok) {
+        const payload = await listed.json() as { installations?: Array<{ id?: number }> };
+        const owned = Array.isArray(payload.installations) && payload.installations.some((item) => String(item?.id) === installationId);
+        if (!owned) return backToApp(req, { github: "error", reason: "installation_not_owned" });
+      }
+      // Any other answer (for example a classic OAuth token that cannot list installations) cannot disprove ownership.
+    } catch {
+      // Network trouble must not block a legitimate installation.
+    }
+  }
+
+  const { data, error } = await admin
     .from("github_connections")
     .update({ installation_id: installationId })
     .eq("user_id", userId)

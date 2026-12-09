@@ -200,7 +200,7 @@ function repoParts(value: string): { owner: string; repo: string } | null {
   return parts.length === 2 && parts.every((part) => /^[A-Za-z0-9_.-]+$/.test(part)) ? { owner: parts[0], repo: parts[1] } : null;
 }
 function safeError(error: unknown): string {
-  if (error instanceof Error && /not connected|not available|not found|invalid|requires|accessible|enabled/i.test(error.message)) return error.message.slice(0, 240);
+  if (error instanceof Error && /not connected|not available|not found|invalid|requires|accessible|enabled|^provide |^a non-empty|offset is past|binary file|not a file|permissions|large file|readable|sign in|reconnect|could not (?:read|inspect|list)|none of the requested/i.test(error.message)) return error.message.slice(0, 240);
   return "The read-only tool could not complete. Check the integration connection and permissions.";
 }
 function capResult(value: unknown, limit = MAX_TOOL_RESULT_CHARS): unknown {
@@ -298,14 +298,15 @@ function toGeminiTools(definitions: NativeToolDefinition[]) {
   return [{ functionDeclarations: definitions.map((definition) => ({
     name: definition.name,
     description: definition.description,
-    parameters: {
+    // Gemini rejects the whole request when an OBJECT schema has no properties: tools without arguments omit `parameters`.
+    ...(Object.keys(definition.parameters.properties).length === 0 ? {} : { parameters: {
       type: "OBJECT",
       properties: Object.fromEntries(Object.entries(definition.parameters.properties).map(([name, schema]) => [
         name,
         schema.type === "array" ? { type: "ARRAY", items: { type: "STRING" }, description: schema.description } : { type: schema.type.toUpperCase(), description: schema.description },
       ])),
-      ...(definition.parameters.required ? { required: definition.parameters.required } : {}),
-    },
+      ...(definition.parameters.required && definition.parameters.required.length > 0 ? { required: definition.parameters.required } : {}),
+    } }),
   })) }];
 }
 

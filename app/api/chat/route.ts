@@ -594,6 +594,14 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     if (!isValidSessionId(sessionId)) {
       return Response.json({ error: "Invalid or missing session." }, { status: 400 });
     }
+    if (
+      !Array.isArray(messages) ||
+      messages.length === 0 ||
+      messages.length > 200 ||
+      !messages.every((item) => item && typeof item === "object" && typeof (item as { content?: unknown }).content === "string" && ((item as { role?: unknown }).role === "user" || (item as { role?: unknown }).role === "assistant"))
+    ) {
+      return Response.json({ error: "Invalid messages." }, { status: 400 });
+    }
     const isAutomaticContinuation =
       body.isAutomaticContinuation === true;
     // Set by the browser when a first attempt ended without any visible answer: reasoning is cut to the minimum.
@@ -711,7 +719,9 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
 
         coderRemainingTokens =
           coderAvailability.remainingTokens;
-      } else if (!isAutomaticContinuation) {
+      } else {
+        // Continuations are not counted, but they are still refused once the daily limit is used up:
+        // the flag comes from the client and must never be a way around the limit.
         const {
           allowed,
           remaining,
@@ -1918,14 +1928,11 @@ Structure your review with clear sections and use code examples where helpful.`;
       },
     });
   } catch (err) {
+    // Details stay in the server log: they can contain provider or database messages.
+    console.error("[chat] Unhandled error:", err instanceof Error ? err.message : "unknown");
     return new Response(
-      JSON.stringify({
-        error: "Internal error",
-        detail: String(err),
-      }),
-      {
-        status: 500,
-      }
+      JSON.stringify({ error: "Internal error" }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
 }

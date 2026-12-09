@@ -38,8 +38,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const loadRows = async (columns: string) => {
     const result = await admin.from("messages")
       .select(columns).eq("chat_id", id)
-      .order("created_at", { ascending: true }).limit(200);
-    return { data: result.data as unknown as unknown[] | null, error: result.error };
+      .order("created_at", { ascending: false }).limit(200);
+    // Newest 200, shown oldest-first: a long chat must keep its latest replies after a reload.
+    return { data: (result.data as unknown as unknown[] | null)?.reverse() ?? null, error: result.error };
   };
   let { data, error } = await loadRows("id, role, content, model_id, created_at, progress");
   if (error && isMissingProgressColumn(error)) {
@@ -108,10 +109,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!ownership.chat) return jsonError("Chat not found for this session.", 404);
 
   const admin = getSupabaseAdmin();
-  const row: Record<string, unknown> = {
-    content,
-    model_id: typeof modelId === "string" ? modelId.slice(0, 120) || null : null,
-  };
+  const row: Record<string, unknown> = { content };
+  // A checkpoint without a model must not erase the model stored with the message.
+  if (typeof modelId === "string") row.model_id = modelId.slice(0, 120) || null;
   const storedProgress = prepareProgressForStorage(body.progress);
   if (storedProgress) row.progress = storedProgress;
 
