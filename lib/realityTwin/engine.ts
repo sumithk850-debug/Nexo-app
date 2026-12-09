@@ -105,7 +105,7 @@ function validate(model: TwinModel, scenario: TwinScenario): void {
   for (const event of scenario.events) {
     if (!event.id || ids.has(event.id)) throw new Error("Event ids must be present and unique.");
     ids.add(event.id);
-    if (!Number.isFinite(event.at) || event.at < previousAt) throw new Error("Events must use non-negative, non-decreasing virtual timestamps.");
+    if (!Number.isFinite(event.at) || event.at < 0 || event.at < previousAt) throw new Error("Events must use non-negative, non-decreasing virtual timestamps.");
     previousAt = event.at;
     if ("path" in event && !SAFE_PATH.test(event.path)) throw new Error(`Invalid state path: ${event.path}`);
     if (event.type === "increment" && !Number.isFinite(event.value)) throw new Error("Increment values must be finite numbers.");
