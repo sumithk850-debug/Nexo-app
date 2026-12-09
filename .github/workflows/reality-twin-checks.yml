@@ -1,0 +1,38 @@
+name: Reality Twin branch checks
+
+on:
+  push:
+    branches:
+      - feature/reality-twin-engine-v1
+  pull_request:
+    branches:
+      - main
+      - feature/reality-twin-engine-v1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reality-twin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deterministic-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify deterministic simulation runtime
+        run: |
+          npx tsc scripts/verify-reality-twin.ts lib/realityTwin/engine.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .tmp-reality-twin-test
+          node .tmp-reality-twin-test/scripts/verify-reality-twin.js
+      - name: Run existing regression suite and production build
+        run: npm run build
