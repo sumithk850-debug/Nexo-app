@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect } from "react";
-import { Plus, X, MessageSquare, Trash2, LogIn, LogOut, User, Sun, Moon, Edit2, Check, Code2, Atom, PenTool, BarChart2, Sparkles, Bookmark, Star, Plug, FolderOpen, FolderPlus, Folder, ChevronDown, ChevronRight, Info, ListTodo, Newspaper } from "lucide-react";
+import { Plus, X, MessageSquare, Trash2, LogIn, LogOut, User, Sun, Moon, Edit2, Check, Code2, Atom, PenTool, BarChart2, Sparkles, Bookmark, Star, Plug, FolderOpen, FolderPlus, Folder, ChevronDown, ChevronRight, Info, ListTodo, Newspaper, Activity } from "lucide-react";
 import type { DbChat } from "@/lib/supabase";
 import type { AuthUser } from "@/lib/auth";
 import { getStoredTheme, applyTheme, toggleTheme, type Theme } from "@/lib/theme";
@@ -338,6 +338,10 @@ export function ChatSidebar({
 
                 <Link href="/missions" onClick={onClose} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-ink transition hover:bg-panel">
                   <ListTodo className="h-4 w-4 text-cyan" />Mission Agent
+                </Link>
+
+                <Link href="/reality-twin" onClick={onClose} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-ink transition hover:bg-panel">
+                  <Activity className="h-4 w-4 text-cyan" />Reality Twin
                 </Link>
 
                 <div className="mt-2 space-y-1 border-t border-edge pt-2">
