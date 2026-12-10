@@ -95,6 +95,8 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
   supabase_read_rows: r => isRecord(r.project) && typeof r.table === "string" && Array.isArray(r.rows),
   vercel_list_projects: r => Array.isArray(r.projects),
   vercel_list_deployments: r => isRecord(r.project) && Array.isArray(r.deployments),
+  kyvorix_run_development_tasks: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string",
+  kyvorix_get_development_task_status: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string" && typeof r.finished === "boolean",
 };
 export function verifyToolResult(toolName: string, result: unknown): ToolVerificationResult {
   if (!isRecord(result)) return { verified: false, summary: "The tool returned no structured result.", completeness: "unknown" };
