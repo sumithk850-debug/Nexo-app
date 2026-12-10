@@ -41,6 +41,11 @@ export async function POST(request: NextRequest) {
       : [];
     const messages: NativeToolMessage[] = history.length > 0 ? history : [{ role: "user", content: query }];
 
+    const abortController = new AbortController();
+    const abortFromRequest = () => abortController.abort();
+    if (request.signal.aborted) abortController.abort();
+    else request.signal.addEventListener("abort", abortFromRequest, { once: true });
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -64,14 +69,20 @@ export async function POST(request: NextRequest) {
             webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
             onActionEvent: (event: ActionEvent) => send({ type: "action", event }),
             onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
+            signal: abortController.signal,
           });
           send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
         } catch (error) {
           console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.message : "unknown error");
           send({ type: "error", message: "Tool preparation could not be completed." });
         } finally {
-          controller.close();
+          request.signal.removeEventListener("abort", abortFromRequest);
+          try { controller.close(); } catch { /* The client may already have cancelled the stream. */ }
         }
+      },
+      cancel() {
+        abortController.abort();
+        request.signal.removeEventListener("abort", abortFromRequest);
       },
     });
 
