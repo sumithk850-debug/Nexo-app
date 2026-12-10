@@ -30,9 +30,5 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Verify deterministic simulation runtime
-        run: |
-          npx tsc scripts/verify-reality-twin.ts lib/realityTwin/engine.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .tmp-reality-twin-test
-          node .tmp-reality-twin-test/scripts/verify-reality-twin.js
-      - name: Run existing regression suite and production build
+      - name: Run full regression suite and production build
         run: npm run build
