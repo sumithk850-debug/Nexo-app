@@ -458,9 +458,10 @@ function redactRows(value: unknown) {
 /** The native-tools request may run for 120s; the loop stops starting new work well before that. */
 const TOOL_LOOP_BUDGET_MS = 90_000;
 const MODEL_ROUND_RESERVE_MS = 30_000;
-interface ToolExecutionContext { userMessage?: string; turnStartedAt?: number; maxResultChars?: number; deadlineAt?: number }
+interface ToolExecutionContext { userMessage?: string; turnStartedAt?: number; maxResultChars?: number; deadlineAt?: number; signal?: AbortSignal }
 
 async function executeNativeTool(name: string, rawArgs: unknown, userId?: string, context: ToolExecutionContext = {}): Promise<unknown> {
+  if (context.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
   const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
   try {
     if (name === "web_fetch_url") {
@@ -629,6 +630,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     }
     return { ok: false, error: "Unknown or unavailable tool. No action was performed." };
   } catch (error) {
+    if (context.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
     return {
       ok: false,
       error: safeError(error),
@@ -830,7 +832,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
           cache: "no-store",
         });
-      } catch { break; }
+      } catch (error) {
+        if (input.signal?.aborted) throw error;
+        break;
+      }
       if (!response.ok) break;
       let payload: any;
       try { payload = await response.json(); } catch { break; }
@@ -890,7 +895,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           ? { ok: false, error: "This tool is not available for the current account. No action was performed." }
           : !validation.valid
             ? { ok: false, error: "Tool arguments failed schema validation. No action was performed.", validationErrors: validation.errors }
-            : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
+            : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars, signal: input.signal }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
         const checked = verifyToolResult(call.name, result);
         const record = typeof result === "object" && result !== null ? result as Record<string, unknown> : {};
         const failed = isFailedToolResult(result, call.name) || !checked.verified;
