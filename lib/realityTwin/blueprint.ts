@@ -1,13 +1,23 @@
 import type {TwinModel,TwinScenario,TwinSimulationResult} from "./engine";
 import type {RequirementInput,RequirementsAnalysis} from "./requirements";
 import type {ObservatoryFinding,ScaleProjection} from "./observatories";
-export type TwinBlueprint={title:string;generatedAt:string;sections:Array<{heading:string;body:string}>;markdown:string};
+export type BlueprintCheck={id:string;passed:boolean;detail:string};
+export type TwinBlueprint={title:string;generatedAt:string;sections:Array<{heading:string;body:string}>;markdown:string;verification:BlueprintCheck[]};
 export function generateTwinBlueprint(input:RequirementInput,model:TwinModel,scenarios:TwinScenario[],analysis:RequirementsAnalysis,security:ObservatoryFinding[],scale:ScaleProjection,result?:TwinSimulationResult):TwinBlueprint{
  const actors=input.actors.length?input.actors.map((v)=>"- "+v).join("\n"):"- Actors not yet defined";
  const integrations=input.externalIntegrations.length?input.externalIntegrations.map((v)=>"- "+v).join("\n"):"- No external integrations declared";
  const invariants=(model.invariants||[]).map((v)=>"- "+v.description+" ("+v.path+")").join("\n")||"- No invariants defined";
  const scenarioText=scenarios.map((v)=>"- "+v.name+" ("+v.events.length+" events, seed "+v.seed+")").join("\n");
  const securityText=security.map((v)=>"- ["+v.severity.toUpperCase()+"] "+v.title+": "+v.recommendation).join("\n");
+ const scenarioIds=scenarios.map((v)=>v.id);
+ const verification:BlueprintCheck[]=[
+  {id:"project-identity",passed:Boolean(input.name.trim()&&model.id&&model.name),detail:"Project and twin model have stable identities."},
+  {id:"scenario-identities",passed:scenarioIds.length>0&&new Set(scenarioIds).size===scenarioIds.length,detail:"Scenario identifiers are present and unique."},
+  {id:"scenario-seeds",passed:scenarios.every((v)=>Number.isSafeInteger(v.seed)),detail:"Every scenario has a reproducible integer seed."},
+  {id:"model-invariants",passed:Boolean(model.invariants?.length),detail:"At least one explicit model invariant is defined."},
+  {id:"requirements-reviewed",passed:analysis.completeness>=75,detail:"Structured requirements completeness is at least 75%."},
+  {id:"critical-requirements",passed:!analysis.findings.some((v)=>v.severity==="critical"),detail:"No critical requirements finding remains unresolved."}
+ ];
  const sections=[
   {heading:"Project overview",body:input.purpose.trim()||"Purpose not yet specified."},
   {heading:"Actors and integrations",body:"Actors:\n"+actors+"\n\nIntegrations:\n"+integrations},
@@ -30,6 +40,7 @@ export function generateTwinBlueprint(input:RequirementInput,model:TwinModel,sce
   ].join("\n")+"\n\nThese are design proposals, not verified routes in the current application."},
   {heading:"Architecture and workflow diagrams",body:"\u0060\u0060\u0060mermaid\nflowchart LR\n  Client[Web Client] --> App[Application API]\n  App --> Auth[Authentication and Authorization]\n  App --> DB[(Database)]\n  App --> Queue[Job Queue]\n  Queue --> Worker[Background Worker]\n  Worker --> Ext[External Integrations]\n\u0060\u0060\u0060\n\n\u0060\u0060\u0060mermaid\nsequenceDiagram\n  actor U as User\n  participant A as App\n  participant Q as Queue\n  participant W as Worker\n  U->>A: Submit request\n  A->>A: Authenticate and authorize\n  A->>Q: Enqueue idempotent job\n  Q->>W: Deliver job\n  W-->>A: Report outcome\n  A-->>U: Return status\n\u0060\u0060\u0060"},
   {heading:"Security review",body:securityText},
+  {heading:"Blueprint verification",body:verification.map((v)=>(v.passed?"[PASS] ":"[REVIEW] ")+v.id+": "+v.detail).join("\n")+"\n\nThese checks validate blueprint structure and declared inputs only; they do not certify deployed software."},
   {heading:"Scale assumptions",body:"Peak concurrent users: "+scale.peakConcurrentUsers+"\nIllustrative requests/minute: "+scale.estimatedRequestsPerMinute+"\nIllustrative queue estimate: "+scale.estimatedQueuedRequests+"\n\n"+scale.assumptions.map((v)=>"- "+v).join("\n")},
   {heading:"Developer integration checklist",body:[
     "- Review the generated model and approve the entity ownership boundaries.",
@@ -44,5 +55,5 @@ export function generateTwinBlueprint(input:RequirementInput,model:TwinModel,sce
  ];
  const generatedAt=new Date().toISOString();
  const markdown="# "+(input.name.trim()||"Untitled")+" — KYVORIX Reality Twin Blueprint\n\nGenerated: "+generatedAt+"\n\n"+sections.map((v)=>"## "+v.heading+"\n\n"+v.body).join("\n\n");
- return {title:(input.name.trim()||"Untitled")+" — Reality Twin Blueprint",generatedAt,sections,markdown};
+ return {title:(input.name.trim()||"Untitled")+" — Reality Twin Blueprint",generatedAt,sections,markdown,verification};
 }
