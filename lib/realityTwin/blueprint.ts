@@ -16,7 +16,8 @@ export function generateTwinBlueprint(input:RequirementInput,model:TwinModel,sce
   {id:"scenario-seeds",passed:scenarios.every((v)=>Number.isSafeInteger(v.seed)),detail:"Every scenario has a reproducible integer seed."},
   {id:"model-invariants",passed:Boolean(model.invariants?.length),detail:"At least one explicit model invariant is defined."},
   {id:"requirements-reviewed",passed:analysis.completeness>=75,detail:"Structured requirements completeness is at least 75%."},
-  {id:"critical-requirements",passed:!analysis.findings.some((v)=>v.severity==="critical"),detail:"No critical requirements finding remains unresolved."}
+  {id:"critical-requirements",passed:!analysis.findings.some((v)=>v.severity==="critical"),detail:"No critical requirements finding remains unresolved."},
+  {id:"critical-security",passed:!security.some((v)=>v.severity==="critical"),detail:"No critical security configuration finding remains unresolved."}
  ];
  const sections=[
   {heading:"Project overview",body:input.purpose.trim()||"Purpose not yet specified."},
