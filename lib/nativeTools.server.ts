@@ -50,6 +50,7 @@ export interface NativeToolLoopInput {
   webResearchAlreadyDone?: boolean;
   onActionEvent?: (event: ActionEvent) => void;
   onTaskSummary?: (summary: string) => void;
+  signal?: AbortSignal;
 }
 export interface GitHubNativeToolActivity {
   id: string;
@@ -760,6 +761,7 @@ function toolContext(executed: Array<{ name: string; result: unknown }>): string
  * this registry; file/database/deployment writes remain in approval workflows.
  */
 export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<NativeToolLoopResult> {
+  if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
   const latest = [...input.messages].reverse().find((message) => message.role === "user")?.content ?? "";
   const turnStartedAt = Date.now();
   // The user answering the question "do you give permission?" has no command words of its own, so a
@@ -805,6 +807,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     const geminiContents: any[] = history.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
     for (let round = 0; round < Math.min(input.maxRounds ?? capability.maxRounds, capability.maxRounds, MAX_TOOL_ROUNDS); round++) {
       // Out of time for another model round: answer from what was already verified.
+      if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
       if (executed.length > 0 && Date.now() > turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS) break;
       let response: Response;
       try {
@@ -824,7 +827,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
             ...(useGroq ? { max_completion_tokens: 1200, reasoning_effort: "high", include_reasoning: false } : { max_tokens: 1200 }),
             messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: "auto",
           }),
-          signal: AbortSignal.timeout(25_000),
+          signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
           cache: "no-store",
         });
       } catch { break; }
@@ -879,6 +882,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       // tools may run concurrently; development-task tools stay serialized.
       const concurrency = runnableCalls.some((call) => COMMAND_TOOL_NAMES.has(call.name)) ? 1 : 3;
       const callResults = await mapWithConcurrency(runnableCalls, concurrency, async (call, callIndex) => {
+        if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
         const definition = definitionByName.get(call.name);
         const validation = definition ? validateToolCall(definition, call.validArguments ? call.args : null) : { valid: false, args: {}, errors: ["This tool is not available for the current account."] };
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
