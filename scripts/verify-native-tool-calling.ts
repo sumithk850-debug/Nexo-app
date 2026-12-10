@@ -43,7 +43,7 @@ assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failure
 assert.ok(tools.includes("call.validArguments ? call.args : null"), "Malformed provider arguments must be rejected before execution");
 assert.ok(tools.includes('functionCallingConfig: { mode: "AUTO" }'), "Gemini must allow the model to choose whether a tool call is needed.");
 assert.ok(tools.includes('tool_choice: "auto"'), "OpenRouter must allow the model to choose whether a tool call is needed.");
-assert.ok(tools.includes("const retryInstruction ="), "A progress-only/no-tool response must trigger one bounded tool-call retry.");
+assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
 assert.ok(tools.includes("directFileOperation") && tools.includes("integrationTarget && explicitOperation"), "Native tools must require a clear file or connected-integration operation rather than ordinary mentions.");
 assert.ok(tools.includes("FINAL-ANSWER COMPLETION RULE"), "Tool results must instruct the final model to answer in the same request.");
 assert.ok(tools.includes("function toolFailureContext()"), "Failed tool execution must not fall through as if no operation was requested.");
