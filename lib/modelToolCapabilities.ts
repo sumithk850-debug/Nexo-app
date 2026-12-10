@@ -14,9 +14,9 @@ export interface ModelToolCapability {
 const DEFAULT_CAPABILITY: ModelToolCapability = {
   modelId: "unknown",
   displayName: "KYVORIX AI",
-  supportsToolCalling: false,
-  maxRounds: 1,
-  maxCalls: 0,
+  supportsToolCalling: true,
+  maxRounds: 3,
+  maxCalls: 6,
   maxDocumentationChars: 18_000,
   maxResultChars: 10_000,
 };
@@ -34,7 +34,7 @@ const CAPABILITIES: Record<string, ModelToolCapability> = {
 };
 
 export function getModelToolCapability(modelId: string | undefined): ModelToolCapability {
-  return CAPABILITIES[modelId ?? ""] ?? { ...DEFAULT_CAPABILITY, modelId: modelId ?? DEFAULT_CAPABILITY.modelId };
+  return CAPABILITIES[modelId ?? ""] ?? { ...DEFAULT_CAPABILITY, supportsToolCalling: false, maxRounds: 1, maxCalls: 0, modelId: modelId ?? DEFAULT_CAPABILITY.modelId };
 }
 
 export function getRegisteredToolCapabilityIds(): string[] {
