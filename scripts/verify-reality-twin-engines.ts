@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {analyzeRequirements,buildTwinModelFromRequirements,type RequirementInput} from "../lib/realityTwin/requirements";
 import {scenarioTemplates} from "../lib/realityTwin/scenarios";
+import {buildFailureScenario,failureCatalog} from "../lib/realityTwin/failures";
 import {projectScale,runSecurityObservatory} from "../lib/realityTwin/observatories";
 import {generateTwinBlueprint} from "../lib/realityTwin/blueprint";
 import {runTwinSimulation} from "../lib/realityTwin/engine";
@@ -11,8 +12,15 @@ const unsafe=analyzeRequirements({...input,authentication:"none",auditLogging:fa
 assert.ok(unsafe.findings.some((v)=>v.id==="req-auth"&&v.severity==="critical"));assert.ok(unsafe.findings.some((v)=>v.id==="req-secrets"));assert.ok(unsafe.findings.some((v)=>v.id==="req-backup"));
 const model=buildTwinModelFromRequirements(input);assert.equal(model.name,"KYVORIX pilot");assert.ok(model.invariants?.some((v)=>v.id==="auth-enabled"));
 const scenarios=scenarioTemplates.map((v)=>v.build(input));assert.equal(scenarios.length,4);const result=runTwinSimulation(model,scenarios[0]);assert.equal(result.status,"passed");
+const failureScenario=buildFailureScenario(failureCatalog[0]);
+const failureResult=runTwinSimulation(model,failureScenario);
+assert.equal(failureResult.status,"attention");
+assert.equal(failureResult.finalState.serviceHealthy,false);
+assert.equal(failureResult.metrics.failuresInjected,1);
 const security=runSecurityObservatory({...input,...{authentication:"none" as const,dataTypes:["personal","credentials"] as RequirementInput["dataTypes"],auditLogging:false}});
 assert.ok(security.some((v)=>v.id==="sec-auth-missing"));assert.ok(security.some((v)=>v.id==="sec-secrets"));assert.ok(security.every((v)=>v.confidence==="rule-based"));
 const scale=projectScale(input);assert.equal(scale.estimatedRequestsPerMinute,20);assert.equal(scale.illustrativeWorkerSlots,10);assert.equal(scale.estimatedQueuedRequests,10);assert.equal(projectScale({...input,peakConcurrentUsers:0}).queuePressure,"unknown");
 const blueprint=generateTwinBlueprint(input,model,scenarios,analysis,security,scale,result);assert.ok(blueprint.markdown.includes("Security review"));assert.ok(blueprint.markdown.includes("Scenario plan"));assert.ok(blueprint.markdown.includes("Latest simulation: passed"));
+assert.ok(blueprint.markdown.includes("Entity relationship diagram"));
+assert.ok(blueprint.markdown.includes("Developer integration checklist"));
 console.log("Reality Twin extended engine checks passed.");
