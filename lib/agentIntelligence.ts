@@ -38,6 +38,6 @@ export function selectToolCatalog<T extends { name: string }>(definitions: reado
   if (/https?:\/\//.test(q) || /website|webpage|url|link/.test(q)) families.push("web_fetch_url");
   if (/latest|newest|current|today|recent|research|search|සොය|අලුත්ම|නවතම|අද/.test(q)) families.push("tavily_web_research", "wikipedia_search", "web_fetch_url");
   if (families.length === 0) return [...definitions];
-  const selected = definitions.filter((item) => families.some((family) => family.endsWith("_") ? item.name.startsWith(family) : item.name === family));
+  const selected = definitions.filter((item) => item.name === "web_fetch_url" || families.some((family) => family.endsWith("_") ? item.name.startsWith(family) : item.name === family));
   return selected.length ? selected : [...definitions];
 }
