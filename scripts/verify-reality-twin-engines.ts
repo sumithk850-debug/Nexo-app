@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import {analyzeRequirements,buildTwinModelFromRequirements,type RequirementInput} from "../lib/realityTwin/requirements";
 import {scenarioTemplates} from "../lib/realityTwin/scenarios";
 import {buildFailureScenario,failureCatalog} from "../lib/realityTwin/failures";
+import {explainTwinResult} from "../lib/realityTwin/optionalAI";
+import {createDeveloperIntegrationPlan} from "../lib/realityTwin/developerIntegration";
 import {projectScale,runSecurityObservatory} from "../lib/realityTwin/observatories";
 import {generateTwinBlueprint} from "../lib/realityTwin/blueprint";
 import {runTwinSimulation} from "../lib/realityTwin/engine";
@@ -23,4 +25,18 @@ const scale=projectScale(input);assert.equal(scale.estimatedRequestsPerMinute,20
 const blueprint=generateTwinBlueprint(input,model,scenarios,analysis,security,scale,result);assert.ok(blueprint.markdown.includes("Security review"));assert.ok(blueprint.markdown.includes("Scenario plan"));assert.ok(blueprint.markdown.includes("Latest simulation: passed"));
 assert.ok(blueprint.markdown.includes("Entity relationship diagram"));
 assert.ok(blueprint.markdown.includes("Developer integration checklist"));
+assert.ok(blueprint.markdown.includes("Entity relationship diagram"));
+assert.ok(blueprint.verification.every((v)=>v.passed));
+const plan=createDeveloperIntegrationPlan(blueprint);
+assert.equal(plan.approvalRequired,true);
+assert.ok(plan.tasks.every((v)=>v.requiresHumanApproval&&v.status==="proposed"&&!v.destructive));
+async function verifyOptionalAI(){
+ const noAdapter=await explainTwinResult(result,analysis);
+ assert.equal(noAdapter.adapterUsed,false);
+ assert.equal(noAdapter.deterministicStatus,result.status);
+ const withAdapter=await explainTwinResult(result,analysis,async()=> "Summary only");
+ assert.equal(withAdapter.narrative,"Summary only");
+ assert.equal(withAdapter.deterministicStatus,result.status);
+}
+void verifyOptionalAI().then(()=>console.log("Reality Twin extended engine checks passed.")).catch((error)=>{console.error(error);process.exitCode=1;});
 console.log("Reality Twin extended engine checks passed.");
