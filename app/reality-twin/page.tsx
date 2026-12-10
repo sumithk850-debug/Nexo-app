@@ -6,7 +6,7 @@ import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Cpu, Download, GitBranc
 import { runTwinSimulation, type TwinSimulationResult } from "@/lib/realityTwin/engine";
 import { analyzeRequirements, buildTwinModelFromRequirements, type RequirementInput } from "@/lib/realityTwin/requirements";
 import { scenarioTemplates } from "@/lib/realityTwin/scenarios";
-import { failureCatalog } from "@/lib/realityTwin/failures";
+import { buildFailureScenario, failureCatalog } from "@/lib/realityTwin/failures";
 import { projectScale, runSecurityObservatory } from "@/lib/realityTwin/observatories";
 import { generateTwinBlueprint } from "@/lib/realityTwin/blueprint";
 import { createDeveloperIntegrationPlan } from "@/lib/realityTwin/developerIntegration";
@@ -45,7 +45,7 @@ export default function RealityTwinPage() {
   const [result, setResult] = useState<TwinSimulationResult | null>(null);
   const analysis = useMemo(() => analyzeRequirements(input), [input]);
   const model = useMemo(() => buildTwinModelFromRequirements(input), [input]);
-  const scenarios = useMemo(() => scenarioTemplates.map((template) => template.build(input)), [input]);
+  const scenarios = useMemo(() => [...scenarioTemplates.map((template) => template.build(input)), ...failureCatalog.map((failure) => buildFailureScenario(failure))], [input]);
   const selectedScenario = scenarios.find((scenario) => scenario.id === selectedScenarioId) || scenarios[0];
   const security = useMemo(() => runSecurityObservatory(input), [input]);
   const scale = useMemo(() => projectScale(input), [input]);
