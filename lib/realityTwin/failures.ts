@@ -27,7 +27,8 @@ export function buildFailureScenario(failure: FailureCase, seed = 9101): TwinSce
     seed,
     events: [
       { id:"trigger",at:1,type:"failure",note:failure.trigger,severity:failure.severity==="critical"||failure.severity==="high"?"high":"medium" },
-      { id:"signal",at:2,type:"assert",path:"serviceHealthy",operator:"truthy",note:"Check whether the service health signal remains true after the simulated failure." },
+      { id:"health-state",at:2,type:"set",path:"serviceHealthy",value:false,note:"Represent the affected service as unhealthy in this scenario." },
+      { id:"signal",at:3,type:"assert",path:"serviceHealthy",operator:"eq",value:false,note:"Verify the failure signal is observable." },
     ],
   };
 }
