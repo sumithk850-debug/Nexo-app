@@ -1,0 +1,24 @@
+import { mapWithConcurrency, classifyAgentIntent, isToolCatalogModelSupported } from "../lib/agentIntelligence";
+import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
+import { getModelToolCapability } from "../lib/modelToolCapabilities";
+function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+async function main() {
+  const schema = { name:"lookup", description:"lookup", parameters:{type:"object" as const,additionalProperties:false,required:["url"],properties:{url:{type:"string",format:"url" as const,maxLength:200},count:{type:"integer",minimum:1,maximum:5},mode:{type:"string",enum:["a","b"]},tags:{type:"array",items:{type:"string"},maxItems:2}}}};
+  assert(validateToolCall(schema,{url:"https://example.com",count:3,mode:"a",tags:["x"]}).valid,"valid schema should pass");
+  assert(!validateToolCall(schema,{url:"file:///etc/passwd",count:9,mode:"x",tags:["a","b","c"],extra:true}).valid,"invalid formats/ranges/enum/items/extra keys should fail");
+  assert(!verifyToolResult("unregistered_tool",{ok:true}).verified,"unknown tool must fail closed");
+  assert(!verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"partial",truncated:true}).verified,"truncated result must be partial, not verified");
+  assert(verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"full"}).verified,"complete known evidence should pass");
+  assert(!getModelToolCapability("not-registered-model").supportsToolCalling,"unknown models must fail closed");
+  assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
+  assert(classifyAgentIntent("please inspect my GitHub repository")==="github","GitHub intent");
+  assert(classifyAgentIntent("අලුත්ම AI SDK release එක")==="web_research","Sinhala freshness intent");
+  assert(classifyAgentIntent("write a short poem")==="chat","ordinary chat intent");
+  assert(isToolCatalogModelSupported("openrouter","brainex-10.8",["brainex-10.8"]),"registered provider model");
+  assert(!isToolCatalogModelSupported("","unknown",[]),"unknown provider/model must fail closed");
+  let active=0,max=0;
+  const results=await mapWithConcurrency([1,2,3,4,5],2,async n=>{active++;max=Math.max(max,active);await new Promise(r=>setTimeout(r,2));active--;return n*2;});
+  assert(max<=2 && results.join(",")==="2,4,6,8,10","bounded scheduler preserves order");
+  console.log("Agent intelligence verification passed.");
+}
+void main();
