@@ -39,4 +39,3 @@ async function verifyOptionalAI(){
  assert.equal(withAdapter.deterministicStatus,result.status);
 }
 void verifyOptionalAI().then(()=>console.log("Reality Twin extended engine checks passed.")).catch((error)=>{console.error(error);process.exitCode=1;});
-console.log("Reality Twin extended engine checks passed.");
