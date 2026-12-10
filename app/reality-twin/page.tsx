@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Cpu, Download, GitBranch, Play, RotateCcw, ShieldCheck, Sparkles, Timer, XCircle, Boxes, Workflow, Database, ShieldAlert, Gauge, FileText } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Cpu, Download, GitBranch, Play, RotateCcw, ShieldCheck, Timer, XCircle, Boxes, Workflow, Database, ShieldAlert, Gauge, FileText } from "lucide-react";
 import { runTwinSimulation, type TwinSimulationResult } from "@/lib/realityTwin/engine";
 import { analyzeRequirements, buildTwinModelFromRequirements, type RequirementInput } from "@/lib/realityTwin/requirements";
 import { scenarioTemplates } from "@/lib/realityTwin/scenarios";
