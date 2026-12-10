@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: reality-twin-${{ github.ref }}
-  cancel-in-progress: true
+  group: reality-twin-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   deterministic-core:
