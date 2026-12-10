@@ -41,8 +41,8 @@ assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect th
 assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server.ts", "utf8").includes("if (!(await isSafeUrl(url)))"), "Web fetching must reuse the SSRF-protected page reader");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
 assert.ok(tools.includes("call.validArguments ? call.args : null"), "Malformed provider arguments must be rejected before execution");
-assert.ok(tools.includes('functionCallingConfig: { mode: executed.length === 0 ? "ANY" : "AUTO" }'), "Gemini must require the initial tool call, then allow a final answer after tool results.");
-assert.ok(tools.includes('tool_choice: executed.length === 0 ? "required" : "auto"'), "OpenRouter must require the initial tool call, then allow a final answer after tool results.");
+assert.ok(tools.includes('functionCallingConfig: { mode: "AUTO" }'), "Gemini must allow the model to choose whether a tool call is needed.");
+assert.ok(tools.includes('tool_choice: "auto"'), "OpenRouter must allow the model to choose whether a tool call is needed.");
 assert.ok(tools.includes("const retryInstruction ="), "A progress-only/no-tool response must trigger one bounded tool-call retry.");
 assert.ok(tools.includes("directFileOperation") && tools.includes("integrationTarget && explicitOperation"), "Native tools must require a clear file or connected-integration operation rather than ordinary mentions.");
 assert.ok(tools.includes("FINAL-ANSWER COMPLETION RULE"), "Tool results must instruct the final model to answer in the same request.");
