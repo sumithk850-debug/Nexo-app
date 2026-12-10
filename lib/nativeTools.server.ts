@@ -76,8 +76,8 @@ const WEB_BROWSE_GUIDANCE = "\n\nWEB BROWSING GUIDE: To find someone's repositor
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const MAX_TOOL_ROUNDS = 3;
-const MAX_TOOL_CALLS = 6;
+const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_CALLS = 8;
 const MAX_TOOL_RESULT_CHARS = 10_000;
 const SENSITIVE_COLUMN = /(password|secret|token|api[_-]?key|access[_-]?key|refresh|authorization|email|phone|address|ssn|credit|card)/i;
 
@@ -775,6 +775,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   if (input.webResearchAlreadyDone && !needsConnectedIntegration) return { contextBlock: "", usedTools: [], rounds: 0 };
   if (!process.env.TAVILY_API_KEY && !needsConnectedIntegration && !shouldUseWebBrowseIntent(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
   const capability = getModelToolCapability(input.capabilityModelId ?? input.model);
+  if (!capability.supportsToolCalling) return { contextBlock: "", usedTools: [], rounds: 0 };
   let definitions = (await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research") && (definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)));
   // A request to run tasks is served by the command tools only, so the forced
   // first tool call can never be a different (read) tool.
@@ -814,12 +815,12 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
             system_instruction: { parts: [{ text: toolSystemPrompt }] },
             contents: geminiContents,
             tools: toGeminiTools(definitions),
-            toolConfig: { functionCallingConfig: { mode: executed.length === 0 ? "ANY" : "AUTO" } },
+            toolConfig: { functionCallingConfig: { mode: "AUTO" } },
             generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
           } : {
             model: candidate, stream: false, temperature: useGroq ? 0.6 : 0.2,
             ...(useGroq ? { max_completion_tokens: 1200, reasoning_effort: "high", include_reasoning: false } : { max_tokens: 1200 }),
-            messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: executed.length === 0 ? "required" : "auto",
+            messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: "auto",
           }),
           signal: AbortSignal.timeout(25_000),
           cache: "no-store",
@@ -844,17 +845,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         if (executed.length > 0) {
           return loopResult(executed, round);
         }
-        if (round === 0) {
-          const retryInstruction = "Your previous response did not invoke a tool. The user requested an operation that requires a tool. Invoke the single most relevant available read-only function now with valid arguments. Do not answer with a status update or pretend the operation is complete.";
-          if (!useGemini) {
-            if (payload?.choices?.[0]?.message) openMessages.push(payload.choices[0].message);
-            openMessages.push({ role: "user", content: retryInstruction });
-          } else {
-            if (payload?.candidates?.[0]?.content) geminiContents.push(payload.candidates[0].content);
-            geminiContents.push({ role: "user", parts: [{ text: retryInstruction }] });
-          }
-          continue;
-        }
+
         break;
       }
       if (!taskSummarySent && input.onTaskSummary) {
