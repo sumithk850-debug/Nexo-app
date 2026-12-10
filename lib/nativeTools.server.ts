@@ -28,7 +28,7 @@ import { normalizeCommandTasks } from "@/lib/commandExecutionPolicy";
 import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
-import { mapWithConcurrency } from "@/lib/agentIntelligence";
+import { mapWithConcurrency, selectToolCatalog } from "@/lib/agentIntelligence";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
 export type NativeToolDefinition = ToolDefinitionLike;
@@ -778,7 +778,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   if (!process.env.TAVILY_API_KEY && !needsConnectedIntegration && !shouldUseWebBrowseIntent(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
   const capability = getModelToolCapability(input.capabilityModelId ?? input.model);
   if (!capability.supportsToolCalling) return { contextBlock: "", usedTools: [], rounds: 0 };
-  let definitions = (await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research") && (definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)));
+  let definitions = selectToolCatalog((await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research") && (definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest))), latest, commandIntent);
   // A request to run tasks is served by the command tools only, so the forced
   // first tool call can never be a different (read) tool.
   if (commandIntent) definitions = definitions.filter((definition) => COMMAND_TOOL_NAMES.has(definition.name));
