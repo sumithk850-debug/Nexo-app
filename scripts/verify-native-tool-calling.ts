@@ -127,7 +127,7 @@ const readFileDefinition = { name: "github_read_file", description: "Read a file
 assert.equal(validateToolCall(readFileDefinition, { path: "README.md" }).valid, true);
 assert.equal(validateToolCall(readFileDefinition, {}).valid, false);
 assert.equal(validateToolCall(readFileDefinition, { path: "README.md", extra: true }).valid, false);
-assert.equal(verifyToolResult("custom_tool", { ok: true, content: "verified" }).verified, true);
+assert.equal(verifyToolResult("custom_tool", { ok: true, content: "verified" }).verified, false, "Unknown tools must fail closed even when they return a generic success object.");
 assert.equal(verifyToolResult("custom_tool", { ok: false, error: "not connected" }).verified, false);
 assert.equal(verifyToolResult("github_read_file", { ok: true, repository: "owner/repo", path: "README.md", content: "verified" }).verified, true);
 assert.equal(verifyToolResult("github_read_file", { ok: true, repository: "owner/repo" }).verified, false);
