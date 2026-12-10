@@ -39,6 +39,7 @@ assert.ok(tools.includes("getVercelConnection"), "Vercel tools must use the user
 assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect the user's integration toggle");
 // Web fetching reuses the SSRF-protected page reader (readPublicPage is its single-page entry point).
 assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server.ts", "utf8").includes("if (!(await isSafeUrl(url)))"), "Web fetching must reuse the SSRF-protected page reader");
+assert.ok(tools.includes("readPublicPage(url, context.signal)") && readFileSync("lib/urlReader.server.ts", "utf8").includes('signal?.addEventListener("abort", abortFromCaller'), "Public page fetches must inherit request cancellation.");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
 assert.ok(tools.includes("call.validArguments ? call.args : null"), "Malformed provider arguments must be rejected before execution");
 assert.ok(tools.includes('functionCallingConfig: { mode: "AUTO" }'), "Gemini must allow the model to choose whether a tool call is needed.");
