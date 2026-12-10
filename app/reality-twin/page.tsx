@@ -9,6 +9,7 @@ import { scenarioTemplates } from "@/lib/realityTwin/scenarios";
 import { failureCatalog } from "@/lib/realityTwin/failures";
 import { projectScale, runSecurityObservatory } from "@/lib/realityTwin/observatories";
 import { generateTwinBlueprint } from "@/lib/realityTwin/blueprint";
+import { createDeveloperIntegrationPlan } from "@/lib/realityTwin/developerIntegration";
 
 const initialInput: RequirementInput = {
   name: "My Web Application",
@@ -49,6 +50,7 @@ export default function RealityTwinPage() {
   const security = useMemo(() => runSecurityObservatory(input), [input]);
   const scale = useMemo(() => projectScale(input), [input]);
   const blueprint = useMemo(() => generateTwinBlueprint(input, model, scenarios, analysis, security, scale, result || undefined), [input, model, scenarios, analysis, security, scale, result]);
+  const developerPlan = useMemo(() => createDeveloperIntegrationPlan(blueprint), [blueprint]);
   const activeResult = result?.scenarioId === selectedScenario.id ? result : null;
 
   function update<K extends keyof RequirementInput>(key: K, value: RequirementInput[K]) {
@@ -191,9 +193,22 @@ export default function RealityTwinPage() {
             <div className="mt-4 space-y-2">{failureCatalog.map((failure) => <details key={failure.id} className="rounded-xl border border-edge bg-void/25 p-3"><summary className="cursor-pointer list-none text-xs font-semibold">{failure.title}<span className="float-right text-[9px] uppercase text-amber-300">{failure.severity}</span></summary><div className="mt-3 space-y-2 text-[11px] leading-5 text-ink-muted"><p><strong>Trigger:</strong> {failure.trigger}</p><p><strong>Signal:</strong> {failure.expectedSignal}</p><p><strong>Containment:</strong> {failure.containment}</p><p><strong>Recovery:</strong> {failure.recovery}</p></div></details>)}</div>
           </div>
           <div className="rounded-2xl border border-edge bg-panel p-4 sm:p-5">
-            <div className="flex items-center gap-2"><FileText className="h-4 w-4 text-cyan" /><h2 className="font-semibold">Verified Blueprint Studio</h2></div>
+            <div className="flex items-center gap-2"><FileText className="h-4 w-4 text-cyan" /><h2 className="font-semibold">Blueprint Studio</h2></div>
             <p className="mt-1 text-xs leading-5 text-ink-muted">Generate a draft architecture, data model, API outline, scenario plan, security review, scale assumptions, and implementation checklist.</p>
             <div className="mt-4 space-y-2">{blueprint.sections.map((section) => <div key={section.heading} className="rounded-xl border border-edge bg-void/25 p-3"><p className="text-xs font-semibold">{section.heading}</p><p className="mt-1 line-clamp-3 whitespace-pre-line text-[11px] leading-5 text-ink-muted">{section.body}</p></div>)}</div>
+            <div className="mt-4 rounded-xl border border-edge bg-void/25 p-3">
+              <p className="text-xs font-semibold">Blueprint structural verification</p>
+              <div className="mt-2 space-y-1.5">{blueprint.verification.map((check) => <div key={check.id} className="flex items-start gap-2 text-[11px]"><span className={check.passed ? "text-emerald-300" : "text-amber-300"}>{check.passed ? "✓" : "!"}</span><span className="text-ink-muted">{check.detail}</span></div>)}</div>
+            </div>
+            <div className="mt-3 rounded-xl border border-edge bg-void/25 p-3">
+              <p className="text-xs font-semibold">Developer Engine Integration</p>
+              <p className="mt-1 text-[10px] text-ink-faint">Proposed tasks only · Human approval required · No repository writes</p>
+              <div className="mt-2 space-y-2">{developerPlan.tasks.map((task) => <div key={task.id} className="rounded-lg border border-edge/70 p-2"><p className="text-[11px] font-semibold">{task.title}</p><p className="mt-1 text-[10px] leading-4 text-ink-muted">{task.description}</p></div>)}</div>
+            </div>
+            <div className="mt-3 rounded-xl border border-cyan/20 bg-cyan/5 p-3">
+              <p className="text-xs font-semibold text-cyan">Optional AI Analysis</p>
+              <p className="mt-1 text-[10px] leading-5 text-ink-muted">The explanation adapter is available for a future host-provided AI connection. It is not connected here; no provider is called, and AI cannot change deterministic simulation results.</p>
+            </div>
             <button type="button" onClick={downloadBlueprint} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan/30 bg-cyan/10 px-4 text-sm font-semibold text-cyan transition hover:bg-cyan/15"><Download className="h-4 w-4" /> Export blueprint (.md)</button>
             <p className="mt-3 text-[10px] leading-5 text-ink-faint">Blueprint entities, endpoints, and diagrams are proposals generated from the inputs—not verified migrations, API routes, or production architecture. Review before implementation.</p>
           </div>
