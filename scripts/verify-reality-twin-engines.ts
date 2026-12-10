@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {analyzeRequirements,buildTwinModelFromRequirements,type RequirementInput} from "../lib/realityTwin/requirements";
+import {scenarioTemplates} from "../lib/realityTwin/scenarios";
+import {projectScale,runSecurityObservatory} from "../lib/realityTwin/observatories";
+import {generateTwinBlueprint} from "../lib/realityTwin/blueprint";
+import {runTwinSimulation} from "../lib/realityTwin/engine";
+const input:RequirementInput={name:"KYVORIX pilot",purpose:"A multi-user web workspace for building and validating software plans.",actors:["member","administrator","worker"],expectedUsers:25,peakConcurrentUsers:10,dataTypes:["personal"],authentication:"required",externalIntegrations:["GitHub","Supabase"],backupEnabled:true,auditLogging:true,rateLimiting:true,deploymentEnvironment:"managed"};
+const analysis=analyzeRequirements(input);
+assert.equal(analysis.normalizedName,"KYVORIX pilot");assert.equal(analysis.actorCount,3);assert.equal(analysis.completeness,100);assert.equal(analysis.findings.length,0);
+const unsafe=analyzeRequirements({...input,authentication:"none",auditLogging:false,backupEnabled:false,dataTypes:["personal","credentials"]});
+assert.ok(unsafe.findings.some((v)=>v.id==="req-auth"&&v.severity==="critical"));assert.ok(unsafe.findings.some((v)=>v.id==="req-secrets"));assert.ok(unsafe.findings.some((v)=>v.id==="req-backup"));
+const model=buildTwinModelFromRequirements(input);assert.equal(model.name,"KYVORIX pilot");assert.ok(model.invariants?.some((v)=>v.id==="auth-enabled"));
+const scenarios=scenarioTemplates.map((v)=>v.build(input));assert.equal(scenarios.length,4);const result=runTwinSimulation(model,scenarios[0]);assert.equal(result.status,"passed");
+const security=runSecurityObservatory({...input,...{authentication:"none" as const,dataTypes:["personal","credentials"] as RequirementInput["dataTypes"],auditLogging:false}});
+assert.ok(security.some((v)=>v.id==="sec-auth-missing"));assert.ok(security.some((v)=>v.id==="sec-secrets"));assert.ok(security.every((v)=>v.confidence==="rule-based"));
+const scale=projectScale(input);assert.equal(scale.estimatedRequestsPerMinute,20);assert.equal(scale.illustrativeWorkerSlots,10);assert.equal(scale.estimatedQueuedRequests,10);assert.equal(projectScale({...input,peakConcurrentUsers:0}).queuePressure,"unknown");
+const blueprint=generateTwinBlueprint(input,model,scenarios,analysis,security,scale,result);assert.ok(blueprint.markdown.includes("Security review"));assert.ok(blueprint.markdown.includes("Scenario plan"));assert.ok(blueprint.markdown.includes("Latest simulation: passed"));
+console.log("Reality Twin extended engine checks passed.");
