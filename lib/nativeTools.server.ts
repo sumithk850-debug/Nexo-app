@@ -844,11 +844,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
 
       const calls = useGemini ? parseGeminiToolCalls(payload) : parseOpenRouterToolCalls(payload);
       if (calls.length === 0) {
-        if (executed.length > 0) {
-          return loopResult(executed, round);
-        }
-
-        break;
+        if (executed.length > 0) return loopResult(executed, round);
+        // Auto tool choice is authoritative: a model may correctly decide that
+        // the available tools are unnecessary for this turn.
+        return { contextBlock: "", usedTools: [], rounds: round };
       }
       if (!taskSummarySent && input.onTaskSummary) {
         // A few tool-call APIs omit assistant text when function calling is
