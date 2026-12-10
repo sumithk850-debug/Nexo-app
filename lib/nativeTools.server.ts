@@ -28,6 +28,7 @@ import { normalizeCommandTasks } from "@/lib/commandExecutionPolicy";
 import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
+import { mapWithConcurrency } from "@/lib/agentIntelligence";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
 export type NativeToolDefinition = ToolDefinitionLike;
@@ -651,7 +652,8 @@ function buildGithubToolActivities(executed: Array<{ name: string; result: unkno
     const result = item.result && typeof item.result === "object" && !Array.isArray(item.result)
       ? item.result as Record<string, unknown>
       : {};
-    const failed = isFailedToolResult(item.result, item.name);
+    const verification = verifyToolResult(item.name, item.result);
+    const failed = isFailedToolResult(item.result, item.name) || !verification.verified;
     const repository = typeof result.repository === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(result.repository)
       ? result.repository
       : undefined;
@@ -869,44 +871,42 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           }
         });
       }
-      for (const [callIndex, call] of calls.entries()) {
-        if (totalCalls >= Math.min(MAX_TOOL_CALLS, capability.maxCalls)) {
-          // Not run: still answer it, otherwise the provider rejects the following request.
-          const skipped = { ok: false, error: "Not executed: the tool-call limit for this request was reached." };
-          if (!useGemini) openMessages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: JSON.stringify(skipped) });
-          else geminiContents.push({ role: "user", parts: [{ functionResponse: { name: call.name, response: { result: skipped } } }] });
-          continue;
-        }
-        totalCalls += 1;
+      const callLimit = Math.min(MAX_TOOL_CALLS, capability.maxCalls);
+      const availableCalls = Math.max(0, callLimit - totalCalls);
+      const runnableCalls = calls.slice(0, availableCalls);
+      const skippedCalls = calls.slice(availableCalls);
+      totalCalls += runnableCalls.length;
+      // Calls in one provider response are independent by protocol. Only known read-only
+      // tools may run concurrently; development-task tools stay serialized.
+      const concurrency = runnableCalls.some((call) => COMMAND_TOOL_NAMES.has(call.name)) ? 1 : 3;
+      const callResults = await mapWithConcurrency(runnableCalls, concurrency, async (call, callIndex) => {
         const definition = definitionByName.get(call.name);
         const validation = definition ? validateToolCall(definition, call.validArguments ? call.args : null) : { valid: false, args: {}, errors: ["This tool is not available for the current account."] };
-        // "Calling" is reported before the provider is contacted; the result is reported only after it was read.
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
-        const result = !definition || !allowed.has(call.name)
+        let result: unknown = !definition || !allowed.has(call.name)
           ? { ok: false, error: "This tool is not available for the current account. No action was performed." }
           : !validation.valid
             ? { ok: false, error: "Tool arguments failed schema validation. No action was performed.", validationErrors: validation.errors }
             : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
-        executed.push({ name: call.name, args: validation.args, result });
-        if (liveCall) {
-          const record = typeof result === "object" && result !== null ? result as Record<string, unknown> : {};
-          const failedLive = isFailedToolResult(result, call.name);
-          const checked = verifyToolResult(call.name, result);
-          finishLiveToolCall({
-            emit: input.onActionEvent,
-            call: liveCall,
-            failed: failedLive,
-            details: cardDetails(result),
-            summary: failedLive
-              ? (typeof record.error === "string" ? record.error.slice(0, 220) : checked.summary)
-              : checked.summary,
-          });
-        }
-        if (!useGemini) {
-          openMessages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: JSON.stringify(result) });
-        } else {
-          geminiContents.push({ role: "user", parts: [{ functionResponse: { name: call.name, response: { result } } }] });
-        }
+        const checked = verifyToolResult(call.name, result);
+        const record = typeof result === "object" && result !== null ? result as Record<string, unknown> : {};
+        const failed = isFailedToolResult(result, call.name) || !checked.verified;
+        if (liveCall) finishLiveToolCall({
+          emit: input.onActionEvent, call: liveCall, failed, details: cardDetails(result),
+          summary: failed ? (typeof record.error === "string" ? record.error.slice(0, 220) : checked.summary) : checked.summary,
+        });
+        return { call, args: validation.args, result };
+      });
+      // Preserve provider tool-call order even when independent reads completed out of order.
+      for (const item of callResults) {
+        executed.push({ name: item.call.name, args: item.args, result: item.result });
+        if (!useGemini) openMessages.push({ role: "tool", tool_call_id: item.call.id, name: item.call.name, content: JSON.stringify(item.result) });
+        else geminiContents.push({ role: "user", parts: [{ functionResponse: { name: item.call.name, response: { result: item.result } } }] });
+      }
+      for (const call of skippedCalls) {
+        const skipped = { ok: false, error: "Not executed: the tool-call limit for this request was reached." };
+        if (!useGemini) openMessages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: JSON.stringify(skipped) });
+        else geminiContents.push({ role: "user", parts: [{ functionResponse: { name: call.name, response: { result: skipped } } }] });
       }
       if (totalCalls >= Math.min(MAX_TOOL_CALLS, capability.maxCalls)) break;
     }
