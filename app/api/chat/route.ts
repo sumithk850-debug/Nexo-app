@@ -1294,7 +1294,6 @@ Structure your review with clear sections and use code examples where helpful.`;
       openRouterApiKey,
       geminiApiKey,
       groqApiKey,
-      maxRounds: 3,
       webResearchAlreadyDone: Boolean(webResearchContext),
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
