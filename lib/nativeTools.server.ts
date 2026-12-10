@@ -467,7 +467,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     if (name === "web_fetch_url") {
       const url = cleanString(args.url, 2000);
       if (!/^https?:\/\//i.test(url)) throw new Error("Provide a complete public HTTP or HTTPS URL.");
-      const page = await readPublicPage(url);
+      const page = await readPublicPage(url, context.signal);
       if (!page.ok) return { ok: false, url, error: page.error ?? "No readable public page content was returned." };
       const content = [page.description, page.content].filter(Boolean).join("\n\n") || page.title || "";
       const links = (page.links ?? []).slice(0, 25).map((link) => ({ text: link.text.slice(0, 100), url: link.href }));
