@@ -14,9 +14,9 @@ export interface ModelToolCapability {
 const DEFAULT_CAPABILITY: ModelToolCapability = {
   modelId: "unknown",
   displayName: "KYVORIX AI",
-  supportsToolCalling: true,
-  maxRounds: 3,
-  maxCalls: 6,
+  supportsToolCalling: false,
+  maxRounds: 1,
+  maxCalls: 0,
   maxDocumentationChars: 18_000,
   maxResultChars: 10_000,
 };
