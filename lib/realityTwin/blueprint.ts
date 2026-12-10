@@ -19,15 +19,15 @@ export function generateTwinBlueprint(input:RequirementInput,model:TwinModel,sce
     ...(input.dataTypes.some((v)=>v!=="public") ? ["ProtectedRecord (id, owner_id, classification, created_at)"] : []),
     ...(input.auditLogging ? ["AuditEvent (id, actor_id, action, resource_type, resource_id, created_at)"] : []),
     ...(input.externalIntegrations.length ? ["IntegrationJob (id, provider, status, idempotency_key, attempts)"] : [])
-  ].map((v)=>"- "+v).join("\\n")+"\\n\\nDraft only: confirm entity attributes, retention, ownership, and RLS policies before creating migrations."},
+  ].map((v)=>"- "+v).join("\n")+"\n\nDraft only: confirm entity attributes, retention, ownership, and RLS policies before creating migrations."},
   {heading:"API contract outline (draft)",body:[
     "- GET /api/health — service readiness and dependency status",
     ...(input.authentication!=="none" ? ["- GET /api/me — authenticated caller profile"] : []),
     ...(input.externalIntegrations.length ? ["- POST /api/integration-jobs — enqueue an authorized integration task"] : []),
     "- GET /api/jobs/:id — read job status with owner authorization",
     "- GET /api/observability — restricted operational metrics"
-  ].join("\\n")+"\\n\\nThese are design proposals, not verified routes in the current application."},
-  {heading:"Architecture and workflow diagrams",body:"\u0060\u0060\u0060mermaid\\nflowchart LR\\n  Client[Web Client] --> App[Application API]\\n  App --> Auth[Authentication and Authorization]\\n  App --> DB[(Database)]\\n  App --> Queue[Job Queue]\\n  Queue --> Worker[Background Worker]\\n  Worker --> Ext[External Integrations]\\n\u0060\u0060\u0060\\n\\n\u0060\u0060\u0060mermaid\\nsequenceDiagram\\n  actor U as User\\n  participant A as App\\n  participant Q as Queue\\n  participant W as Worker\\n  U->>A: Submit request\\n  A->>A: Authenticate and authorize\\n  A->>Q: Enqueue idempotent job\\n  Q->>W: Deliver job\\n  W-->>A: Report outcome\\n  A-->>U: Return status\\n\u0060\u0060\u0060"},
+  ].join("\n")+"\n\nThese are design proposals, not verified routes in the current application."},
+  {heading:"Architecture and workflow diagrams",body:"\u0060\u0060\u0060mermaid\nflowchart LR\n  Client[Web Client] --> App[Application API]\n  App --> Auth[Authentication and Authorization]\n  App --> DB[(Database)]\n  App --> Queue[Job Queue]\n  Queue --> Worker[Background Worker]\n  Worker --> Ext[External Integrations]\n\u0060\u0060\u0060\n\n\u0060\u0060\u0060mermaid\nsequenceDiagram\n  actor U as User\n  participant A as App\n  participant Q as Queue\n  participant W as Worker\n  U->>A: Submit request\n  A->>A: Authenticate and authorize\n  A->>Q: Enqueue idempotent job\n  Q->>W: Deliver job\n  W-->>A: Report outcome\n  A-->>U: Return status\n\u0060\u0060\u0060"},
   {heading:"Security review",body:securityText},
   {heading:"Scale assumptions",body:"Peak concurrent users: "+scale.peakConcurrentUsers+"\nIllustrative requests/minute: "+scale.estimatedRequestsPerMinute+"\nIllustrative queue estimate: "+scale.estimatedQueuedRequests+"\n\n"+scale.assumptions.map((v)=>"- "+v).join("\n")},
   {heading:"Readiness and limitations",body:"Requirements completeness: "+analysis.completeness+"%\n"+analysis.findings.map((v)=>"- ["+v.severity.toUpperCase()+"] "+v.title+": "+v.recommendation).join("\n")+"\n\n"+analysis.assumptions.map((v)=>"- "+v).join("\n")+(result?"\n\nLatest simulation: "+result.status+" ("+result.metrics.eventsApplied+"/"+result.metrics.eventsTotal+" events applied).":"\n\nNo simulation result has been attached yet.")}
