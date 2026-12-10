@@ -54,7 +54,7 @@ assert.ok(tools.includes("buildToolDocumentationContext"), "Native tools must lo
 assert.ok(tools.includes("validateToolCall"), "Native tools must validate arguments against the registered schema");
 assert.ok(tools.includes("verifyToolResult"), "Native tools must verify structured results before success");
 assert.ok(tools.includes("signal?: AbortSignal"), "Native tool orchestration must accept request cancellation.");
-assert.ok(tools.includes("AbortSignal.any([input.signal, AbortSignal.timeout(25_000)])"), "Provider requests must stop when the native tool request is cancelled.");
+assert.ok(tools.includes("createProviderAbortSignal(input.signal)") && tools.includes("timeoutMs = 25_000") && tools.includes('callerSignal?.addEventListener("abort", abortFromCaller'), "Provider requests must combine caller cancellation with a bounded timeout.");
 const routeSource = readFileSync("app/api/native-tools/route.ts", "utf8");
 assert.ok(routeSource.includes("signal: abortController.signal"), "Native-tools route must pass cancellation into the tool loop.");
 assert.ok(routeSource.includes("cancel()") && routeSource.includes("abortController.abort()"), "Cancelling the response stream must abort its native tool loop.");
