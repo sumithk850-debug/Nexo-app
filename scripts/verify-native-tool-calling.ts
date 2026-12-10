@@ -30,8 +30,8 @@ for (const name of [
 assert.ok(tools.includes('NativeToolProvider = "openrouter" | "gemini" | "groq"'), "Native tools must support the Groq Brainex provider");
 assert.ok(tools.includes('const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"'), "Native tools must route Groq calls to the official endpoint");
 assert.ok(tools.includes('reasoning_effort: "high"'), "Groq native tool calls must use high reasoning effort");
-assert.ok(tools.includes("MAX_TOOL_ROUNDS = 3"), "Tool loop must have a bounded round count");
-assert.ok(tools.includes("MAX_TOOL_CALLS = 6"), "Tool loop must have a bounded total call count");
+assert.ok(tools.includes("MAX_TOOL_ROUNDS = 4"), "Tool loop must enforce the shared four-round ceiling");
+assert.ok(tools.includes("MAX_TOOL_CALLS = 8"), "Tool loop must enforce the shared eight-call ceiling");
 assert.ok(tools.includes("SENSITIVE_COLUMN"), "Supabase row results must redact sensitive columns");
 assert.ok(tools.includes("resolveGithubConnectionCredential"), "GitHub tools must use the user's protected connection");
 assert.ok(tools.includes("SupabaseClient.forUser"), "Supabase tools must use the user's protected connection");
