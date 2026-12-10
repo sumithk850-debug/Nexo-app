@@ -1,5 +1,35 @@
 import "server-only";
 
+/**
+ * Compose caller cancellation with a bounded provider timeout without relying
+ * on AbortSignal.any, which is not available in every supported TypeScript lib.
+ */
+function createProviderAbortSignal(callerSignal?: AbortSignal, timeoutMs = 25_000): AbortSignal {
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const abortFromCaller = () => controller.abort(callerSignal?.reason);
+
+  if (callerSignal?.aborted) {
+    abortFromCaller();
+  } else {
+    callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  }
+
+  if (!controller.signal.aborted) {
+    timeout = setTimeout(() => {
+      controller.abort(new DOMException("The provider request timed out.", "TimeoutError"));
+    }, timeoutMs);
+  }
+
+  controller.signal.addEventListener("abort", () => {
+    if (timeout) clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
+  }, { once: true });
+
+  return controller.signal;
+}
+
+
 import { createHash } from "node:crypto";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
@@ -829,7 +859,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
             ...(useGroq ? { max_completion_tokens: 1200, reasoning_effort: "high", include_reasoning: false } : { max_tokens: 1200 }),
             messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: "auto",
           }),
-          signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
+          signal: createProviderAbortSignal(input.signal),
           cache: "no-store",
         });
       } catch (error) {
