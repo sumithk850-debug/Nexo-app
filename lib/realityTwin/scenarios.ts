@@ -18,7 +18,8 @@ export const scenarioTemplates: ScenarioTemplate[] = [
  {id:"traffic-spike",name:"Traffic spike",description:"Models a simple burst using a deterministic queue estimate.",build:(input)=>{const users=Math.max(1,input.peakConcurrentUsers||input.expectedUsers||1),burst=Math.min(100000,Math.ceil(users*1.5));return{id:"traffic-spike",name:"Traffic spike",seed:1703,events:[
   {id:"burst",at:1,type:"set",path:"activeUsers",value:burst,note:"A 1.5x planning burst is applied"},
   {id:"queue",at:2,type:"set",path:"queuedJobs",value:Math.max(0,burst-Math.min(10,burst)),note:"Requests beyond ten illustrative worker slots queue"},
-  {id:"queue-visible",at:3,type:"assert",path:"queuedJobs",operator:"gte",value:0,note:"Queue remains non-negative"}
+  {id:"queue-visible",at:3,type:"assert",path:"queuedJobs",operator:"gte",value:0,note:"Queue remains non-negative"},
+  {id:"queue-target",at:4,type:"assert",path:"queuedJobs",operator:"lte",value:10,note:"Queue remains within the illustrative worker target"}
 ]};}},
  {id:"recovery-check",name:"Recovery readiness",description:"Checks whether the configured backup assumption is present.",build:(input)=>({id:"recovery-check",name:"Recovery readiness",seed:1704,events:[
   {id:"backup-state",at:1,type:"assert",path:"backupsEnabled",operator:"truthy",note:input.backupEnabled?"Backup assumption is enabled":"Backup assumption is missing"}
