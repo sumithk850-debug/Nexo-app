@@ -187,7 +187,8 @@ export async function listAccessibleVercelProjects(accessToken: string, userId?:
       try {
         const projects = await new VercelClient({ accessToken, teamId: scope.teamId, userId, signal }).listProjects();
         return { scope, projects, accessible: true };
-      } catch {
+      } catch (error) {
+        if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
         return { scope, projects: [] as VercelProject[], accessible: false };
       }
     })

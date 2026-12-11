@@ -67,11 +67,18 @@ export async function GET(req: NextRequest) {
       return backToApp(req, { vercel: "error", reason: refreshToken ? "token_exchange_failed" : "refresh_token_missing" });
     }
 
-    const userRes = await fetch("https://api.vercel.com/login/oauth/userinfo", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: req.signal,
-      cache: "no-store",
-    });
+    const profileController = new AbortController();
+    const profileTimeout = setTimeout(() => profileController.abort(), 8_000);
+    let userRes: Response;
+    try {
+      userRes = await fetch("https://api.vercel.com/login/oauth/userinfo", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: profileController.signal,
+        cache: "no-store",
+      });
+    } catch {
+      userRes = new Response(null, { status: 502 });
+    } finally { clearTimeout(profileTimeout); }
     const vercelUser = userRes.ok ? await userRes.json().catch(() => null) : null;
     const email = vercelUser?.email ?? null;
     const userIdent = vercelUser?.preferred_username ?? email?.split("@")?.[0] ?? "connected account";

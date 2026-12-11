@@ -50,14 +50,13 @@ function usernameColumn(provider: Provider) {
   return provider === "vercel" ? "vercel_username" : "supabase_username";
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
-}
-
-async function readRow(provider: Provider, userId: string): Promise<ConnectionRow | null> {
-  const { data, error } = await admin().from(table(provider))
+async function readRow(provider: Provider, userId: string, signal?: AbortSignal): Promise<ConnectionRow | null> {
+  if (signal?.aborted) throw new IntegrationTokenError(provider, "cancelled");
+  let query = admin().from(table(provider))
     .select(`user_id, access_token, refresh_token, access_token_expires_at, token_type, token_scopes, refresh_lease_id, refresh_lease_until, ${usernameColumn(provider)}`)
-    .eq("user_id", userId).maybeSingle();
+    .eq("user_id", userId);
+  if (signal) query = query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle();
   if (error) throw new IntegrationTokenError(provider, "storage_failed");
   return data as ConnectionRow | null;
 }
@@ -74,7 +73,7 @@ function decode(row: ConnectionRow, provider: Provider) {
   }
 }
 
-async function providerRefresh(provider: Provider, refreshToken: string, signal?: AbortSignal): Promise<RefreshedTokens> {
+async function providerRefresh(provider: Provider, refreshToken: string): Promise<RefreshedTokens> {
   const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken });
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
   if (provider === "vercel") {
@@ -92,9 +91,9 @@ async function providerRefresh(provider: Provider, refreshToken: string, signal?
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(new DOMException("Token refresh timed out", "TimeoutError")), 12_000);
-  const abort = () => controller.abort(signal?.reason ?? new DOMException("Request cancelled", "AbortError"));
-  if (signal?.aborted) abort();
-  else signal?.addEventListener("abort", abort, { once: true });
+  // Once dispatched, a rotating refresh exchange must finish independently of the
+  // caller's connection. Aborting it could consume the single-use refresh token
+  // while discarding the replacement pair. The bounded timeout still limits work.
   try {
     const endpoint = provider === "vercel"
       ? "https://api.vercel.com/login/oauth/token"
@@ -110,11 +109,12 @@ async function providerRefresh(provider: Provider, refreshToken: string, signal?
     return data;
   } catch (error) {
     if (error instanceof IntegrationTokenError) throw error;
-    if (isAbort(error) || signal?.aborted) throw new IntegrationTokenError(provider, "cancelled");
+    if (controller.signal.aborted && controller.signal.reason instanceof Error && controller.signal.reason.name === "TimeoutError") {
+      throw new IntegrationTokenError(provider, "refresh_failed", 504);
+    }
     throw new IntegrationTokenError(provider, "refresh_failed", 502);
   } finally {
     clearTimeout(timeout);
-    signal?.removeEventListener("abort", abort);
   }
 }
 
@@ -137,7 +137,7 @@ async function refresh(provider: Provider, userId: string, signal?: AbortSignal)
     for (let attempt = 0; attempt < 12; attempt++) {
       if (signal?.aborted) throw new IntegrationTokenError(provider, "cancelled");
       await new Promise(resolve => setTimeout(resolve, 250));
-      const latest = await readRow(provider, userId);
+      const latest = await readRow(provider, userId, signal);
       if (!latest) throw new IntegrationTokenError(provider, "not_connected");
       const expiresAt = latest.access_token_expires_at ? Date.parse(latest.access_token_expires_at) : 0;
       if (expiresAt > Date.now() + 30_000) return decode(latest, provider);
@@ -149,7 +149,7 @@ async function refresh(provider: Provider, userId: string, signal?: AbortSignal)
   try {
     const encryptedRefresh = claimed.refresh_token;
     const currentRefresh = decryptIntegrationToken(encryptedRefresh);
-    const tokens = await providerRefresh(provider, currentRefresh, signal);
+    const tokens = await providerRefresh(provider, currentRefresh);
     const expiresAt = Number.isFinite(tokens.expires_in) && (tokens.expires_in ?? 0) > 0
       ? new Date(Date.now() + (tokens.expires_in as number) * 1000).toISOString()
       : null;
@@ -167,7 +167,10 @@ async function refresh(provider: Provider, userId: string, signal?: AbortSignal)
     const { data: saved, error: saveError } = await db.from(table(provider)).update(update)
       .eq("user_id", userId).eq("refresh_lease_id", leaseId).select("user_id, access_token, refresh_token, access_token_expires_at, vercel_username, supabase_username").maybeSingle();
     if (saveError || !saved) throw new IntegrationTokenError(provider, "storage_failed");
-    return decode(saved as ConnectionRow, provider);
+    const connection = decode(saved as ConnectionRow, provider);
+    // The rotated pair is now durable; honour a disconnect without risking token loss.
+    if (signal?.aborted) throw new IntegrationTokenError(provider, "cancelled");
+    return connection;
   } catch (error) {
     await releaseLease(provider, userId, leaseId);
     if (error instanceof IntegrationTokenError) throw error;
@@ -178,7 +181,7 @@ async function refresh(provider: Provider, userId: string, signal?: AbortSignal)
 async function resolve(provider: Provider, userId: string, options: { forceRefresh?: boolean; signal?: AbortSignal } = {}) {
   if (!userId) throw new IntegrationTokenError(provider, "not_connected");
   if (options.signal?.aborted) throw new IntegrationTokenError(provider, "cancelled");
-  const row = await readRow(provider, userId);
+  const row = await readRow(provider, userId, options.signal);
   if (!row?.access_token) throw new IntegrationTokenError(provider, "not_connected");
   const hasRefresh = Boolean(row.refresh_token);
   const expiry = row.access_token_expires_at ? Date.parse(row.access_token_expires_at) : null;

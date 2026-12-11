@@ -62,11 +62,18 @@ export async function GET(req: NextRequest) {
     }
 
     // Identify the connected Supabase account (Management API /v1/organizations).
-    const orgRes = await fetch("https://api.supabase.com/v1/organizations", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: req.signal,
-      cache: "no-store",
-    });
+    const profileController = new AbortController();
+    const profileTimeout = setTimeout(() => profileController.abort(), 8_000);
+    let orgRes: Response;
+    try {
+      orgRes = await fetch("https://api.supabase.com/v1/organizations", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: profileController.signal,
+        cache: "no-store",
+      });
+    } catch {
+      orgRes = new Response(null, { status: 502 });
+    } finally { clearTimeout(profileTimeout); }
     const orgs = orgRes.ok ? (await orgRes.json().catch(() => [])) : [];
     const username = Array.isArray(orgs) && orgs.length > 0 ? orgs[0]?.name ?? null : null;
     const userIdent = username ?? "unknown";
