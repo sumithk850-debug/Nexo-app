@@ -1,5 +1,6 @@
 import { mapWithConcurrency, classifyAgentIntent, isToolCatalogModelSupported, selectToolCatalog } from "../lib/agentIntelligence";
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
+import { toGeminiProperty } from "../lib/toolSchemaAdapters";
 import { getModelToolCapability } from "../lib/modelToolCapabilities";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function main() {
@@ -10,6 +11,11 @@ async function main() {
   const partialEvidence = verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"partial",truncated:true});
   assert(partialEvidence.verified && partialEvidence.partial && partialEvidence.completeness === "partial","truncated result must remain successful but explicitly partial");
   assert(verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"full"}).verified,"complete known evidence should pass");
+  const nestedGemini = toGeminiProperty({type:"object",required:["profile"],additionalProperties:false,properties:{profile:{type:"object",required:["name"],properties:{name:{type:"string",minLength:2,maxLength:40,pattern:"^[a-z]+$"},roles:{type:"array",items:{type:"string",enum:["reader","writer"]},minItems:1,maxItems:3}}},score:{type:"integer",minimum:1,maximum:10}}});
+  assert(nestedGemini.properties?.profile.properties?.name.minLength === 2,"Gemini adapter must preserve nested string constraints");
+  assert(nestedGemini.properties?.profile.properties?.roles.items?.enum?.join(",") === "reader,writer","Gemini adapter must preserve nested array item enums");
+  assert(nestedGemini.properties?.profile.properties?.roles.maxItems === 3,"Gemini adapter must preserve array bounds");
+  assert(nestedGemini.properties?.score.maximum === 10,"Gemini adapter must preserve nested numeric bounds");
   const unknownCapability = getModelToolCapability("not-registered-model");
   assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
