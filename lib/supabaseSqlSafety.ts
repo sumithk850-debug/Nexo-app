@@ -38,12 +38,13 @@ export function validateApprovedSql(input: unknown): SqlSafetyResult {
   if (meaningfulStatements !== 1) return { valid: false, reason: "Only one SQL statement is allowed per approval.", statementCount: meaningfulStatements, firstKeyword };
   const normalized = tokens.join(" ");
   const blocked = [
-    /\\bDROP\\s+(?:DATABASE|ROLE|USER|OWNED|TABLESPACE|SUBSCRIPTION|TABLE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER|TYPE|SEQUENCE)\\b/,
-    /\\bALTER\\s+(?:ROLE|USER|SYSTEM)\\b/,\n    /\\bALTER\\s+TABLE\\b.*\\bDROP\\b/,
-    /\\bCREATE\\s+(?:ROLE|USER|EXTENSION)\\b/,
-    /\\b(?:GRANT|REVOKE|TRUNCATE|VACUUM|CLUSTER|REINDEX)\\b/,
-    /\\b(?:DO|CALL|EXECUTE)\\b/,
-    /\\bCOPY\\b.*\\bPROGRAM\\b/,
+    /\bDROP\s+(?:DATABASE|ROLE|USER|OWNED|TABLESPACE|SUBSCRIPTION|TABLE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER|TYPE|SEQUENCE)\b/,
+    /\bALTER\s+(?:ROLE|USER|SYSTEM)\b/,
+    /\bALTER\s+TABLE\b.*\bDROP\b/,
+    /\bCREATE\s+(?:ROLE|USER|EXTENSION)\b/,
+    /\b(?:GRANT|REVOKE|TRUNCATE|VACUUM|CLUSTER|REINDEX)\b/,
+    /\b(?:DO|CALL|EXECUTE)\b/,
+    /\bCOPY\b.*\bPROGRAM\b/,
   ];
   if (blocked.some((pattern) => pattern.test(normalized))) return { valid: false, reason: "This SQL contains a privileged or destructive operation that KYVORIX blocks.", statementCount: meaningfulStatements, firstKeyword };
   if (!["SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "ALTER", "WITH", "COMMENT"].includes(firstKeyword)) {
