@@ -38,8 +38,8 @@ export function validateApprovedSql(input: unknown): SqlSafetyResult {
   if (meaningfulStatements !== 1) return { valid: false, reason: "Only one SQL statement is allowed per approval.", statementCount: meaningfulStatements, firstKeyword };
   const normalized = tokens.join(" ");
   const blocked = [
-    /\\bDROP\\s+(?:DATABASE|ROLE|USER|OWNED|TABLESPACE|SUBSCRIPTION)\\b/,
-    /\\bALTER\\s+(?:ROLE|USER|SYSTEM)\\b/,
+    /\\bDROP\\s+(?:DATABASE|ROLE|USER|OWNED|TABLESPACE|SUBSCRIPTION|TABLE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER|TYPE|SEQUENCE)\\b/,
+    /\\bALTER\\s+(?:ROLE|USER|SYSTEM)\\b/,\n    /\\bALTER\\s+TABLE\\b.*\\bDROP\\b/,
     /\\bCREATE\\s+(?:ROLE|USER|EXTENSION)\\b/,
     /\\b(?:GRANT|REVOKE|TRUNCATE|VACUUM|CLUSTER|REINDEX)\\b/,
     /\\b(?:DO|CALL|EXECUTE)\\b/,
