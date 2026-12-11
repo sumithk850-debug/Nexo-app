@@ -266,7 +266,12 @@ export function isFailedToolResult(result: unknown, toolName?: string): boolean 
   if (typeof result !== "object" || result === null || Array.isArray(result)) return true;
   const record = result as Record<string, unknown>;
   if (record.ok === false || typeof record.error === "string") return true;
-  return toolName ? !verifyToolResult(toolName, result).verified : false;
+  if (!toolName) return false;
+  // Partial evidence is a successful read with an explicit completeness limit,
+  // not a failed operation. Keep its status "partial" in verificationStatus and
+  // tell the model what remains, while the activity card stays successful.
+  const verification = verifyToolResult(toolName, result);
+  return verification.completeness === "failed" || verification.completeness === "unknown";
 }
 
 /** Stable key so a retried request cannot queue the same command job twice (2-minute window). */
