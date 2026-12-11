@@ -102,7 +102,7 @@ async function main() {
 
   // 2. A listener that throws (client disconnected) must not break the read.
   out = await run(true);
-  assert.equal(out.result.githubActivities[0].state, "success");
+  assert.equal(out.result.githubActivities[0].state, "success", JSON.stringify({ activities: out.result.githubActivities, context: out.result.contextBlock.slice(0, 1600), githubCalls, events: out.events }));
   assert.ok(out.result.contextBlock.includes("export const a = 1;"));
 
   // 3. Failure: GitHub says 404 -> the card fails with a readable reason, the model is told it failed.
