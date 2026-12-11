@@ -250,8 +250,8 @@ async function main() {
   assert.match(native, /links,\n\s*};/, "Web fetch returns the page links so the model can go deeper");
   assert.match(native, /shouldUseWebBrowseIntent\(value\)/, "Web browsing requests trigger the tool loop");
   assert.match(native, /WEB BROWSING GUIDE/);
-  assert.match(guard, /github_public_repo: \(\) =>/);
-  assert.match(guard, /github_search_repositories: \(\) =>/);
+  assert.match(guard, /github_public_repo:\s*r\s*=>/);
+  assert.match(guard, /github_search_repositories:\s*r\s*=>/);
   assert.match(reader, /export async function readPublicPage/);
   assert.match(reader, /if \(!\(await isSafeUrl\(url\)\)\)/, "The page reader still blocks private addresses");
   assert.match(reader, /redirect: "manual"/, "Redirects are still validated one by one");
