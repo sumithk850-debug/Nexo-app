@@ -246,7 +246,7 @@ async function main() {
   }
   assert.match(native, /name === "github_public_repo"\) return await githubPublicRepo\(args\)/);
   assert.match(native, /name === "github_search_repositories"\) return await githubSearchRepositories\(args\)/);
-  assert.match(native, /readPublicPage\(url\)/, "Web fetch uses the SSRF-protected page reader");
+  assert.match(native, /readPublicPage\(url(?:,\s*context\.signal)?\)/, "Web fetch uses the SSRF-protected page reader and forwards cancellation");
   assert.match(native, /links,\n\s*};/, "Web fetch returns the page links so the model can go deeper");
   assert.match(native, /shouldUseWebBrowseIntent\(value\)/, "Web browsing requests trigger the tool loop");
   assert.match(native, /WEB BROWSING GUIDE/);
