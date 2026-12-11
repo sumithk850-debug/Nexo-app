@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { getVercelConnection } from "@/lib/vercelClient.server";
 
 export const runtime = "nodejs";
 
@@ -16,37 +17,22 @@ export async function GET(req: NextRequest) {
   const verified = await requireVerifiedUser(req, userId);
   if (verified.response) return verified.response;
 
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from("vercel_connections")
-    .select("vercel_username, access_token")
-    .eq("user_id", verified.user.id)
-    .maybeSingle();
-
-  if (!data?.access_token) {
-    return new Response(JSON.stringify({ connected: false }), { status: 200 });
-  }
-
-  // Verify the stored token is still valid by hitting the userinfo endpoint.
-  // An expired or revoked token simply reports the account as disconnected.
-  let username: string | null = data.vercel_username ?? null;
-  let connected = false;
   try {
-    const { decryptIntegrationToken } = await import("@/lib/integrationToken.server");
-    const token = decryptIntegrationToken(data.access_token);
+    const connection = await getVercelConnection(verified.user.id, { signal: req.signal });
+    if (!connection) return Response.json({ connected: false, reason: "reauthorization_required" }, { status: 200 });
     const res = await fetch("https://api.vercel.com/login/oauth/userinfo", {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${connection.accessToken}` },
+      signal: req.signal,
+      cache: "no-store",
     });
-    if (res.ok) {
-      connected = true;
-      const info = await res.json();
-      if (info?.email) username = info.email;
-    }
-  } catch {
-    connected = false;
+    if (res.status === 401) return Response.json({ connected: false, reason: "reauthorization_required" }, { status: 200 });
+    if (!res.ok) return Response.json({ connected: false, reason: res.status === 403 ? "permission_missing" : "provider_unavailable" }, { status: 200 });
+    const info = await res.json().catch(() => null);
+    return Response.json({ connected: true, username: typeof info?.email === "string" ? info.email : connection.username });
+  } catch (error) {
+    if (req.signal.aborted || (error instanceof Error && error.name === "AbortError")) return new Response(null, { status: 499 });
+    return Response.json({ connected: false, reason: "provider_unavailable" }, { status: 200 });
   }
-
-  return new Response(JSON.stringify({ connected, username }), { status: 200 });
 }
 
 export async function DELETE(req: NextRequest) {

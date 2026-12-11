@@ -1,12 +1,8 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
-import { decryptIntegrationToken } from "@/lib/integrationToken.server";
+import { getVercelConnection as resolveVercelConnection } from "@/lib/integrationTokenLifecycle.server";
 
 export const runtime = "nodejs";
-
-function getSupabaseAdmin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-}
 
 export interface VercelConnection {
   userId: string;
@@ -14,29 +10,11 @@ export interface VercelConnection {
   accessToken: string;
 }
 
-/**
- * Resolves a decrypted Vercel access token for a KYVORIX user. Returns null when
- * the user has no Vercel connection. Throws only on infrastructure failures,
- * never on a bad stored secret (that is reported as disconnected).
- */
-export async function getVercelConnection(userId: string): Promise<VercelConnection | null> {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from("vercel_connections")
-    .select("vercel_username, access_token")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!data?.access_token) return null;
-
+export async function getVercelConnection(userId: string, options?: { forceRefresh?: boolean; signal?: AbortSignal }): Promise<VercelConnection | null> {
   try {
-    const accessToken = decryptIntegrationToken(data.access_token);
-    return {
-      userId,
-      username: data.vercel_username ?? null,
-      accessToken,
-    };
-  } catch {
+    return await resolveVercelConnection(userId, options);
+  } catch (error) {
+    if (options?.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     return null;
   }
 }
@@ -45,6 +23,8 @@ export interface VercelApiOptions {
   /** Omit for a personal Vercel account; provide for a resolved team scope. */
   teamId?: string | null;
   accessToken: string;
+  userId?: string;
+  signal?: AbortSignal;
 }
 
 export interface VercelScope {
@@ -80,20 +60,25 @@ export class VercelClient {
 
   private async request(path: string, init?: RequestInit) {
     const url = new URL(`https://api.vercel.com${path}`);
-    if (this.options.teamId) {
-      url.searchParams.set("teamId", this.options.teamId);
-    }
-    const res = await fetch(url.toString(), {
+    if (this.options.teamId) url.searchParams.set("teamId", this.options.teamId);
+    const requestOnce = (accessToken: string) => fetch(url.toString(), {
       ...init,
-      headers: {
-        Authorization: `Bearer ${this.options.accessToken}`,
-        ...(init?.headers ?? {}),
-      },
+      headers: { Authorization: `Bearer ${accessToken}`, ...(init?.headers ?? {}) },
+      signal: init?.signal ?? this.options.signal,
       cache: "no-store",
     });
+    let res = await requestOnce(this.options.accessToken);
+    if (res.status === 401 && this.options.userId) {
+      const renewed = await getVercelConnection(this.options.userId, { forceRefresh: true, signal: this.options.signal });
+      if (renewed?.accessToken && renewed.accessToken !== this.options.accessToken) {
+        this.options.accessToken = renewed.accessToken;
+        res = await requestOnce(renewed.accessToken);
+      }
+    }
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new VercelApiError(res.status, text);
+      const status = res.status;
+      await res.body?.cancel().catch(() => undefined);
+      throw new VercelApiError(status, `Request failed with HTTP ${status}`);
     }
     return res.json() as Promise<Record<string, unknown>>;
   }
@@ -185,9 +170,9 @@ export class VercelClient {
  * than treated as an empty account, and its raw provider response is never
  * sent to the browser.
  */
-export async function listAccessibleVercelProjects(accessToken: string): Promise<AccessibleVercelProjects> {
+export async function listAccessibleVercelProjects(accessToken: string, userId?: string, signal?: AbortSignal): Promise<AccessibleVercelProjects> {
   const personalScope: VercelScope = { kind: "personal", teamId: null, label: "Personal account" };
-  const personalClient = new VercelClient({ accessToken });
+  const personalClient = new VercelClient({ accessToken, userId, signal });
 
   let teamScopes: VercelScope[] = [];
   try {
@@ -201,7 +186,7 @@ export async function listAccessibleVercelProjects(accessToken: string): Promise
   const settled = await Promise.all(
     scopes.map(async (scope) => {
       try {
-        const projects = await new VercelClient({ accessToken, teamId: scope.teamId }).listProjects();
+        const projects = await new VercelClient({ accessToken, teamId: scope.teamId, userId, signal }).listProjects();
         return { scope, projects, accessible: true };
       } catch {
         return { scope, projects: [] as VercelProject[], accessible: false };

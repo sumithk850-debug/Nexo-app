@@ -1,12 +1,8 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
-import { decryptIntegrationToken } from "@/lib/integrationToken.server";
+import { getSupabaseConnection as resolveSupabaseConnection } from "@/lib/integrationTokenLifecycle.server";
 
 export const runtime = "nodejs";
-
-function getSupabaseAdmin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-}
 
 export interface SupabaseConnection {
   userId: string;
@@ -14,35 +10,19 @@ export interface SupabaseConnection {
   accessToken: string;
 }
 
-/**
- * Resolves a decrypted Supabase management token for a KYVORIX user. Returns
- * null when the user has no Supabase connection or the stored secret cannot
- * be decrypted.
- */
-export async function getSupabaseConnection(userId: string): Promise<SupabaseConnection | null> {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from("supabase_connections")
-    .select("supabase_username, access_token")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!data?.access_token) return null;
-
+export async function getSupabaseConnection(userId: string, options?: { forceRefresh?: boolean; signal?: AbortSignal }): Promise<SupabaseConnection | null> {
   try {
-    const accessToken = decryptIntegrationToken(data.access_token);
-    return {
-      userId,
-      username: data.supabase_username ?? null,
-      accessToken,
-    };
-  } catch {
+    return await resolveSupabaseConnection(userId, options);
+  } catch (error) {
+    if (options?.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     return null;
   }
 }
 
 export interface SupabaseClientOptions {
   accessToken: string;
+  userId?: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -50,8 +30,8 @@ export interface SupabaseClientOptions {
  * management actions must use that user's encrypted connection only; a shared
  * service token would incorrectly expose one account's projects to another.
  */
-export async function resolveSupabaseAccessToken(userId: string): Promise<string | null> {
-  const connection = await getSupabaseConnection(userId);
+export async function resolveSupabaseAccessToken(userId: string, signal?: AbortSignal): Promise<string | null> {
+  const connection = await getSupabaseConnection(userId, { signal });
   return connection?.accessToken ?? null;
 }
 
@@ -64,23 +44,31 @@ export class SupabaseClient {
   constructor(private options: SupabaseClientOptions) {}
 
   /** Build a client using the resolved token for a user (with service-key fallback). */
-  static async forUser(userId: string) {
-    const accessToken = await resolveSupabaseAccessToken(userId);
+  static async forUser(userId: string, signal?: AbortSignal) {
+    const accessToken = await resolveSupabaseAccessToken(userId, signal);
     if (!accessToken) throw new SupabaseApiError(503, "No Supabase management token is available.");
-    return new SupabaseClient({ accessToken });
+    return new SupabaseClient({ accessToken, userId, signal });
   }
 
   private async request(path: string, init?: RequestInit) {
-    const res = await fetch(`https://api.supabase.com${path}`, {
+    const requestOnce = (accessToken: string) => fetch(`https://api.supabase.com${path}`, {
       ...init,
-      headers: {
-        Authorization: `Bearer ${this.options.accessToken}`,
-        ...(init?.headers ?? {}),
-      },
+      headers: { Authorization: `Bearer ${accessToken}`, ...(init?.headers ?? {}) },
+      signal: init?.signal ?? this.options.signal,
+      cache: "no-store",
     });
+    let res = await requestOnce(this.options.accessToken);
+    if (res.status === 401 && this.options.userId) {
+      const renewed = await getSupabaseConnection(this.options.userId, { forceRefresh: true, signal: this.options.signal });
+      if (renewed?.accessToken && renewed.accessToken !== this.options.accessToken) {
+        this.options.accessToken = renewed.accessToken;
+        res = await requestOnce(renewed.accessToken);
+      }
+    }
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new SupabaseApiError(res.status, text);
+      const status = res.status;
+      await res.body?.cancel().catch(() => undefined);
+      throw new SupabaseApiError(status, `Request failed with HTTP ${status}`);
     }
     return res.json();
   }

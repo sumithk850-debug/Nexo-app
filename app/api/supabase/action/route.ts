@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
 
   let client: SupabaseClient;
   try {
-    client = await SupabaseClient.forUser(verified.user.id);
+    client = await SupabaseClient.forUser(verified.user.id, req.signal);
   } catch {
     return new Response(JSON.stringify({ error: "Not connected to Supabase" }), { status: 404 });
   }

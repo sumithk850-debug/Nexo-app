@@ -356,10 +356,10 @@ const BATCH_RESULT_CHARS = 56_000;
 const BATCH_FILE_CHARS = 8_000;
 
 /** Fetches one file (contents API, blob API for large files) and returns a slice of its text. */
-async function fetchRepoFileText(token: string, repository: { owner: string; repo: string }, path: string): Promise<string> {
+async function fetchRepoFileText(token: string, repository: { owner: string; repo: string }, path: string, signal?: AbortSignal): Promise<string> {
   const pathEncoded = path.split("/").map(encodeURIComponent).join("/");
   const base = "https://api.github.com/repos/" + repository.owner + "/" + repository.repo;
-  const response = await fetch(base + "/contents/" + pathEncoded, { headers: githubApiHeaders(token), cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  const response = await fetch(base + "/contents/" + pathEncoded, { headers: githubApiHeaders(token), cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) });
   if (!response.ok) {
     if (response.status === 404) throw new Error("That file was not found in the selected repository.");
     throw new Error("GitHub could not read that file. Check repository permissions and try again.");
@@ -369,7 +369,7 @@ async function fetchRepoFileText(token: string, repository: { owner: string; rep
   let encoded = typeof payload.content === "string" && payload.encoding === "base64" ? payload.content : "";
   if (!encoded && typeof payload.sha === "string" && /^[0-9a-f]{40,64}$/i.test(payload.sha)) {
     // The contents API leaves large files (over 1 MB) empty; the blob API serves them in full.
-    const blobResponse = await fetch(base + "/git/blobs/" + payload.sha, { headers: githubApiHeaders(token), cache: "no-store", signal: AbortSignal.timeout(25_000) });
+    const blobResponse = await fetch(base + "/git/blobs/" + payload.sha, { headers: githubApiHeaders(token), cache: "no-store", signal: signal ?? AbortSignal.timeout(25_000) });
     if (!blobResponse.ok) throw new Error("GitHub could not read this large file. Try again in a moment.");
     const blob = await blobResponse.json() as { content?: string; encoding?: string };
     if (blob.encoding === "base64" && typeof blob.content === "string") encoded = blob.content;
@@ -383,14 +383,14 @@ async function fetchRepoFileText(token: string, repository: { owner: string; rep
   return buffer.toString("utf8");
 }
 
-async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS) {
+async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal) {
   const path = cleanString(rawPath, 400);
   if (!safeRepoPath(path)) throw new Error("Provide a safe repository-relative file path.");
   const offset = typeof rawOffset === "number" && Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   // Leave room for JSON escaping and the other fields, so a chunk always fits in one tool result.
   const chunkChars = Math.max(2_000, Math.floor(maxResultChars * 0.6));
   const { repository, token } = await githubConnection(userId);
-  const text = await fetchRepoFileText(token, repository, path);
+  const text = await fetchRepoFileText(token, repository, path, signal);
   if (offset >= text.length && text.length > 0) throw new Error("offset is past the end of this file (" + text.length + " characters).");
   const end = Math.min(text.length, offset + chunkChars);
   return {
@@ -406,7 +406,7 @@ async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unkn
 }
 
 /** Reads up to 25 files in one call, in order, within one shared size budget. */
-async function githubReadFiles(userId: string, rawPaths: unknown) {
+async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal) {
   const requested = Array.isArray(rawPaths) ? rawPaths.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean) : [];
   const paths = [...new Set(requested)].slice(0, BATCH_MAX_FILES);
   if (paths.length === 0) throw new Error("Provide at least one file path.");
@@ -423,7 +423,7 @@ async function githubReadFiles(userId: string, rawPaths: unknown) {
     }
     const fetched = await Promise.all(group.map(async (path): Promise<{ path: string; text?: string; error?: string }> => {
       if (!safeRepoPath(path)) return { path, error: "Not a safe repository-relative file path." };
-      try { return { path, text: await fetchRepoFileText(token, repository, path) }; }
+      try { return { path, text: await fetchRepoFileText(token, repository, path, signal) }; }
       catch (error) { return { path, error: error instanceof Error ? error.message : "Could not read this file." }; }
     }));
     for (const item of fetched) {
@@ -449,7 +449,7 @@ async function githubReadFiles(userId: string, rawPaths: unknown) {
     ...(incomplete.length ? { incompletePaths: incomplete, note: "Some files were cut or skipped to fit the size budget: call github_read_files again with incompletePaths (or github_read_file with nextOffset) to read the rest." } : {}),
   };
 }
-async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown) {
+async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal) {
   const skip = typeof rawSkip === "number" && Number.isFinite(rawSkip) && rawSkip > 0 ? Math.floor(rawSkip) : 0;
   const prefix = cleanString(rawPrefix, 300).replace(/^\/+|\/+$/g, "");
   if (prefix && !safeRepoPath(prefix)) throw new Error("Provide a safe folder prefix.");
@@ -460,7 +460,7 @@ async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unk
   if (!repoResponse.ok) throw new Error("GitHub could not inspect the selected repository.");
   const repoData = await repoResponse.json() as { default_branch?: string };
   const branch = cleanString(repoData.default_branch, 200) || "main";
-  const treeResponse = await fetch(base + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1", { headers, cache: "no-store", signal: AbortSignal.timeout(20_000) });
+  const treeResponse = await fetch(base + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1", { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(20_000) });
   if (!treeResponse.ok) throw new Error("GitHub could not list repository files.");
   const tree = await treeResponse.json() as { tree?: Array<{ path?: string; type?: string }>; truncated?: boolean };
   const paths = (tree.tree ?? []).filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path!)
@@ -468,10 +468,10 @@ async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unk
   const page = paths.slice(skip, skip + 100);
   return { repository: repository.owner + "/" + repository.repo, defaultBranch: branch, pathPrefix: prefix || "", files: page, returned: page.length, totalMatching: paths.length, ...(skip + page.length < paths.length ? { nextSkip: skip + page.length } : {}), treeTruncated: tree.truncated === true };
 }
-async function verifiedSupabase(userId: string, rawProjectId: unknown) {
+async function verifiedSupabase(userId: string, rawProjectId: unknown, signal?: AbortSignal) {
   const projectId = cleanString(rawProjectId, 100);
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(projectId)) throw new Error("Provide the exact project ID from the connected Supabase project list.");
-  const client = await SupabaseClient.forUser(userId);
+  const client = await SupabaseClient.forUser(userId, signal);
   const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("That Supabase project is not available to the connected account.");
@@ -612,16 +612,16 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       };
     }
 
-    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip);
-    if (name === "github_read_files") return await githubReadFiles(userId, args.paths);
-    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars);
+    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal);
+    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal);
+    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal);
     if (name === "supabase_list_projects") {
-      const client = await SupabaseClient.forUser(userId);
+      const client = await SupabaseClient.forUser(userId, context.signal);
       const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;
       return { ok: true, projects: projects.filter((item) => item.id && item.name).slice(0, 25).map((item) => ({ id: item.id, name: item.name, region: item.region ?? null })) };
     }
     if (name === "supabase_list_tables") {
-      const result = await verifiedSupabase(userId, args.project_id);
+      const result = await verifiedSupabase(userId, args.project_id, context.signal);
       const tables = await result.client.listTables(result.project.id!);
       return { ok: true, project: { id: result.project.id, name: result.project.name }, tables: tables.slice(0, 100).map((table) => table.name) };
     }
@@ -642,9 +642,9 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       return { ok: true, project: { id: result.project.id, name: result.project.name }, table, rows: redactRows(rows) };
     }
     if (name === "vercel_list_projects") {
-      const connection = await getVercelConnection(userId);
+      const connection = await getVercelConnection(userId, { signal: context.signal });
       if (!connection) throw new Error("Vercel is not connected to this account.");
-      const inventory = await listAccessibleVercelProjects(connection.accessToken);
+      const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, context.signal);
       return { ok: true, projects: inventory.projects.slice(0, 50).map((project) => ({ id: project.id, name: project.name, framework: project.framework, productionUrl: project.productionUrl, scope: project.scope.label })), checkedScopes: inventory.checkedScopes, inaccessibleScopes: inventory.inaccessibleScopes };
     }
     if (name === "vercel_list_deployments") {

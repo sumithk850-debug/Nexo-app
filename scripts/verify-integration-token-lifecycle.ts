@@ -1,0 +1,31 @@
+import { readFileSync } from "fs";
+import { strict as assert } from "assert";
+
+const read = (path: string) => readFileSync(path, "utf8");
+const migration = read("migrations/006_integration_oauth_lifecycle.sql");
+const lifecycle = read("lib/integrationTokenLifecycle.server.ts");
+const vercelCallback = read("app/api/vercel/callback/route.ts");
+const supabaseCallback = read("app/api/supabase/callback/route.ts");
+const vercelClient = read("lib/vercelClient.server.ts");
+const supabaseClient = read("lib/supabaseClient.server.ts");
+
+assert.match(migration, /ADD COLUMN IF NOT EXISTS refresh_token text/);
+assert.match(migration, /access_token_expires_at/);
+assert.match(migration, /acquire_vercel_refresh_lease/);
+assert.match(migration, /acquire_supabase_refresh_lease/);
+assert.match(migration, /REVOKE ALL ON FUNCTION .* FROM PUBLIC, anon, authenticated/);
+assert.match(lifecycle, /grant_type", "refresh_token/);
+assert.match(lifecycle, /refresh_lease_id/);
+assert.match(lifecycle, /refresh_token/);
+assert.match(lifecycle, /reauthorization_required/);
+assert.match(lifecycle, /AbortController/);
+assert.match(lifecycle, /12_000/);
+assert.match(vercelCallback, /refresh_token/);
+assert.match(supabaseCallback, /refresh_token/);
+assert.doesNotMatch(vercelCallback, /delete\(\)\.eq\("user_id", userId\)/);
+assert.doesNotMatch(supabaseCallback, /delete\(\)\.eq\("user_id", userId\)/);
+assert.doesNotMatch(vercelCallback, /tokenData\?\.error \?\? tokenData/);
+assert.doesNotMatch(supabaseCallback, /tokenData\?\.error \?\? tokenData/);
+assert.match(vercelClient, /signal/);
+assert.match(supabaseClient, /signal/);
+console.log("Integration token lifecycle checks passed.");

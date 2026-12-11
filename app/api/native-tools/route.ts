@@ -49,8 +49,11 @@ export async function POST(request: NextRequest) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        let streamClosed = false;
         const send = (payload: Record<string, unknown>) => {
-          controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n"));
+          if (streamClosed || abortController.signal.aborted) return;
+          try { controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n")); }
+          catch { streamClosed = true; abortController.abort(); }
         };
         try {
           const result = await runNativeToolLoop({
@@ -72,9 +75,12 @@ export async function POST(request: NextRequest) {
           });
           send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
         } catch (error) {
-          console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.message : "unknown error");
-          send({ type: "error", message: "Tool preparation could not be completed." });
+          if (!abortController.signal.aborted) {
+            console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.name : "unknown error");
+            send({ type: "error", message: "Tool preparation could not be completed." });
+          }
         } finally {
+          streamClosed = true;
           request.signal.removeEventListener("abort", abortFromRequest);
           try { controller.close(); } catch { /* The client may already have cancelled the stream. */ }
         }

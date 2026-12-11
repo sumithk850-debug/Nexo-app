@@ -51,61 +51,47 @@ export async function GET(req: NextRequest) {
       }).toString(),
     });
 
-    const tokenData = await tokenRes.json();
-    const accessToken = tokenData?.access_token;
-    const refreshToken = tokenData?.refresh_token ?? null;
-    if (!accessToken) {
-      console.error("[supabase-callback] Token exchange failed:", tokenData?.error ?? tokenData);
-      return backToApp(req, { supabase: "error", reason: "token_exchange_failed" });
+    const tokenData = await tokenRes.json().catch(() => null);
+    const accessToken = typeof tokenData?.access_token === "string" ? tokenData.access_token : null;
+    const refreshToken = typeof tokenData?.refresh_token === "string" ? tokenData.refresh_token : null;
+    if (!tokenRes.ok || !accessToken || !refreshToken) {
+      console.error("[supabase-callback] Token exchange rejected", { status: tokenRes.status });
+      return backToApp(req, { supabase: "error", reason: refreshToken ? "token_exchange_failed" : "refresh_token_missing" });
     }
 
     // Identify the connected Supabase account (Management API /v1/organizations).
     const orgRes = await fetch("https://api.supabase.com/v1/organizations", {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: req.signal,
+      cache: "no-store",
     });
     const orgs = orgRes.ok ? (await orgRes.json().catch(() => [])) : [];
     const username = Array.isArray(orgs) && orgs.length > 0 ? orgs[0]?.name ?? null : null;
     const userIdent = username ?? "unknown";
 
     const supabase = getSupabaseAdmin();
-    const { error: upsertError } = await supabase
-      .from("supabase_connections")
-      .upsert(
-        {
-          user_id: userId,
-          supabase_username: username,
-          access_token: encryptIntegrationToken(accessToken),
-          refresh_token: refreshToken ? encryptIntegrationToken(refreshToken) : null,
-          connected_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-
-    if (upsertError) {
-      // Fallback if the unique index on user_id is missing: remove any old
-      // row and insert fresh.
-      console.error("[supabase-callback] Upsert failed, trying delete+insert:", upsertError.message);
-      const { error: deleteError } = await supabase.from("supabase_connections").delete().eq("user_id", userId);
-      if (deleteError) {
-        console.error("[supabase-callback] Delete fallback failed:", deleteError.message);
-        return backToApp(req, { supabase: "error", reason: "save_failed" });
-      }
-      const { error: insertError } = await supabase.from("supabase_connections").insert({
-        user_id: userId,
-        supabase_username: username,
-        access_token: encryptIntegrationToken(accessToken),
-        refresh_token: refreshToken ? encryptIntegrationToken(refreshToken) : null,
-        connected_at: new Date().toISOString(),
-      });
-      if (insertError) {
-        console.error("[supabase-callback] Insert fallback failed:", insertError.message);
-        return backToApp(req, { supabase: "error", reason: "save_failed" });
-      }
+    const expiresIn = Number(tokenData?.expires_in);
+    const { error: saveError } = await supabase.from("supabase_connections").upsert({
+      user_id: userId,
+      supabase_username: username,
+      access_token: encryptIntegrationToken(accessToken),
+      refresh_token: encryptIntegrationToken(refreshToken),
+      access_token_expires_at: Number.isFinite(expiresIn) && expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null,
+      token_type: typeof tokenData?.token_type === "string" ? tokenData.token_type : "Bearer",
+      token_scopes: typeof tokenData?.scope === "string" ? tokenData.scope : null,
+      refresh_lease_id: null,
+      refresh_lease_until: null,
+      connected_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+    if (saveError) {
+      console.error("[supabase-callback] Connection save failed", { code: saveError.code });
+      return backToApp(req, { supabase: "error", reason: "save_failed" });
     }
 
     return backToApp(req, { supabase: "connected", user: userIdent });
   } catch (err) {
-    console.error("[supabase-callback] Unexpected error:", err);
+    if (req.signal.aborted || (err instanceof Error && err.name === "AbortError")) return backToApp(req, { supabase: "error", reason: "cancelled" });
+    console.error("[supabase-callback] Unexpected error:", err instanceof Error ? err.name : "unknown");
     return backToApp(req, { supabase: "error", reason: "unexpected" });
   }
 }

@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const inventory = await listAccessibleVercelProjects(connection.accessToken);
+    const inventory = await listAccessibleVercelProjects(connection.accessToken, verified.user.id, req.signal);
     const project = inventory.projects.find(
       (candidate) => candidate.id === projectId && candidate.scope.teamId === requestedTeamId
     );
@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
     await new VercelClient({
       accessToken: connection.accessToken,
       teamId: project.scope.teamId,
+      userId: verified.user.id,
+      signal: req.signal,
     }).promoteDeployment(deploymentId);
 
     return Response.json({

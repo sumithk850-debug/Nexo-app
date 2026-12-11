@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   if (!connection) return Response.json({ error: "Connect Vercel before requesting live account data." }, { status: 404 });
 
   try {
-    const inventory = await listAccessibleVercelProjects(connection.accessToken);
+    const inventory = await listAccessibleVercelProjects(connection.accessToken, verified.user.id, req.signal);
 
     if (intent.tool === "list_projects") {
       return Response.json({
@@ -43,6 +43,8 @@ export async function POST(req: NextRequest) {
     const deployments = await new VercelClient({
       accessToken: connection.accessToken,
       teamId: project.scope.teamId,
+      userId: verified.user.id,
+      signal: req.signal,
     }).listDeployments(project.id);
     return Response.json({
       projectId: project.id,

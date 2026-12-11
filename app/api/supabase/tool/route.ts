@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (verified.response) return verified.response;
 
   try {
-    const client = await SupabaseClient.forUser(verified.user.id);
+    const client = await SupabaseClient.forUser(verified.user.id, req.signal);
     if (intent.tool === "list_projects") {
       const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;
       return Response.json({

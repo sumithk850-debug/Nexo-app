@@ -58,56 +58,45 @@ export async function GET(req: NextRequest) {
     });
 
     const tokenData = await tokenRes.json().catch(() => null);
-    const accessToken = tokenData?.access_token;
-    if (!tokenRes.ok || !accessToken) {
-      console.error("[vercel-callback] Token exchange failed:", tokenData?.error ?? tokenData);
-      return backToApp(req, { vercel: "error", reason: "token_exchange_failed" });
+    const accessToken = typeof tokenData?.access_token === "string" ? tokenData.access_token : null;
+    const refreshToken = typeof tokenData?.refresh_token === "string" ? tokenData.refresh_token : null;
+    if (!tokenRes.ok || !accessToken || !refreshToken) {
+      console.error("[vercel-callback] Token exchange rejected", { status: tokenRes.status });
+      return backToApp(req, { vercel: "error", reason: refreshToken ? "token_exchange_failed" : "refresh_token_missing" });
     }
 
     const userRes = await fetch("https://api.vercel.com/login/oauth/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: req.signal,
+      cache: "no-store",
     });
     const vercelUser = userRes.ok ? await userRes.json().catch(() => null) : null;
     const email = vercelUser?.email ?? null;
     const userIdent = vercelUser?.preferred_username ?? email?.split("@")?.[0] ?? "connected account";
 
     const supabase = getSupabaseAdmin();
-    const { error: upsertError } = await supabase
-      .from("vercel_connections")
-      .upsert(
-        {
-          user_id: userId,
-          vercel_username: email,
-          access_token: encryptIntegrationToken(accessToken),
-          connected_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-
-    if (upsertError) {
-      // Fallback if the unique index on user_id is missing: remove any old
-      // row and insert fresh.
-      console.error("[vercel-callback] Upsert failed, trying delete+insert:", upsertError.message);
-      const { error: deleteError } = await supabase.from("vercel_connections").delete().eq("user_id", userId);
-      if (deleteError) {
-        console.error("[vercel-callback] Delete fallback failed:", deleteError.message);
-        return backToApp(req, { vercel: "error", reason: "save_failed" });
-      }
-      const { error: insertError } = await supabase.from("vercel_connections").insert({
-        user_id: userId,
-        vercel_username: email,
-        access_token: encryptIntegrationToken(accessToken),
-        connected_at: new Date().toISOString(),
-      });
-      if (insertError) {
-        console.error("[vercel-callback] Insert fallback failed:", insertError.message);
-        return backToApp(req, { vercel: "error", reason: "save_failed" });
-      }
+    const expiresIn = Number(tokenData?.expires_in);
+    const { error: saveError } = await supabase.from("vercel_connections").upsert({
+      user_id: userId,
+      vercel_username: email,
+      access_token: encryptIntegrationToken(accessToken),
+      refresh_token: encryptIntegrationToken(refreshToken),
+      access_token_expires_at: Number.isFinite(expiresIn) && expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null,
+      token_type: typeof tokenData?.token_type === "string" ? tokenData.token_type : "Bearer",
+      token_scopes: typeof tokenData?.scope === "string" ? tokenData.scope : null,
+      refresh_lease_id: null,
+      refresh_lease_until: null,
+      connected_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+    if (saveError) {
+      console.error("[vercel-callback] Connection save failed", { code: saveError.code });
+      return backToApp(req, { vercel: "error", reason: "save_failed" });
     }
 
     return backToApp(req, { vercel: "connected", user: userIdent });
   } catch (err) {
-    console.error("[vercel-callback] Unexpected error:", err);
+    if (req.signal.aborted || (err instanceof Error && err.name === "AbortError")) return backToApp(req, { vercel: "error", reason: "cancelled" });
+    console.error("[vercel-callback] Unexpected error:", err instanceof Error ? err.name : "unknown");
     return backToApp(req, { vercel: "error", reason: "unexpected" });
   }
 }
