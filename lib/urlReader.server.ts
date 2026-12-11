@@ -85,7 +85,7 @@ export function isPrivateHost(hostname: string): boolean {
  */
 async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Response> {
   const parsed = new URL(raw);
-  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "");
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
   const addresses = await lookup(hostname, { all: true, verbatim: true });
   if (!addresses.length || addresses.some((entry) => isPrivateHost(entry.address))) {
     throw new Error("URL resolved to a non-public network address.");
