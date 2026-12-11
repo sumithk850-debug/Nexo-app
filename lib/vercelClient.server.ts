@@ -176,7 +176,8 @@ export async function listAccessibleVercelProjects(accessToken: string, userId?:
   let teamScopes: VercelScope[] = [];
   try {
     teamScopes = await personalClient.listTeams();
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     // Listing teams is optional for a valid personal account; the per-scope
     // reads below still establish whether any accessible projects exist.
   }
@@ -188,7 +189,7 @@ export async function listAccessibleVercelProjects(accessToken: string, userId?:
         const projects = await new VercelClient({ accessToken, teamId: scope.teamId, userId, signal }).listProjects();
         return { scope, projects, accessible: true };
       } catch (error) {
-        if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+        if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
         return { scope, projects: [] as VercelProject[], accessible: false };
       }
     })
