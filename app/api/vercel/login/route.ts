@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createOAuthState } from "@/lib/oauthState.server";
+import { getPublicSiteUrl } from "@/lib/siteUrl.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { createVercelPkce, vercelPkceCookieOptions, VERCEL_PKCE_COOKIE } from "@/lib/vercelOAuth.server";
 
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const redirectUri = `${req.nextUrl.origin}/api/vercel/callback`;
+  const redirectUri = new URL("/api/vercel/callback", getPublicSiteUrl()).toString();
   const { codeVerifier, codeChallenge } = createVercelPkce();
   const authUrl = new URL("https://vercel.com/oauth/authorize");
   authUrl.searchParams.set("client_id", clientId);

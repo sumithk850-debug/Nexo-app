@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { encryptIntegrationToken } from "@/lib/integrationToken.server";
 import { verifyOAuthState } from "@/lib/oauthState.server";
+import { getPublicSiteUrl } from "@/lib/siteUrl.server";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ function getSupabaseAdmin() {
 // Never leak environment values or provider payloads to the browser: the OAuth
 // callback only reports a short, safe reason and sends the user back to the app.
 function backToApp(req: NextRequest, params: Record<string, string>) {
-  const url = new URL("/", req.nextUrl.origin);
+  const url = new URL("/", getPublicSiteUrl());
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
@@ -20,9 +21,13 @@ function backToApp(req: NextRequest, params: Record<string, string>) {
 }
 
 export async function GET(req: NextRequest) {
+  const appUrl = new URL(getPublicSiteUrl());
+  const providerError = req.nextUrl.searchParams.get("error");
   const code = req.nextUrl.searchParams.get("code");
   const userId = verifyOAuthState(req.nextUrl.searchParams.get("state"), "supabase");
 
+  if (providerError) return backToApp(req, { supabase: "error", reason: "provider_denied" });
+  if (req.nextUrl.origin !== appUrl.origin) return backToApp(req, { supabase: "error", reason: "redirect_mismatch" });
   if (!code || !userId) {
     return backToApp(req, { supabase: "error", reason: "invalid_state" });
   }
@@ -33,7 +38,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const redirectUri = `${req.nextUrl.origin}/api/supabase/callback`;
+    const redirectUri = new URL("/api/supabase/callback", appUrl.origin).toString();
     // Exchange the authorization code for access + refresh tokens.
     const tokenRes = await fetch("https://api.supabase.com/v1/oauth/token", {
       method: "POST",

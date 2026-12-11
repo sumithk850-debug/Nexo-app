@@ -130,6 +130,14 @@ function vercelCallbackError(reason: string | null): string {
       return "The secure Vercel sign-in session expired or was interrupted. Please select Connect Vercel account again and complete it in the same browser.";
     case "not_configured":
       return "Vercel OAuth credentials are not configured on the server.";
+    case "provider_denied":
+      return "Vercel authorization was declined. You can start the connection again when ready.";
+    case "redirect_mismatch":
+      return "The Vercel callback URL does not match the configured app URL. Please contact the app administrator.";
+    case "refresh_token_missing":
+      return "Vercel did not issue a refresh token. Check the OAuth app permissions and reconnect.";
+    case "cancelled":
+      return "The Vercel connection was interrupted. Please try again.";
     default:
       return "Connecting to Vercel failed. Please try again.";
   }
@@ -143,6 +151,14 @@ function supabaseCallbackError(reason: string | null): string {
       return "Supabase did not return a valid access token. Please try connecting again.";
     case "missing_code":
       return "The Supabase authorization did not complete. Please try connecting again.";
+    case "provider_denied":
+      return "Supabase authorization was declined. You can start the connection again when ready.";
+    case "redirect_mismatch":
+      return "The Supabase callback URL does not match the configured app URL. Please contact the app administrator.";
+    case "refresh_token_missing":
+      return "Supabase did not issue a refresh token. Check the OAuth app permissions and reconnect.";
+    case "cancelled":
+      return "The Supabase connection was interrupted. Please try again.";
     default:
       return "Connecting to Supabase failed. Please try again.";
   }

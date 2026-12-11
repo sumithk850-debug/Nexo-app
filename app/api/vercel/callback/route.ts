@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { encryptIntegrationToken } from "@/lib/integrationToken.server";
 import { verifyOAuthState } from "@/lib/oauthState.server";
 import { vercelPkceCookieOptions, VERCEL_PKCE_COOKIE } from "@/lib/vercelOAuth.server";
+import { getPublicSiteUrl } from "@/lib/siteUrl.server";
 
 export const runtime = "nodejs";
 
@@ -13,23 +14,28 @@ function getSupabaseAdmin() {
 // Never leak environment values or provider payloads to the browser: the OAuth
 // callback only reports a short, safe reason and sends the user back to the app.
 function backToApp(req: NextRequest, params: Record<string, string>) {
-  const url = new URL("/", req.nextUrl.origin);
+  const appUrl = new URL(getPublicSiteUrl());
+  const url = new URL("/", appUrl.origin);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
   const response = NextResponse.redirect(url.toString());
   response.cookies.set(VERCEL_PKCE_COOKIE, "", {
-    ...vercelPkceCookieOptions(req.nextUrl.protocol === "https:"),
+    ...vercelPkceCookieOptions(appUrl.protocol === "https:"),
     maxAge: 0,
   });
   return response;
 }
 
 export async function GET(req: NextRequest) {
+  const appUrl = new URL(getPublicSiteUrl());
+  const providerError = req.nextUrl.searchParams.get("error");
   const code = req.nextUrl.searchParams.get("code");
   const userId = verifyOAuthState(req.nextUrl.searchParams.get("state"), "vercel");
   const codeVerifier = req.cookies.get(VERCEL_PKCE_COOKIE)?.value;
 
+  if (providerError) return backToApp(req, { vercel: "error", reason: "provider_denied" });
+  if (req.nextUrl.origin !== appUrl.origin) return backToApp(req, { vercel: "error", reason: "redirect_mismatch" });
   if (!code || !userId) {
     return backToApp(req, { vercel: "error", reason: "invalid_state" });
   }
@@ -43,7 +49,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const redirectUri = `${req.nextUrl.origin}/api/vercel/callback`;
+    const redirectUri = new URL("/api/vercel/callback", appUrl.origin).toString();
     const tokenRes = await fetch("https://api.vercel.com/login/oauth/token", {
       method: "POST",
       signal: req.signal,
