@@ -46,7 +46,7 @@ export function extractUrls(text: string): string[] {
   return out;
 }
 
-function isPrivateHost(hostname: string): boolean {
+export function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (BLOCKED_HOSTNAMES.has(host)) return true;
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
@@ -125,7 +125,7 @@ async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Resp
   });
 }
 
-async function isSafeUrl(raw: string): Promise<boolean> {
+export async function isSafeUrl(raw: string): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
