@@ -78,7 +78,7 @@ export function isPrivateHost(hostname: string): boolean {
   return false;
 }
 
-export /**
+/**
  * Fetch a public URL while pinning the socket lookup to the exact public IP
  * that was validated. This closes the DNS-rebinding gap between a preflight
  * DNS lookup and the later HTTP connection. Every redirect is resolved again.
