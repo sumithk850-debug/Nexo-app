@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 
 import { createOAuthState, verifyOAuthState } from "../lib/oauthState.server";
+import { isPrivateHost, isSafeUrl } from "../lib/urlReader.server";
 
 process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY = "kyvorix-local-security-regression-key";
 
 const userId = "11111111-2222-3333-4444-555555555555";
 const state = createOAuthState(userId, "github");
+assert.equal(isPrivateHost("127.0.0.1"), true, "loopback IPv4 must be blocked");
+assert.equal(isPrivateHost("192.168.1.10"), true, "private IPv4 must be blocked");
+assert.equal(isPrivateHost("::ffff:127.0.0.1"), true, "IPv4-mapped IPv6 loopback must be blocked");
+assert.equal(isPrivateHost("fe80::1"), true, "IPv6 link-local must be blocked");
+assert.equal(isPrivateHost("ff02::1"), true, "IPv6 multicast must be blocked");
 
 assert.equal(
   verifyOAuthState(state, "github"),
@@ -24,3 +30,9 @@ assert.equal(
 );
 
 console.log("Security hardening local checks passed: OAuth state integrity assertions.");
+
+void (async () => {
+  assert.equal(await isSafeUrl("https://user:password@example.com"), false, "URLs containing embedded credentials must be blocked");
+  assert.equal(await isSafeUrl("https://example.com:8443"), false, "non-standard destination ports must be blocked");
+  console.log("URL destination validation checks passed.");
+})();
