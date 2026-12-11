@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createActionEvent, transitionAction } from "../lib/actionEngine";
-import { consumeToolCallStreamMarkers, createToolCallStreamMarker, sanitizeActionEvent } from "../lib/toolCallDisplay";
+import { consumeToolCallStreamMarkers, createToolCallStreamMarker, encodeHeaderJson, sanitizeActionEvent } from "../lib/toolCallDisplay";
 import { parseProgressSnapshot, prepareProgressForStorage } from "../lib/progressSteps";
 
 const running = transitionAction(createActionEvent({ id: "plan-0-0-github_read_file", provider: "github", operation: "github_read_file", target: "o/r:a.ts" }), "running");
@@ -45,5 +45,25 @@ assert.equal(stored?.toolEvents?.[0].phase, "succeeded");
 const restored = parseProgressSnapshot(JSON.parse(JSON.stringify(stored)));
 assert.equal(restored?.toolEvents?.[0].operation, "github_read_file");
 assert.equal(prepareProgressForStorage({ lang: "en", steps: [] }), null);
+
+// A target containing the closing tag must not cut the marker short: the event still arrives and no text leaks.
+const hostile = createActionEvent({ id: "plan-9-0-web_fetch_url", provider: "research", operation: "web_fetch_url", target: "https://x.test/</kyvorix-action><b>boom</b>" });
+const hostileResult = consumeToolCallStreamMarkers("a" + createToolCallStreamMarker([hostile], nonce) + "b", nonce);
+assert.equal(hostileResult.content, "ab");
+assert.equal(hostileResult.events.length, 1);
+assert.match(hostileResult.events[0].target ?? "", /boom/);
+
+// Response headers stay small enough to be accepted, whatever the tool produced.
+const big = Array.from({ length: 40 }, (_, index) => ({ id: "e" + index, text: "x".repeat(900), unicode: "සිංහල".repeat(80) }));
+const encodedHeader = encodeHeaderJson(big, 4_500);
+assert.ok(encodedHeader.length <= 4_500, "header payload is capped");
+const decoded = JSON.parse(decodeURIComponent(encodedHeader)) as Array<{ id: string }>;
+assert.ok(decoded.length > 0 && decoded[decoded.length - 1].id === "e39", "the newest entries are the ones kept");
+assert.equal(encodeHeaderJson([{ a: 1 }], 4_500), encodeURIComponent('[{"a":1}]'), "small payloads are untouched");
+
+// A long run keeps its tool cards when the stored timeline is too big.
+const manySteps = Array.from({ length: 30 }, (_, index) => ({ id: "s" + index, label: "step ".repeat(60), status: "done" as const, startedAt: index, durationMs: 5 }));
+const bigStored = prepareProgressForStorage({ lang: "en", steps: manySteps, toolEvents: [running, verifying, done] });
+assert.ok(bigStored && (bigStored.toolEvents?.length ?? 0) > 0, "tool events survive size trimming");
 
 console.log("Tool-call trust checks passed: nonce-bound markers, strict event schema, reload persistence.");

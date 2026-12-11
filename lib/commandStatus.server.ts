@@ -73,6 +73,8 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
   try {
     const github = await getGithubContext(userId, job.repo_full_name);
     let run: any = null;
+    // Only a successful run-list answer may conclude that "no run exists": a 5xx/rate-limit says nothing.
+    let runListOk = false;
     if (job.workflow_run_id) {
       const fetched = await githubJson(`https://api.github.com/repos/${github.repo}/actions/runs/${job.workflow_run_id}`, github.token);
       if (fetched.response.ok) run = fetched.payload;
@@ -85,6 +87,7 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
         (job as any).last_error = "GitHub status tracking requires Actions: read permission on this repository.";
         return job;
       }
+      runListOk = fetched.response.ok;
       const runs = Array.isArray(fetched.payload?.workflow_runs) ? fetched.payload.workflow_runs : [];
       run = runs.find((item: any) => item.display_title === `KYVORIX Environment ${id}` || item.name === `KYVORIX Environment ${id}` || String(item.display_title ?? "").includes(id)) ?? null;
     }
@@ -136,7 +139,7 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
       };
       await admin.from("command_execution_jobs").update(update).eq("id", id).eq("user_id", userId);
       Object.assign(job, update);
-    } else if (!job.workflow_run_id && job.status === "queued" && isStaleUnmatchedJob(job.created_at)) {
+    } else if (runListOk && !job.workflow_run_id && job.status === "queued" && isStaleUnmatchedJob(job.created_at)) {
       // The workflow run never showed up (dispatch lost, workflow disabled, run list rolled over). Without this
       // the job would sit in "queued" forever and keep occupying one of the user's concurrent-task slots.
       const now = new Date().toISOString();

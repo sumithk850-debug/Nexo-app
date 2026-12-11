@@ -55,6 +55,29 @@ function log(text) {
   enqueueLog(clean);
 }
 
+// A secret split across two output chunks would slip past a per-chunk mask. Output is therefore masked per
+// complete line; a line that never ends is released in pieces that keep the last 120 characters back.
+function lineLogger() {
+  let held = "";
+  return {
+    write(chunk) {
+      held += chunk;
+      const cut = held.lastIndexOf("\n");
+      if (cut >= 0) { log(held.slice(0, cut + 1)); held = held.slice(cut + 1); }
+      if (held.length > 4000) { log(held.slice(0, held.length - 120)); held = held.slice(held.length - 120); }
+    },
+    end() { if (held) { log(held); held = ""; } },
+  };
+}
+
+let currentChild = null;
+function stopCurrentChild() {
+  const child = currentChild;
+  if (!child || child.exitCode !== null) return;
+  try { child.kill("SIGTERM"); } catch (error) { /* already gone */ }
+  setTimeout(() => { try { if (child.exitCode === null) child.kill("SIGKILL"); } catch (error) { /* already gone */ } }, 5000).unref();
+}
+
 function step(name, command, status, conclusion) {
   if (!callbackUrl) return;
   queue.push({ type: "step", name: name.slice(0, 120), command: String(command || "").slice(0, 300), status, conclusion });
@@ -73,7 +96,7 @@ function flush() {
           signal: AbortSignal.timeout(10000),
         });
         // 410: the user cancelled this task in KYVORIX. Nothing further may run.
-        if (response.status === 410) { cancelledByServer = true; queue.length = 0; return; }
+        if (response.status === 410) { cancelledByServer = true; queue.length = 0; stopCurrentChild(); return; }
       } catch (error) {
         // Live output is best-effort; the run itself must never fail because of it.
         process.stdout.write("[live output delivery failed: " + (error && error.message ? error.message : "unknown") + "]\n");
@@ -91,11 +114,14 @@ function exec(file, args, display, stdoutFile) {
     let fd = null;
     if (stdoutFile) fd = fs.openSync(stdoutFile, "w");
     const child = spawn(file, args, { env: childEnv, cwd: process.cwd(), stdio: ["ignore", fd === null ? "pipe" : fd, "pipe"] });
-    if (fd === null) { child.stdout.setEncoding("utf8"); child.stdout.on("data", (chunk) => log(chunk)); }
+    currentChild = child;
+    const out = lineLogger();
+    const err = lineLogger();
+    if (fd === null) { child.stdout.setEncoding("utf8"); child.stdout.on("data", (chunk) => out.write(chunk)); }
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => log(chunk));
+    child.stderr.on("data", (chunk) => err.write(chunk));
     child.on("error", (error) => { if (fd !== null) fs.closeSync(fd); log("Could not start " + file + ": " + error.message + "\n"); resolve(127); });
-    child.on("close", (code) => { if (fd !== null) fs.closeSync(fd); resolve(code === null ? 128 : code); });
+    child.on("close", (code) => { out.end(); err.end(); if (currentChild === child) currentChild = null; if (fd !== null) fs.closeSync(fd); resolve(code === null ? 128 : code); });
   });
 }
 

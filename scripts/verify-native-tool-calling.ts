@@ -1,6 +1,9 @@
 import { echoAssistantToolCalls, isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "../lib/nativeToolParsing";
 import { buildToolDocumentationContext, getToolDocumentation } from "../lib/toolDocumentation";
-import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
+import { validateToolCall, verifyToolResult, verificationStatus } from "../lib/toolCallGuard";
+import { shouldForceFirstTool } from "../lib/toolChoicePolicy";
+import { toGeminiProperty } from "../lib/toolSchemaAdapters";
+import { getModelToolCapability, isKnownToolModel } from "../lib/modelToolCapabilities";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -63,7 +66,7 @@ assert.ok(!/name:\s*"(?:github_commit|github_create_file|supabase_execute_sql|ve
 
 assert.ok(route.includes('import { runNativeToolLoop } from "@/lib/nativeTools.server"'), "Chat route must wire the native tool loop");
 assert.ok(route.includes("await runNativeToolLoop("), "Chat route must run the native tool loop");
-assert.ok(route.includes("signal: request.signal"), "Chat route must propagate request cancellation into native tools.");
+assert.ok(route.includes("signal: req.signal"), "Chat route must propagate request cancellation into native tools.");
 assert.ok(!route.includes("maxRounds: 3"), "Chat route must defer to the shared per-model round budget.");
 assert.ok(route.includes("groqApiKey,"), "Chat route must pass the server-side Groq key into the native tool loop");
 assert.ok(route.includes("systemPrompt += nativeToolResult.contextBlock"), "Verified tool results must be supplied to final generation");
@@ -165,3 +168,13 @@ assert.equal(echoed.tool_calls[3].function.arguments, "{\"path\":\"d.ts\"}", "Ea
 // Empty argument strings are valid "no arguments" calls, not malformed ones.
 assert.equal(parseOpenRouterToolCalls({ choices: [{ message: { tool_calls: [{ id: "x", function: { name: "t", arguments: "" } }] } }] })[0].validArguments, true);
 console.log("Parallel tool-call id checks passed.");
+
+// Tool Brain Rev2: conditional first-call forcing, constrained provider schemas, and explicit partial evidence.
+assert.equal(shouldForceFirstTool("hello"), false);
+assert.equal(shouldForceFirstTool("read https://example.com"), true);
+assert.equal(shouldForceFirstTool("anything", { commandIntent: true }), true);
+assert.deepEqual(toGeminiProperty({ type: "array", items: { type: "number" } }), { type: "ARRAY", items: { type: "NUMBER" } });
+assert.equal(isKnownToolModel("craft-v5"), true);
+assert.equal(getModelToolCapability("new-model").maxCalls, 4);
+assert.equal(verificationStatus("github_read_file", { ok: true, repository: "o/r", path: "a", content: "x", hasMore: true }), "partial");
+console.log("Tool Brain Rev2 compatibility checks passed.");

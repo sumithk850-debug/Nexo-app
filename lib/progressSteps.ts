@@ -502,7 +502,14 @@ export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null
   const headline = snapshot.headline;
   const thoughtSummary = snapshot.thoughtSummary;
   const toolEvents = snapshot.toolEvents;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents?.length ? { toolEvents } : {}) });
+  let events = toolEvents;
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}) });
+  // Tool cards matter more than the oldest timeline steps: shrink the event list first (details, then oldest
+  // events) so a long run never loses its cards on reload.
+  if (events?.length && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
+    events = events.map((event) => ({ ...event, details: undefined }));
+    while (events.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) events = events.slice(1);
+  }
   // Preserve the opening context and newest steps when an unusually long timeline must be bounded.
   while (steps.length > 1 && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {
     if (steps.length > 12) steps = [...steps.slice(0, 4), ...steps.slice(5)];

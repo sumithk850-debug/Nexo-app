@@ -33,8 +33,15 @@ const CAPABILITIES: Record<string, ModelToolCapability> = {
   "craft-v4": { ...DEFAULT_CAPABILITY, modelId: "craft-v4", displayName: "Craft V4", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 22_000, maxResultChars: 12_000 },
 };
 
+/** Unknown models may use tools conservatively, never with the full verified-model budget. */
+const UNKNOWN_MODEL_CAPABILITY: ModelToolCapability = { ...DEFAULT_CAPABILITY, maxRounds: 2, maxCalls: 4, maxDocumentationChars: 12_000, maxResultChars: 8_000 };
+
+export function isKnownToolModel(modelId: string | undefined): boolean {
+  return Boolean(modelId && CAPABILITIES[modelId]);
+}
+
 export function getModelToolCapability(modelId: string | undefined): ModelToolCapability {
-  return CAPABILITIES[modelId ?? ""] ?? { ...DEFAULT_CAPABILITY, supportsToolCalling: false, maxRounds: 1, maxCalls: 0, modelId: modelId ?? DEFAULT_CAPABILITY.modelId };
+  return CAPABILITIES[modelId ?? ""] ?? { ...UNKNOWN_MODEL_CAPABILITY, modelId: modelId ?? UNKNOWN_MODEL_CAPABILITY.modelId };
 }
 
 export function getRegisteredToolCapabilityIds(): string[] {

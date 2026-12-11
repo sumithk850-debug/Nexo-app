@@ -79,7 +79,13 @@ export function validateToolCall(definition: ToolDefinitionLike, rawArgs: unknow
   for (const [key, value] of Object.entries(args)) if (key in properties) validateValue(value, properties[key], key, errors);
   return { valid: errors.length === 0, args, errors };
 }
-export interface ToolVerificationResult { verified: boolean; summary: string; completeness: "complete" | "partial" | "unknown" | "failed"; }
+export interface ToolVerificationResult { verified: boolean; partial?: boolean; summary: string; completeness: "complete" | "partial" | "unknown" | "failed"; }
+
+/** Result state used by model context and action cards. */
+export function verificationStatus(toolName: string, result: unknown): "verified" | "partial" | "failed" {
+  const check = verifyToolResult(toolName, result);
+  return !check.verified ? "failed" : check.partial ? "partial" : "verified";
+}
 const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boolean> = {
   web_fetch_url: r => typeof r.url === "string" && typeof r.content === "string" && r.content.trim().length > 0,
   tavily_web_research: r => typeof r.query === "string" && Array.isArray(r.sources),
@@ -103,6 +109,11 @@ export function verifyToolResult(toolName: string, result: unknown): ToolVerific
   if (result.ok === false || typeof result.error === "string") return { verified: false, summary: typeof result.error === "string" ? result.error.slice(0, 240) : "The tool reported an error.", completeness: "failed" };
   const check = EVIDENCE_CHECKS[toolName];
   if (!check || !check(result)) return { verified: false, summary: "Required evidence is missing or this tool has no registered verifier.", completeness: "unknown" };
-  if (result.truncated === true || result.hasMore === true || result.partial === true) return { verified: false, summary: "The tool returned bounded or partial evidence; it is not a complete verification.", completeness: "partial" };
+  const incomplete = result.truncated === true || result.hasMore === true || result.partial === true
+    || (Array.isArray(result.incompletePaths) && result.incompletePaths.length > 0)
+    || (toolName === "kyvorix_get_development_task_status" && result.finished === false);
+  if (incomplete) return { verified: true, partial: true, summary: toolName === "kyvorix_get_development_task_status" && result.finished === false
+    ? "The task is still running: this is a progress snapshot, not a final result."
+    : "The tool returned genuine but incomplete (shortened or paged) evidence.", completeness: "partial" };
   return { verified: true, summary: "The tool returned complete structured evidence that passed the server verification guard.", completeness: "complete" };
 }

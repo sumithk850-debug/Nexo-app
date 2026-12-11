@@ -24,6 +24,8 @@ export const KNOWN_TOOL_NAMES = [
   "supabase_read_rows",
   "vercel_list_projects",
   "vercel_list_deployments",
+  "kyvorix_run_development_tasks",
+  "kyvorix_get_development_task_status",
 ] as const;
 
 const TOOL_NAME_ALTERNATION = KNOWN_TOOL_NAMES.join("|");

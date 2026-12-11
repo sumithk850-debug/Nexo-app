@@ -176,6 +176,11 @@ assert.match(result.log, /Retrying once with a regular install/);
 assert.equal(readFileSync(join(dir, "package-lock.json"), "utf8"), staleLock, "the lockfile is restored after the retry");
 assert.equal(result.code, 0, result.stdout);
 
+// 6c. A token split across two output chunks is still masked.
+result = await runStepIn(dir, { KYVORIX_TASKS: "command", KYVORIX_COMMAND: "printf 'ghp_abcdefghijklmnop'; sleep 0.4; printf 'qrstuvwxyz0123456789 done\\n'" });
+assert.ok(!(result.log + result.stdout).includes("ghp_abcdefghijklmnopqrstuvwxyz0123456789"), "a token split across chunks is masked");
+assert.match(result.log + result.stdout, /\*\*\* done/);
+
 // 7d. A project that pins an old Node does not break the orchestrator (checked structurally: it runs with its own node).
 assert.ok(environment.steps.some((item) => item.name === "Set up Node.js for the project"), "the project's own Node version is set up separately");
 

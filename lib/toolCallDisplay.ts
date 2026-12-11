@@ -90,7 +90,9 @@ export function sanitizeActionEvents(raw: unknown, max = 24): ActionEvent[] {
  * header, never in the prompt), so text written by the model can never pass for a real tool event.
  */
 export function createToolCallStreamMarker(events: readonly ActionEvent[], nonce: string): string {
-  return `<kyvorix-action>${JSON.stringify({ n: nonce, e: events.slice(0, 12) })}</kyvorix-action>`;
+  // Targets and summaries come from model arguments: a literal "</kyvorix-action>" inside them must not end the marker early.
+  const body = JSON.stringify({ n: nonce, e: events.slice(0, 12) }).replace(/</g, "\\u003c");
+  return `<kyvorix-action>${body}</kyvorix-action>`;
 }
 
 export function consumeToolCallStreamMarkers(text: string, nonce: string | null | undefined): {
@@ -119,4 +121,36 @@ export function consumeToolCallStreamMarkers(text: string, nonce: string | null 
     return "";
   });
   return { content, events, pending: "" };
+}
+
+function clipStrings(value: unknown, max: number): unknown {
+  if (typeof value === "string") return value.length > max ? value.slice(0, max) : value;
+  if (Array.isArray(value)) return value.map((item) => clipStrings(item, max));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, clipStrings(item, max)]));
+  }
+  return value;
+}
+
+/**
+ * Serializes a list for a response header. Servers and proxies reject a response whose headers are too large,
+ * which would lose the whole answer, so the list is shrunk until it fits: first long strings are clipped,
+ * then the oldest entries are dropped. The same data also travels through the response stream.
+ */
+export function encodeHeaderJson(items: readonly unknown[], maxEncodedChars = 4_000): string {
+  const attempts: unknown[][] = [
+    [...items],
+    items.map((item) => clipStrings(item, 160)) as unknown[],
+  ];
+  for (const attempt of attempts) {
+    const encoded = encodeURIComponent(JSON.stringify(attempt));
+    if (encoded.length <= maxEncodedChars) return encoded;
+  }
+  let kept = attempts[1];
+  while (kept.length > 0) {
+    kept = kept.slice(1);
+    const encoded = encodeURIComponent(JSON.stringify(kept));
+    if (encoded.length <= maxEncodedChars) return encoded;
+  }
+  return encodeURIComponent("[]");
 }

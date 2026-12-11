@@ -19,6 +19,12 @@ const WEAK = new RegExp("^" + PAD + "(?:yes|yep|yeah|yup|yea|ok|okay|sure|y|ඔ�
 const MAX_REPLY_CHARS = 300;
 const MAX_WEAK_CHARS = 40;
 
+/** A negation shortly before the permission words turns "approved" into "not approved". */
+const NEGATED_BEFORE = /(?:\b(?:not|no|never|without|haven'?t|hasn'?t|won'?t|can'?t|cannot|isn'?t|wasn'?t|didn'?t)\b|නැහැ|නෑ|එපා)[^.!?\n]*$/i;
+
+/** The user is changing the request instead of simply allowing the one that was shown. */
+const CHANGES_REQUEST = /\b(?:instead|rather|but|however|except|change|actually|different)\b|--[a-z]|&&|`|වෙනුවට|නමුත්|වෙනස් කර/i;
+
 export function classifyApprovalReply(text: unknown): ApprovalReply {
   if (typeof text !== "string") return "unclear";
   const value = text.trim();
@@ -27,7 +33,13 @@ export function classifyApprovalReply(text: unknown): ApprovalReply {
   // A question ("can you run it?") is not permission.
   if (/\?\s*$/.test(value)) return "unclear";
   if (value.length <= MAX_WEAK_CHARS && WEAK.test(value)) return "approve";
-  return STRONG.test(value) ? "approve" : "unclear";
+  const strong = STRONG.exec(value);
+  if (!strong) return "unclear";
+  // "not approved", "I haven't confirmed": the permission words are there, the permission is not.
+  if (NEGATED_BEFORE.test(value.slice(Math.max(0, strong.index - 30), strong.index))) return "refuse";
+  // "run it with --verbose instead" is a different command, not a yes to the one that was shown.
+  if (CHANGES_REQUEST.test(value)) return "unclear";
+  return "approve";
 }
 
 export function isApprovalReply(text: unknown): boolean {

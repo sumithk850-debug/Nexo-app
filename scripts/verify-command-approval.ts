@@ -4,8 +4,8 @@ import { normalizeCommandText, normalizePushBranch, normalizePushMessage, requir
 
 const approve = ["yes", "Yes!", "yes please", "ok", "okay", "sure", "go ahead", "Go ahead and run it", "run it", "approved", "I give you permission", "I give permission, run it",
   "ඔව්", "ඔව් ඔව්", "හරි", "හොඳයි", "අවසරය දෙනවා", "අවසර දෙනවා, run කරන්න", "අවසරය තියෙනවා ඉදිරියට", "ඉදිරියට යන්න", "රන් කරන්න", "push කරන්න", "ඔව් අවසරය දෙනවා"];
-const refuse = ["no", "No, don't run it", "don't", "cancel", "stop", "wait", "not yet", "එපා", "නැහැ", "නෑ, එපා", "ටිකක් ඉන්න", "run කරන්න එපා", "do not run it", "yes but cancel"];
-const unclear = ["", "   ", "can you run it?", "what will this do?", "මොකද්ද මේ command එක?", "ඒක කරන්න පුළුවන්ද?", "tell me more", "run the tests for my repo", "okay so what does rm -rf do in general, explain the flags and what happens in linux when we use it with sudo please give examples",
+const refuse = ["no", "No, don't run it", "don't", "cancel", "stop", "wait", "not yet", "එපා", "නැහැ", "නෑ, එපා", "ටිකක් ඉන්න", "run කරන්න එපා", "do not run it", "yes but cancel", "not approved", "I have not approved this", "I haven't confirmed"];
+const unclear = ["run it with --verbose instead", "yes but use npm ci instead", "run it && rm -rf /", "", "   ", "can you run it?", "what will this do?", "මොකද්ද මේ command එක?", "ඒක කරන්න පුළුවන්ද?", "tell me more", "run the tests for my repo", "okay so what does rm -rf do in general, explain the flags and what happens in linux when we use it with sudo please give examples",
   "හරියට වැඩ කරනවද බලන්න", "ok " + "x".repeat(400)];
 
 for (const text of approve) assert.equal(classifyApprovalReply(text), "approve", `approve: ${text}`);
