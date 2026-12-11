@@ -29,7 +29,7 @@ import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { buildCommandCapabilityContext } from "@/lib/commandCapability.server";
 import { getTodayNewsContext, isDailyNewsRequest } from "@/lib/news.server";
 import { consumeCraftV5Tokens, requireCraftV5Access } from "@/lib/craftV5Trial.server";
-import { createToolCallStreamMarker, getToolDisplayLabel } from "@/lib/toolCallDisplay";
+import { createToolCallStreamMarker, encodeHeaderJson, getToolDisplayLabel } from "@/lib/toolCallDisplay";
 import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@/lib/progressStream.server";
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
@@ -1294,7 +1294,6 @@ Structure your review with clear sections and use code examples where helpful.`;
       openRouterApiKey,
       geminiApiKey,
       groqApiKey,
-      maxRounds: 3,
       webResearchAlreadyDone: Boolean(webResearchContext),
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
@@ -1915,16 +1914,12 @@ Structure your review with clear sections and use code examples where helpful.`;
           "text/plain; charset=utf-8",
         "Cache-Control":
           "no-cache",
-        "X-Kyvorix-Verified-Reads":
-          encodeURIComponent(
-            JSON.stringify(
-              verifiedGithubReadPaths
-            )
-          ),
-        "X-Kyvorix-GitHub-Activities": encodeURIComponent(JSON.stringify(nativeToolResult.githubActivities ?? [])),
-        "X-Kyvorix-Action-Events": encodeURIComponent(JSON.stringify(nativeToolResult.actionEvents ?? [])),
+        // Every header is size-capped: an oversized header would make the whole response fail.
+        "X-Kyvorix-Verified-Reads": encodeHeaderJson(verifiedGithubReadPaths, 2_500),
+        "X-Kyvorix-GitHub-Activities": encodeHeaderJson(nativeToolResult.githubActivities ?? [], 3_500),
+        "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24), 4_500),
         "X-Kyvorix-Marker-Nonce": toolMarkerNonce,
-        "X-Kyvorix-Token-Requests": encodeURIComponent(JSON.stringify(nativeToolResult.tokenRequests ?? [])),
+        "X-Kyvorix-Token-Requests": encodeHeaderJson(nativeToolResult.tokenRequests ?? [], 1_500),
       },
     });
   } catch (err) {

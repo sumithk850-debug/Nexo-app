@@ -419,6 +419,17 @@ export async function queueCommandExecutionForUser(input: {
     ({ data: job, error: insertError } = await admin.from("command_execution_jobs").insert(jobRow).select(columns).single());
   }
 
+  if (insertError?.code === "23505" && idempotencyKey) {
+    // Two identical requests raced: the other one won. Return its job instead of reporting a failure.
+    const { data: winner } = await admin
+      .from("command_execution_jobs")
+      .select("id,status,workflow_url,created_at")
+      .eq("user_id", input.userId)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+    if (winner) return { job: winner, reused: true, runner: null };
+  }
+
   if (insertError || !job) {
     console.error("[command-execution:create]", insertError?.message ?? "No row returned");
     throw new CommandExecutionError(insertError?.code === "23505"

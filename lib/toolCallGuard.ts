@@ -2,6 +2,12 @@ export interface ToolPropertyLike {
   type: string;
   description?: string;
   items?: { type: string };
+  /** Optional JSON-Schema constraints, enforced by the server whatever the provider does. */
+  enum?: Array<string | number>;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
 }
 
 export interface ToolDefinitionLike {
@@ -73,13 +79,32 @@ export function validateToolCall(definition: ToolDefinitionLike, rawArgs: unknow
     if (property.type === "array" && property.items?.type === "string" && !(value as unknown[]).every((item) => typeof item === "string")) {
       errors.push(`Argument ${name} must contain only strings.`);
     }
+    if (property.enum && property.enum.length > 0 && !property.enum.includes(value as string | number)) {
+      errors.push(`Argument ${name} must be one of: ${property.enum.join(", ")}.`);
+    }
+    if (property.type === "number" && typeof value === "number") {
+      if (typeof property.minimum === "number" && value < property.minimum) errors.push(`Argument ${name} must be at least ${property.minimum}.`);
+      if (typeof property.maximum === "number" && value > property.maximum) errors.push(`Argument ${name} must be at most ${property.maximum}.`);
+    }
+    if (property.type === "string" && typeof value === "string") {
+      if (typeof property.minLength === "number" && value.length < property.minLength) errors.push(`Argument ${name} must have at least ${property.minLength} characters.`);
+      if (typeof property.maxLength === "number" && value.length > property.maxLength) errors.push(`Argument ${name} must have at most ${property.maxLength} characters.`);
+    }
   }
   return { valid: errors.length === 0, args, errors };
 }
 
 export interface ToolVerificationResult {
   verified: boolean;
+  /** True when the evidence is genuine but incomplete (shortened, more pages/files exist). Never a full verification. */
+  partial?: boolean;
   summary: string;
+}
+
+/** Result state used in model context and cards: "verified" | "partial" | "failed". */
+export function verificationStatus(toolName: string, result: unknown): "verified" | "partial" | "failed" {
+  const check = verifyToolResult(toolName, result);
+  return !check.verified ? "failed" : check.partial ? "partial" : "verified";
 }
 
 export function verifyToolResult(toolName: string, result: unknown): ToolVerificationResult {
@@ -101,11 +126,21 @@ export function verifyToolResult(toolName: string, result: unknown): ToolVerific
     supabase_read_rows: () => isRecord(result.project) && typeof result.table === "string" && Array.isArray(result.rows),
     vercel_list_projects: () => Array.isArray(result.projects),
     vercel_list_deployments: () => isRecord(result.project) && Array.isArray(result.deployments),
+    tavily_web_research: () => typeof result.query === "string" && Array.isArray(result.sources),
+    kyvorix_run_development_tasks: () => isRecord(result.job) && typeof result.job.id === "string",
+    kyvorix_get_development_task_status: () => isRecord(result.job) && typeof result.job.id === "string" && Array.isArray(result.steps),
   };
   const check = evidenceChecks[toolName];
-  if (check && !check()) return { verified: false, summary: "The provider responded, but the required evidence fields were missing." };
-  if (result.truncated === true) {
-    return { verified: true, summary: "The tool returned a successful but bounded/truncated result." };
+  // Fail closed: a tool with no evidence contract can never be reported as verified.
+  if (!check) return { verified: false, summary: "This tool has no evidence contract, so its result cannot be treated as verified." };
+  if (!check()) return { verified: false, summary: "The provider responded, but the required evidence fields were missing." };
+  const incomplete = result.truncated === true || result.hasMore === true
+    || (Array.isArray(result.incompletePaths) && result.incompletePaths.length > 0)
+    || (toolName === "kyvorix_get_development_task_status" && result.finished === false);
+  if (incomplete) {
+    return { verified: true, partial: true, summary: toolName === "kyvorix_get_development_task_status" && result.finished === false
+      ? "The task is still running: this is a progress snapshot, not a final result."
+      : "The tool returned genuine but incomplete (shortened or paged) evidence." };
   }
   return { verified: true, summary: "The tool returned a structured result that passed the server verification guard." };
 }

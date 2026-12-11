@@ -40,6 +40,12 @@ export async function createApprovalRequest(admin: Admin, input: {
 }): Promise<string> {
   const id = randomUUID();
   const now = Date.now();
+  // Only the request the user is being asked about may ever be confirmed: an older unanswered one
+  // (for example proposed by text the model read on a webpage) is closed the moment a new one is made.
+  await admin.from("command_approval_requests")
+    .update({ consumed_at: new Date(now).toISOString() })
+    .eq("user_id", input.userId)
+    .is("consumed_at", null);
   const { error } = await admin.from("command_approval_requests").insert({
     id,
     user_id: input.userId,

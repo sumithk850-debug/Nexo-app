@@ -1630,7 +1630,8 @@ export default function ChatPage() {
         prev.map((m) => (m.id === assistantId && m.content !== accumulated ? { ...m, content: accumulated } : m))
       );
       if (actionEvents.length > 0) {
-        setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents } : m));
+        // Merge by action id: the header may hold fewer events than the live stream already delivered.
+        setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: latestActionEvents([...(m.actionEvents ?? []), ...actionEvents]) } : m));
       }
 
       if (
