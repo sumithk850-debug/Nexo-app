@@ -45,8 +45,8 @@ assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server
 assert.ok(tools.includes("readPublicPage(url, context.signal)") && readFileSync("lib/urlReader.server.ts", "utf8").includes('signal?.addEventListener("abort", abortFromCaller'), "Public page fetches must inherit request cancellation.");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
 assert.ok(tools.includes("call.validArguments ? call.args : null"), "Malformed provider arguments must be rejected before execution");
-assert.ok(tools.includes('functionCallingConfig: { mode: "AUTO" }'), "Gemini must allow the model to choose whether a tool call is needed.");
-assert.ok(tools.includes('tool_choice: "auto"'), "OpenRouter must allow the model to choose whether a tool call is needed.");
+assert.ok(tools.includes('functionCallingConfig: { mode: forced ? "ANY" : "AUTO" }'), "Gemini must force a tool only for explicit operation intent.");
+assert.ok(tools.includes('tool_choice: forced ? "required" : "auto"'), "OpenRouter must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
 assert.ok(tools.includes("directFileOperation") && tools.includes("integrationTarget && explicitOperation"), "Native tools must require a clear file or connected-integration operation rather than ordinary mentions.");
 assert.ok(tools.includes("FINAL-ANSWER COMPLETION RULE"), "Tool results must instruct the final model to answer in the same request.");
