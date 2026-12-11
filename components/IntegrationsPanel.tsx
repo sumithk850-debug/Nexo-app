@@ -26,8 +26,8 @@ interface IntegrationStatus {
     canWrite: boolean;
     selectedRepo: string | null;
   };
-  vercel: { connected: boolean; username: string | null };
-  supabase: { connected: boolean; username: string | null };
+  vercel: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
+  supabase: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
 }
 
 interface IntegrationsPanelProps {
@@ -40,8 +40,8 @@ interface IntegrationsPanelProps {
 
 const INITIAL_STATUS: IntegrationStatus = {
   github: { connected: false, username: null, canWrite: false, selectedRepo: null },
-  vercel: { connected: false, username: null },
-  supabase: { connected: false, username: null },
+  vercel: { connected: false, username: null, state: "disconnected" },
+  supabase: { connected: false, username: null, state: "disconnected" },
 };
 
 interface VercelProject {
@@ -81,8 +81,9 @@ interface ApprovalState {
   error: string | null;
 }
 
-function StatusBadge({ connected, enabled }: { connected: boolean; enabled?: boolean }) {
-  const isOn = connected && enabled !== false;
+function StatusBadge({ connected, enabled, state }: { connected: boolean; enabled?: boolean; state?: string }) {
+  const isOn = connected && enabled !== false && (!state || state === "connected");
+  const label = state === "expired" ? "Reconnect" : state === "permission_missing" ? "Permission missing" : state === "provider_unavailable" ? "Unavailable" : state === "no_projects" ? "No projects" : isOn ? "Connected" : connected ? "Paused" : "Not connected";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -90,7 +91,7 @@ function StatusBadge({ connected, enabled }: { connected: boolean; enabled?: boo
       }`}
     >
       {isOn ? <CheckCircle2 className="h-3 w-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-      {isOn ? "Connected" : connected ? "Paused" : "Not connected"}
+      {label}
     </span>
   );
 }
@@ -130,6 +131,14 @@ function vercelCallbackError(reason: string | null): string {
       return "The secure Vercel sign-in session expired or was interrupted. Please select Connect Vercel account again and complete it in the same browser.";
     case "not_configured":
       return "Vercel OAuth credentials are not configured on the server.";
+    case "provider_denied":
+      return "Vercel authorization was declined. You can start the connection again when ready.";
+    case "redirect_mismatch":
+      return "The Vercel callback URL does not match the configured app URL. Please contact the app administrator.";
+    case "refresh_token_missing":
+      return "Vercel did not issue a refresh token. Check the OAuth app permissions and reconnect.";
+    case "cancelled":
+      return "The Vercel connection was interrupted. Please try again.";
     default:
       return "Connecting to Vercel failed. Please try again.";
   }
@@ -143,6 +152,14 @@ function supabaseCallbackError(reason: string | null): string {
       return "Supabase did not return a valid access token. Please try connecting again.";
     case "missing_code":
       return "The Supabase authorization did not complete. Please try connecting again.";
+    case "provider_denied":
+      return "Supabase authorization was declined. You can start the connection again when ready.";
+    case "redirect_mismatch":
+      return "The Supabase callback URL does not match the configured app URL. Please contact the app administrator.";
+    case "refresh_token_missing":
+      return "Supabase did not issue a refresh token. Check the OAuth app permissions and reconnect.";
+    case "cancelled":
+      return "The Supabase connection was interrupted. Please try again.";
     default:
       return "Connecting to Supabase failed. Please try again.";
   }
@@ -860,7 +877,7 @@ export function IntegrationsPanel({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-sm font-semibold text-ink">Vercel</h3>
-                  <StatusBadge connected={status.vercel.connected} />
+                  <StatusBadge connected={status.vercel.connected} state={status.vercel.state} />
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                   Deployments, build output, and project status from your Vercel account. Promotion to production requires approval.
@@ -1008,7 +1025,7 @@ export function IntegrationsPanel({
                 disabled={!userId}
                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan/10 py-2 text-xs font-semibold text-cyan transition hover:bg-cyan/20 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <LogIn className="h-3.5 w-3.5" /> Connect Vercel account
+                <LogIn className="h-3.5 w-3.5" /> {status.vercel.state === "expired" || status.vercel.state === "permission_missing" ? "Reconnect Vercel" : "Connect Vercel account"}
               </button>
             )}
           </article>
@@ -1021,7 +1038,7 @@ export function IntegrationsPanel({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-sm font-semibold text-ink">Supabase</h3>
-                  <StatusBadge connected={status.supabase.connected} />
+                  <StatusBadge connected={status.supabase.connected} state={status.supabase.state} />
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                   Browse your project schema and tables. Every SQL statement requires your explicit approval before running.

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { encryptIntegrationToken, decryptIntegrationToken } from "@/lib/integrationToken.server";
+import { encryptIntegrationToken } from "@/lib/integrationToken.server";
+import { getSupabaseConnection } from "@/lib/supabaseClient.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 
 export const runtime = "nodejs";
@@ -24,45 +25,23 @@ export async function GET(req: NextRequest) {
   const verified = await requireVerifiedUser(req, userId);
   if (verified.response) return verified.response;
 
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from("supabase_connections")
-    .select("supabase_username, access_token")
-    .eq("user_id", verified.user.id)
-    .maybeSingle();
-
-  // Integration status represents a real per-user connection only. A global
-  // service token must never make another account appear connected.
-  let token: string | null = null;
-  let username: string | null = null;
   try {
-    if (data?.access_token) {
-      token = decryptIntegrationToken(data.access_token);
-      username = data.supabase_username ?? null;
-    }
-  } catch {
-    token = null;
+    const connection = await getSupabaseConnection(verified.user.id, { signal: req.signal });
+    if (!connection) return Response.json({ connected: false, reason: "reauthorization_required" }, { status: 200 });
+    const res = await fetch("https://api.supabase.com/v1/projects", {
+      headers: { Authorization: `Bearer ${connection.accessToken}` },
+      signal: req.signal,
+      cache: "no-store",
+    });
+    if (res.status === 401) return Response.json({ connected: false, reason: "reauthorization_required" }, { status: 200 });
+    if (!res.ok) return Response.json({ connected: false, reason: res.status === 403 ? "permission_missing" : "provider_unavailable" }, { status: 200 });
+    const projects = await res.json().catch(() => []);
+    const username = connection.username ?? (Array.isArray(projects) && typeof projects[0]?.name === "string" ? projects[0].name : null);
+    return Response.json({ connected: true, username });
+  } catch (error) {
+    if (req.signal.aborted || (error instanceof Error && error.name === "AbortError")) return new Response(null, { status: 499 });
+    return Response.json({ connected: false, reason: "provider_unavailable" }, { status: 200 });
   }
-
-  let connected = false;
-  if (token) {
-    try {
-      const res = await fetch("https://api.supabase.com/v1/projects", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        connected = true;
-        if (!username) {
-          const projects = (await res.json()) as Array<{ id: string; name?: string }> | undefined;
-          if (projects?.length) username = projects[0].name ?? null;
-        }
-      }
-    } catch {
-      connected = false;
-    }
-  }
-
-  return new Response(JSON.stringify({ connected, username }), { status: 200 });
 }
 
 export async function POST(req: NextRequest) {
@@ -81,8 +60,11 @@ export async function POST(req: NextRequest) {
   try {
     const res = await fetch("https://api.supabase.com/v1/projects", {
       headers: { Authorization: `Bearer ${token}` },
+      signal: req.signal,
+      cache: "no-store",
     });
     if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
       return new Response(
         JSON.stringify({ error: "This token was rejected by the Supabase Management API." }),
         { status: 401 }
@@ -90,7 +72,8 @@ export async function POST(req: NextRequest) {
     }
     const projects = (await res.json()) as Array<{ id: string; name?: string }> | undefined;
     username = projects?.[0]?.name ?? null;
-  } catch {
+  } catch (error) {
+    if (req.signal.aborted || (error instanceof Error && error.name === "AbortError")) return new Response(null, { status: 499 });
     return new Response(JSON.stringify({ error: "Could not verify this token." }), { status: 502 });
   }
 
@@ -102,6 +85,12 @@ export async function POST(req: NextRequest) {
         user_id: verified.user.id,
         supabase_username: username,
         access_token: encryptIntegrationToken(token),
+        refresh_token: null,
+        access_token_expires_at: null,
+        token_type: "Bearer",
+        token_scopes: null,
+        refresh_lease_id: null,
+        refresh_lease_until: null,
         connected_at: new Date().toISOString(),
       },
       { onConflict: "user_id" }

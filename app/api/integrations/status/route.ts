@@ -12,6 +12,9 @@ import {
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
+import { getVercelConnection, getSupabaseConnection, IntegrationTokenError } from "@/lib/integrationTokenLifecycle.server";
+import { listAccessibleVercelProjects, VercelApiError } from "@/lib/vercelClient.server";
+import { SupabaseClient, SupabaseApiError } from "@/lib/supabaseClient.server";
 
 export const runtime = "nodejs";
 
@@ -76,17 +79,12 @@ export async function GET(req: NextRequest) {
     : { connected: false, username: null, canWrite: false, selectedRepo: null };
 
   const vercel = userId
-    ? await checkVercelConnection(userId)
-    : { connected: Boolean(process.env.VERCEL_TOKEN), username: null };
+    ? await checkVercelConnection(userId, req.signal)
+    : { connected: false, username: null, state: "disconnected" as const };
 
   const supabase = userId
-    ? await checkSupabaseConnection(userId)
-    : {
-        connected: Boolean(
-          process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-        ),
-        username: null,
-      };
+    ? await checkSupabaseConnection(userId, req.signal)
+    : { connected: false, username: null, state: "disconnected" as const };
 
   const wikipedia = userId
     ? { enabled: await getWikipediaEnabled(userId) }
@@ -95,55 +93,45 @@ export async function GET(req: NextRequest) {
   return Response.json({ github, vercel, supabase, wikipedia });
 }
 
-async function checkVercelConnection(userId: string) {
-  const { data } = await getSupabaseAdmin()
-    .from("vercel_connections")
-    .select("vercel_username, access_token")
-    .eq("user_id", userId)
-    .maybeSingle();
+type IntegrationHealthState = "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects";
 
-  if (!data?.access_token) return { connected: false, username: null as string | null };
+function healthFromError(error: unknown): IntegrationHealthState {
+  if (error instanceof IntegrationTokenError) {
+    if (error.code === "not_connected") return "disconnected";
+    if (error.code === "reauthorization_required") return "expired";
+    if (error.code === "cancelled") throw error;
+    return "provider_unavailable";
+  }
+  const status = error instanceof VercelApiError || error instanceof SupabaseApiError ? error.status : 0;
+  if (status === 401) return "expired";
+  if (status === 403) return "permission_missing";
+  return "provider_unavailable";
+}
 
+async function checkVercelConnection(userId: string, signal?: AbortSignal) {
+  let connection: Awaited<ReturnType<typeof getVercelConnection>> | null = null;
   try {
-    const token = decryptIntegrationToken(data.access_token);
-    const response = await fetch("https://api.vercel.com/login/oauth/userinfo", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    if (!response.ok) return { connected: false, username: null };
-    const info = await response.json();
-    return { connected: true, username: (info?.email as string | null) ?? data.vercel_username ?? null };
-  } catch {
-    return { connected: false, username: null };
+    connection = await getVercelConnection(userId, { signal });
+    const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, signal);
+    if (inventory.projects.length === 0 && inventory.inaccessibleScopes > 0) return { connected: false, username: connection.username, state: "permission_missing" as const };
+    return { connected: true, username: connection.username, state: inventory.projects.length === 0 ? "no_projects" as const : "connected" as const };
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    const state = healthFromError(error);
+    return { connected: state === "provider_unavailable" && Boolean(connection), username: connection?.username ?? null, state };
   }
 }
 
-async function checkSupabaseConnection(userId: string) {
-  let token: string | null = null;
+async function checkSupabaseConnection(userId: string, signal?: AbortSignal) {
+  let connection: Awaited<ReturnType<typeof getSupabaseConnection>> | null = null;
   try {
-    const connection = await getSupabaseAdmin()
-      .from("supabase_connections")
-      .select("access_token")
-      .eq("user_id", userId)
-      .maybeSingle();
-    token = connection.data?.access_token ? decryptIntegrationToken(connection.data.access_token) : null;
-  } catch {
-    return { connected: false, username: null as string | null };
-  }
-  if (!token) return { connected: false, username: null as string | null };
-
-  try {
-    const response = await fetch("https://api.supabase.com/v1/projects", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    if (!response.ok) return { connected: false, username: null };
-    const projects = (await response.json()) as Array<{ id: string; name?: string }> | undefined;
-    return {
-      connected: true,
-      username: (projects?.[0]?.name as string | null) ?? "kyvorix-app",
-    };
-  } catch {
-    return { connected: false, username: null };
+    connection = await getSupabaseConnection(userId, { signal });
+    const client = new SupabaseClient({ accessToken: connection.accessToken, userId, signal });
+    const projects = await client.listProjects() as Array<{ id?: string; name?: string }>;
+    return { connected: true, username: connection.username ?? (typeof projects[0]?.name === "string" ? projects[0].name : null), state: projects.length === 0 ? "no_projects" as const : "connected" as const };
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    const state = healthFromError(error);
+    return { connected: state === "provider_unavailable" && Boolean(connection), username: connection?.username ?? null, state };
   }
 }

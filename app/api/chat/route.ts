@@ -1298,6 +1298,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
         : undefined,
+      signal: req.signal,
     });
 
     if (nativeToolResult.usedTools.length > 0) {

@@ -80,7 +80,7 @@ async function run(emitThrows = false) {
   const events: Array<{ phase: string; operation: string; summary: string; actionId: string }> = [];
   const timeline: string[] = [];
   const result = await runNativeToolLoop({
-    provider: "openrouter", model: "m", systemPrompt: "s", userId: "u1", githubEnabled: true, openRouterApiKey: "k", maxRounds: 3,
+    provider: "openrouter", model: "m", capabilityModelId: "craft-v3", systemPrompt: "s", userId: "u1", githubEnabled: true, openRouterApiKey: "k", maxRounds: 3,
     messages: [{ role: "user", content: "read the file a.ts from my repo" }],
     onActionEvent: (event: { phase: string; operation: string; summary: string; actionId: string }) => {
       events.push(event); timeline.push(event.phase + ":" + event.operation);
@@ -96,13 +96,13 @@ async function main() {
   let out = await run();
   const phases = out.events.filter((e) => e.operation === "github_read_file").map((e) => e.phase);
   assert.deepEqual(phases.filter((p) => p !== "queued"), ["running", "verifying", "succeeded"], "live card must run, check, then succeed");
-  assert.equal(out.result.githubActivities[0].state, "success");
+  assert.equal(out.result.githubActivities[0].state, "success", JSON.stringify({ activities: out.result.githubActivities, context: out.result.contextBlock.slice(0, 1200), githubCalls }));
   assert.ok(out.result.contextBlock.includes("export const a = 1;"));
   assert.ok(githubCalls.length >= 1);
 
   // 2. A listener that throws (client disconnected) must not break the read.
   out = await run(true);
-  assert.equal(out.result.githubActivities[0].state, "success");
+  assert.equal(out.result.githubActivities[0].state, "success", JSON.stringify({ activities: out.result.githubActivities, context: out.result.contextBlock.slice(0, 1600), githubCalls, events: out.events }));
   assert.ok(out.result.contextBlock.includes("export const a = 1;"));
 
   // 3. Failure: GitHub says 404 -> the card fails with a readable reason, the model is told it failed.
@@ -120,7 +120,7 @@ async function main() {
   assert.match(ctx, /"hasMore":true/);
   assert.match(ctx, /"nextOffset":\d+/);
   assert.match(ctx, /"totalChars":28000/);
-  assert.equal(out.result.githubActivities[0].state, "success");
+  assert.equal(out.result.githubActivities[0].state, "success", JSON.stringify({case:"chunked-read",activities:out.result.githubActivities,context:out.result.contextBlock.slice(0,1800),githubCalls}));
   assert.match(out.result.githubActivities[0].summary, /more remains/);
 
   // 5. Whole-repository read: 25 files in one call, in order, one card, everything small is complete.
@@ -129,9 +129,9 @@ async function main() {
   githubCalls = [];
   out = await run();
   const batchPhases = out.events.filter((e) => e.operation === "github_read_files").map((e) => e.phase).filter((p) => p !== "queued");
-  assert.deepEqual(batchPhases, ["running", "verifying", "succeeded"]);
-  assert.equal(githubCalls.length, 25, "all 25 files fetched");
-  assert.match(out.result.contextBlock, /"read":24/, "24 readable files, 1 missing");
+  assert.deepEqual(batchPhases, ["running", "verifying", "succeeded"], JSON.stringify({case:"batch-phases",batchPhases,events:out.events,context:out.result.contextBlock.slice(0,1800)}));
+  assert.equal(githubCalls.length, 25, JSON.stringify({case:"batch-count",count:githubCalls.length,events:out.events,context:out.result.contextBlock.slice(0,1800)}));
+  assert.match(out.result.contextBlock, /"read":24/, JSON.stringify({case:"batch-read-count",context:out.result.contextBlock.slice(0,5000)}));
   assert.match(out.result.contextBlock, /src\/f24\.ts/);
   assert.match(out.result.contextBlock, /not found/i, "the missing file is reported, not hidden");
   assert.ok(!/incompletePaths/.test(out.result.contextBlock), "small files all fit the budget");

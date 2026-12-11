@@ -41,11 +41,19 @@ export async function POST(request: NextRequest) {
       : [];
     const messages: NativeToolMessage[] = history.length > 0 ? history : [{ role: "user", content: query }];
 
+    const abortController = new AbortController();
+    const abortFromRequest = () => abortController.abort();
+    if (request.signal.aborted) abortController.abort();
+    else request.signal.addEventListener("abort", abortFromRequest, { once: true });
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        let streamClosed = false;
         const send = (payload: Record<string, unknown>) => {
-          controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n"));
+          if (streamClosed || abortController.signal.aborted) return;
+          try { controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n")); }
+          catch { streamClosed = true; abortController.abort(); }
         };
         try {
           const result = await runNativeToolLoop({
@@ -60,17 +68,26 @@ export async function POST(request: NextRequest) {
             openRouterApiKey: process.env.OPENROUTER_API_KEY,
             geminiApiKey: process.env.GEMINI_API_KEY,
             groqApiKey: process.env.GROQ_API_KEY,
-            webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
+                  webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
             onActionEvent: (event: ActionEvent) => send({ type: "action", event }),
             onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
+            signal: abortController.signal,
           });
           send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
         } catch (error) {
-          console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.message : "unknown error");
-          send({ type: "error", message: "Tool preparation could not be completed." });
+          if (!abortController.signal.aborted) {
+            console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.name : "unknown error");
+            send({ type: "error", message: "Tool preparation could not be completed." });
+          }
         } finally {
-          controller.close();
+          streamClosed = true;
+          request.signal.removeEventListener("abort", abortFromRequest);
+          try { controller.close(); } catch { /* The client may already have cancelled the stream. */ }
         }
+      },
+      cancel() {
+        abortController.abort();
+        request.signal.removeEventListener("abort", abortFromRequest);
       },
     });
 

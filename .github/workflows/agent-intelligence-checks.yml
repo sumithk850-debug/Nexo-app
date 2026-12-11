@@ -1,0 +1,22 @@
+name: Agent Intelligence Regression
+on:
+  push:
+    branches:
+      - feature/ai-sdk-7-1-intelligence-v1
+  pull_request:
+    branches:
+      - main
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:agent-intelligence
+      - run: npm run lint
+      - run: npm run build

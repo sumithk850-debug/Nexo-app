@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createOAuthState } from "@/lib/oauthState.server";
+import { getPublicSiteUrl } from "@/lib/siteUrl.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 
 export const runtime = "nodejs";
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const redirectUri = `${req.nextUrl.origin}/api/supabase/callback`;
+  const redirectUri = new URL("/api/supabase/callback", getPublicSiteUrl()).toString();
   const authUrl = new URL("https://api.supabase.com/v1/oauth/authorize");
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("client_id", clientId);

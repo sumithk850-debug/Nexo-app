@@ -248,16 +248,19 @@ export interface PageRead {
   error?: string;
 }
 
-export async function readPublicPage(url: string): Promise<PageRead> {
-  return readSinglePage(url);
+export async function readPublicPage(url: string, signal?: AbortSignal): Promise<PageRead> {
+  return readSinglePage(url, signal);
 }
 
-async function readSinglePage(url: string): Promise<PageRead> {
+async function readSinglePage(url: string, signal?: AbortSignal): Promise<PageRead> {
   if (!(await isSafeUrl(url))) {
     return { url, ok: false, error: "URL is not a readable public http(s) address." };
   }
 
+  if (signal?.aborted) throw new DOMException("The page read was cancelled.", "AbortError");
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  signal?.addEventListener("abort", abortFromCaller, { once: true });
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
@@ -343,6 +346,7 @@ async function readSinglePage(url: string): Promise<PageRead> {
 
     return { url, ok: true, title, description, content, links, images };
   } catch (err) {
+    if (signal?.aborted) throw new DOMException("The page read was cancelled.", "AbortError");
     const aborted = err instanceof Error && err.name === "AbortError";
     return {
       url,
@@ -351,6 +355,7 @@ async function readSinglePage(url: string): Promise<PageRead> {
     };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
