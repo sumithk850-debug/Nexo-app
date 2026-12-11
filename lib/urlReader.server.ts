@@ -57,17 +57,25 @@ function isPrivateHost(hostname: string): boolean {
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
   }
 
-  if (host === "::1") return true;
+  if (host === "::" || host === "::1") return true;
+  if (host.startsWith("::ffff:")) {
+    const mapped = host.slice("::ffff:".length);
+    if (isPrivateHost(mapped)) return true;
+  }
   if (host.startsWith("fc") || host.startsWith("fd")) return true;
-  if (host.startsWith("fe80")) return true;
+  if (/^fe[89ab]/.test(host) || host.startsWith("ff")) return true;
+  if (host.startsWith("2001:db8:")) return true;
 
   return false;
 }
 
-async function isSafeUrl(raw: string): Promise<boolean> {
+export async function isSafeUrl(raw: string): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -75,7 +83,8 @@ async function isSafeUrl(raw: string): Promise<boolean> {
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  if (!parsed.hostname) return false;
+  if (!parsed.hostname || parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== (parsed.protocol === "https:" ? "443" : "80")) return false;
   if (isPrivateHost(parsed.hostname)) return false;
   try {
     const addresses = await lookup(parsed.hostname, { all: true, verbatim: true });
