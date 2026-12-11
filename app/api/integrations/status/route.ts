@@ -109,7 +109,7 @@ function healthFromError(error: unknown): IntegrationHealthState {
 }
 
 async function checkVercelConnection(userId: string, signal?: AbortSignal) {
-  let connection: Awaited<ReturnType<typeof getVercelConnection>> = null;
+  let connection: Awaited<ReturnType<typeof getVercelConnection>> | null = null;
   try {
     connection = await getVercelConnection(userId, { signal });
     const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, signal);
@@ -123,7 +123,7 @@ async function checkVercelConnection(userId: string, signal?: AbortSignal) {
 }
 
 async function checkSupabaseConnection(userId: string, signal?: AbortSignal) {
-  let connection: Awaited<ReturnType<typeof getSupabaseConnection>> = null;
+  let connection: Awaited<ReturnType<typeof getSupabaseConnection>> | null = null;
   try {
     connection = await getSupabaseConnection(userId, { signal });
     const client = new SupabaseClient({ accessToken: connection.accessToken, userId, signal });
