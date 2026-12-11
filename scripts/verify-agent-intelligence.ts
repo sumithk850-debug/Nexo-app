@@ -7,9 +7,11 @@ async function main() {
   assert(validateToolCall(schema,{url:"https://example.com",count:3,mode:"a",tags:["x"]}).valid,"valid schema should pass");
   assert(!validateToolCall(schema,{url:"file:///etc/passwd",count:9,mode:"x",tags:["a","b","c"],extra:true}).valid,"invalid formats/ranges/enum/items/extra keys should fail");
   assert(!verifyToolResult("unregistered_tool",{ok:true}).verified,"unknown tool must fail closed");
-  assert(!verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"partial",truncated:true}).verified,"truncated result must be partial, not verified");
+  const partialEvidence = verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"partial",truncated:true});
+  assert(partialEvidence.verified && partialEvidence.partial && partialEvidence.completeness === "partial","truncated result must remain successful but explicitly partial");
   assert(verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"full"}).verified,"complete known evidence should pass");
-  assert(!getModelToolCapability("not-registered-model").supportsToolCalling,"unknown models must fail closed");
+  const unknownCapability = getModelToolCapability("not-registered-model");
+  assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
   assert(classifyAgentIntent("please inspect my GitHub repository")==="github","GitHub intent");
   assert(classifyAgentIntent("අලුත්ම AI SDK release එක")==="web_research","Sinhala freshness intent");
