@@ -691,7 +691,7 @@ function buildGithubToolActivities(executed: Array<{ name: string; result: unkno
       ? item.result as Record<string, unknown>
       : {};
     const verification = verifyToolResult(item.name, item.result);
-    const failed = isFailedToolResult(item.result, item.name) || !verification.verified;
+    const failed = isFailedToolResult(item.result, item.name);
     const repository = typeof result.repository === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(result.repository)
       ? result.repository
       : undefined;
@@ -933,7 +933,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
             : capResult(await executeNativeTool(call.name, validation.args, input.userId, { userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars, signal: input.signal }), call.name === "github_read_files" ? BATCH_RESULT_CHARS : capability.maxResultChars);
         const checked = verifyToolResult(call.name, result);
         const record = typeof result === "object" && result !== null ? result as Record<string, unknown> : {};
-        const failed = isFailedToolResult(result, call.name) || !checked.verified;
+        const failed = isFailedToolResult(result, call.name);
         if (liveCall) finishLiveToolCall({
           emit: input.onActionEvent, call: liveCall, failed, details: cardDetails(result),
           summary: failed ? (typeof record.error === "string" ? record.error.slice(0, 220) : checked.summary) : checked.summary,
