@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { createOAuthState, verifyOAuthState } from "../lib/oauthState.server";
 import { isPrivateHost, isSafeUrl } from "../lib/urlReader.server";
+import { validateApprovedSql } from "../lib/supabaseSqlSafety";
 
 process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY = "kyvorix-local-security-regression-key";
 
@@ -12,6 +13,11 @@ assert.equal(isPrivateHost("192.168.1.10"), true, "private IPv4 must be blocked"
 assert.equal(isPrivateHost("::ffff:127.0.0.1"), true, "IPv4-mapped IPv6 loopback must be blocked");
 assert.equal(isPrivateHost("fe80::1"), true, "IPv6 link-local must be blocked");
 assert.equal(isPrivateHost("ff02::1"), true, "IPv6 multicast must be blocked");
+assert.equal(validateApprovedSql("SELECT * FROM public.items WHERE name = 'a;b';").valid, true, "semicolons inside quoted values must not be statement separators");
+assert.equal(validateApprovedSql("SELECT 1; DELETE FROM public.items").valid, false, "multiple SQL statements must be blocked");
+assert.equal(validateApprovedSql("DROP TABLE public.items").valid, false, "destructive schema drops must be blocked");
+assert.equal(validateApprovedSql("SELECT 1 /* comment */").valid, true, "single read statements with comments must pass");
+assert.equal(validateApprovedSql("DO $ BEGIN PERFORM 1; END $").valid, false, "procedural SQL blocks must be rejected");
 
 assert.equal(
   verifyOAuthState(state, "github"),
