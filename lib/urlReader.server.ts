@@ -1,5 +1,8 @@
 // KYVORIX AI — Server-only web page reader
 import { lookup } from "dns/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable } from "node:stream";
 
 // CRITICAL: This file must only ever be imported from app/api/** route handlers.
 // It fetches PUBLIC web pages referenced in a user's message and extracts their
@@ -75,7 +78,54 @@ function isPrivateHost(hostname: string): boolean {
   return false;
 }
 
-export async function isSafeUrl(raw: string): Promise<boolean> {
+export /**
+ * Fetch a public URL while pinning the socket lookup to the exact public IP
+ * that was validated. This closes the DNS-rebinding gap between a preflight
+ * DNS lookup and the later HTTP connection. Every redirect is resolved again.
+ */
+async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Response> {
+  const parsed = new URL(raw);
+  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "");
+  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some((entry) => isPrivateHost(entry.address))) {
+    throw new Error("URL resolved to a non-public network address.");
+  }
+  const selected = addresses[0];
+  const requestImpl = parsed.protocol === "https:" ? httpsRequest : httpRequest;
+  return await new Promise<Response>((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException("The page read was cancelled.", "AbortError")); return; }
+    const request = requestImpl(parsed, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; KYVORIX-Reader/1.0; +https://kyvorix.ai)",
+        Accept: "text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en,si;q=0.8",
+      },
+      servername: hostname,
+      lookup: ((_name: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+        callback(null, selected.address, selected.family);
+      }) as never,
+    } as never, (incoming) => {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(incoming.headers)) {
+        if (Array.isArray(value)) value.forEach((part) => headers.append(key, part));
+        else if (typeof value === "string") headers.set(key, value);
+      }
+      resolve(new Response(Readable.toWeb(incoming) as ReadableStream<Uint8Array>, {
+        status: incoming.statusCode ?? 502,
+        statusText: incoming.statusMessage,
+        headers,
+      }));
+    });
+    const abort = () => request.destroy(new DOMException("The page read was cancelled.", "AbortError"));
+    signal.addEventListener("abort", abort, { once: true });
+    request.once("close", () => signal.removeEventListener("abort", abort));
+    request.once("error", reject);
+    request.end();
+  });
+}
+
+async function isSafeUrl(raw: string): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -279,15 +329,7 @@ async function readSinglePage(url: string, signal?: AbortSignal): Promise<PageRe
       if (!(await isSafeUrl(target))) {
         return { url, ok: false, error: "Redirected to a non-public address." };
       }
-      const candidate = await fetch(target, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; NexoAI-Reader/1.0; +https://kyvorix.ai)",
-          Accept: "text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en,si;q=0.8",
-        },
-      });
+      const candidate = await fetchPublicPinned(target, controller.signal);
       if (candidate.status >= 300 && candidate.status < 400) {
         const location = candidate.headers.get("location");
         if (!location) return { url, ok: false, error: "Redirect response did not include a destination." };
