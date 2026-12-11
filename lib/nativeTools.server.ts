@@ -628,7 +628,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     if (name === "supabase_describe_table") {
       const table = cleanString(args.table, 63);
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error("Provide a valid table name.");
-      const result = await verifiedSupabase(userId, args.project_id);
+      const result = await verifiedSupabase(userId, args.project_id, context.signal);
       const columns = await result.client.listTableColumns(result.project.id!, table);
       return { ok: true, project: { id: result.project.id, name: result.project.name }, table, columns: columns.slice(0, 100) };
     }

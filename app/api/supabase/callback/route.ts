@@ -37,6 +37,8 @@ export async function GET(req: NextRequest) {
     // Exchange the authorization code for access + refresh tokens.
     const tokenRes = await fetch("https://api.supabase.com/v1/oauth/token", {
       method: "POST",
+      signal: req.signal,
+      cache: "no-store",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",

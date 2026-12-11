@@ -46,6 +46,8 @@ export async function GET(req: NextRequest) {
     const redirectUri = `${req.nextUrl.origin}/api/vercel/callback`;
     const tokenRes = await fetch("https://api.vercel.com/login/oauth/token", {
       method: "POST",
+      signal: req.signal,
+      cache: "no-store",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "authorization_code",

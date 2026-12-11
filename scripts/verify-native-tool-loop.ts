@@ -80,7 +80,7 @@ async function run(emitThrows = false) {
   const events: Array<{ phase: string; operation: string; summary: string; actionId: string }> = [];
   const timeline: string[] = [];
   const result = await runNativeToolLoop({
-    provider: "openrouter", model: "m", systemPrompt: "s", userId: "u1", githubEnabled: true, openRouterApiKey: "k", maxRounds: 3,
+    provider: "openrouter", model: "m", capabilityModelId: "craft-v3", systemPrompt: "s", userId: "u1", githubEnabled: true, openRouterApiKey: "k", maxRounds: 3,
     messages: [{ role: "user", content: "read the file a.ts from my repo" }],
     onActionEvent: (event: { phase: string; operation: string; summary: string; actionId: string }) => {
       events.push(event); timeline.push(event.phase + ":" + event.operation);
