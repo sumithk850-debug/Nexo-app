@@ -96,7 +96,7 @@ async function main() {
   let out = await run();
   const phases = out.events.filter((e) => e.operation === "github_read_file").map((e) => e.phase);
   assert.deepEqual(phases.filter((p) => p !== "queued"), ["running", "verifying", "succeeded"], "live card must run, check, then succeed");
-  assert.equal(out.result.githubActivities[0].state, "success");
+  assert.equal(out.result.githubActivities[0].state, "success", JSON.stringify({ activities: out.result.githubActivities, context: out.result.contextBlock.slice(0, 1200), githubCalls }));
   assert.ok(out.result.contextBlock.includes("export const a = 1;"));
   assert.ok(githubCalls.length >= 1);
 
