@@ -1,5 +1,4 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
 import { getSupabaseConnection as resolveSupabaseConnection } from "@/lib/integrationTokenLifecycle.server";
 
 export const runtime = "nodejs";

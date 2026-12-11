@@ -1,5 +1,4 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
 import { getVercelConnection as resolveVercelConnection } from "@/lib/integrationTokenLifecycle.server";
 
 export const runtime = "nodejs";

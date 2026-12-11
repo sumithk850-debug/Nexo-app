@@ -14,7 +14,7 @@ assert.match(migration, /access_token_expires_at/);
 assert.match(migration, /acquire_vercel_refresh_lease/);
 assert.match(migration, /acquire_supabase_refresh_lease/);
 assert.match(migration, /REVOKE ALL ON FUNCTION .* FROM PUBLIC, anon, authenticated/);
-assert.match(lifecycle, /grant_type", "refresh_token/);
+assert.match(lifecycle, /grant_type:\s*"refresh_token"/);
 assert.match(lifecycle, /refresh_lease_id/);
 assert.match(lifecycle, /refresh_token/);
 assert.match(lifecycle, /reauthorization_required/);
