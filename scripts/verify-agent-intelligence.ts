@@ -2,6 +2,7 @@ import { mapWithConcurrency, classifyAgentIntent, isToolCatalogModelSupported, s
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
 import { toGeminiProperty } from "../lib/toolSchemaAdapters";
 import { getModelToolCapability } from "../lib/modelToolCapabilities";
+import { getToolExecutionPolicy } from "../lib/toolDocumentation";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function main() {
   const schema = { name:"lookup", description:"lookup", parameters:{type:"object" as const,additionalProperties:false,required:["url"],properties:{url:{type:"string",format:"url" as const,maxLength:200},count:{type:"integer",minimum:1,maximum:5},mode:{type:"string",enum:["a","b"]},tags:{type:"array",items:{type:"string"},maxItems:2}}}};
@@ -16,6 +17,10 @@ async function main() {
   assert(nestedGemini.properties?.profile.properties?.roles.items?.enum?.join(",") === "reader,writer","Gemini adapter must preserve nested array item enums");
   assert(nestedGemini.properties?.profile.properties?.roles.maxItems === 3,"Gemini adapter must preserve array bounds");
   assert(nestedGemini.properties?.score.maximum === 10,"Gemini adapter must preserve nested numeric bounds");
+  const runnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks");
+  assert(runnerPolicy.approval === "explicit_user_approval" && runnerPolicy.defaultConcurrency === 1, "environment runner tasks must be serialized and explicitly approved");
+  const readPolicy = getToolExecutionPolicy("github_read_file");
+  assert(readPolicy.integration === "github" && readPolicy.operation === "read" && readPolicy.access === "connected_account", "GitHub reads must declare their integration and access scope");
   const unknownCapability = getModelToolCapability("not-registered-model");
   assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
