@@ -456,7 +456,7 @@ async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unk
   const { repository, token } = await githubConnection(userId);
   const headers = githubApiHeaders(token);
   const base = "https://api.github.com/repos/" + repository.owner + "/" + repository.repo;
-  const repoResponse = await fetch(base, { headers, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  const repoResponse = await fetch(base, { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) });
   if (!repoResponse.ok) throw new Error("GitHub could not inspect the selected repository.");
   const repoData = await repoResponse.json() as { default_branch?: string };
   const branch = cleanString(repoData.default_branch, 200) || "main";
@@ -650,12 +650,12 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     if (name === "vercel_list_deployments") {
       const projectId = cleanString(args.project_id, 160);
       if (!/^[A-Za-z0-9_-]{1,160}$/.test(projectId)) throw new Error("Provide a valid Vercel project ID.");
-      const connection = await getVercelConnection(userId);
+      const connection = await getVercelConnection(userId, { signal: context.signal });
       if (!connection) throw new Error("Vercel is not connected to this account.");
-      const inventory = await listAccessibleVercelProjects(connection.accessToken);
+      const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, context.signal);
       const project = inventory.projects.find((item) => item.id === projectId);
       if (!project) throw new Error("That Vercel project is not accessible to the connected account.");
-      const deployments = await new VercelClient({ accessToken: connection.accessToken, teamId: project.scope.teamId }).listDeployments(project.id);
+      const deployments = await new VercelClient({ accessToken: connection.accessToken, teamId: project.scope.teamId, userId, signal: context.signal }).listDeployments(project.id);
       return { ok: true, project: { id: project.id, name: project.name }, deployments: deployments.slice(0, 15) };
     }
     return { ok: false, error: "Unknown or unavailable tool. No action was performed." };
