@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import {
   PROVIDER_CONFIG,
+  INTELLIGENCE_MODE_PROVIDER_CONFIG,
   CODER_PROMPT_OVERRIDES,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
@@ -758,7 +759,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       }
     }
 
-    const baseConfig = PROVIDER_CONFIG[modelId];
+    const baseConfig = isCoderMode ? PROVIDER_CONFIG[modelId] : INTELLIGENCE_MODE_PROVIDER_CONFIG[modelId];
 
     const coderOverridePrompt = isCoderMode
       ? CODER_PROMPT_OVERRIDES[activeCoderModel]
