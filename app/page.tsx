@@ -2768,6 +2768,7 @@ export default function ChatPage() {
         <AnnouncementModal />
         <RateLimitationPanel
           sessionId={sessionId}
+          userId={user?.id}
           theme={{ edge: "" }}
           open={usagePanelOpen}
           onClose={() => setUsagePanelOpen(false)}
