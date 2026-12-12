@@ -17,7 +17,7 @@ assert.equal(validateApprovedSql("SELECT * FROM public.items WHERE name = 'a;b';
 assert.equal(validateApprovedSql("SELECT 1; DELETE FROM public.items").valid, false, "multiple SQL statements must be blocked");
 assert.equal(validateApprovedSql("SELECT 1; DELETE FROM public.items -- trailing;").valid, false, "a semicolon inside a trailing line comment must not hide a second statement");
 assert.equal(validateApprovedSql("SELECT 1; -- trailing comment\n").valid, true, "a trailing separator followed by a line comment remains one statement");
-assert.equal(validateApprovedSql("SELECT $a;b$;").valid, true, "semicolons inside dollar-quoted values must not split statements");
+assert.equal(validateApprovedSql("SELECT $a$;b$a$;").valid, true, "semicolons inside dollar-quoted values must not split statements");
 assert.equal(validateApprovedSql("DROP TABLE public.items").valid, false, "destructive schema drops must be blocked");
 assert.equal(validateApprovedSql("SELECT 1 /* comment */").valid, true, "single read statements with comments must pass");
 assert.equal(validateApprovedSql("DO $ BEGIN PERFORM 1; END $").valid, false, "procedural SQL blocks must be rejected");
