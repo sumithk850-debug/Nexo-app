@@ -4,14 +4,13 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Clock3 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 
-interface Props { sessionId: string; userId?: string; }
+interface Props { sessionId: string; userId?: string; isStreaming?: boolean; }
 
-export function UsageWarningBanner({ sessionId, userId }: Props) {
+export function UsageWarningBanner({ sessionId, userId, isStreaming }: Props) {
   const [usage, setUsage] = useState<{ used: number; reserved: number; limit: number; resetAt: string } | null>(null);
 
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setInterval> | undefined;
     const refresh = async () => {
       try {
         const headers = new Headers({ "x-session-id": sessionId });
@@ -26,10 +25,9 @@ export function UsageWarningBanner({ sessionId, userId }: Props) {
     };
     if (sessionId) {
       void refresh();
-      timer = setInterval(() => void refresh(), 20_000);
     }
-    return () => { active = false; if (timer) clearInterval(timer); };
-  }, [sessionId, userId]);
+    return () => { active = false; };
+  }, [sessionId, userId, isStreaming]);
 
   if (!usage || usage.limit <= 0) return null;
   const pct = Math.min(100, Math.floor(((usage.used + usage.reserved) / usage.limit) * 100));
