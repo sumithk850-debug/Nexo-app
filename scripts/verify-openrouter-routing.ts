@@ -12,49 +12,35 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 const expectedRoutes = {
-  "nexio-1.1": {
-    model: "particle-ai/particle-1:free",
-    fallbacks: [
-      "google/gemma-4-31b-it:free",
-      "dots-studio/dots-3-note-preview:free",
-      "google/gemma-4-26b-a4b-it:free",
-    ],
-  },
-  "spadec-3.5": {
-    model: "gemma-4-26b-a4b-it",
-    fallbacks: ["google/gemma-4-31b-it:free", "openai/gpt-oss-20b:free"],
-  },
-  "galex-4.0": {
-    model: "gemma-4-31b-it",
-    fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"],
-  },
-  "brainex-10.8": {
-    model: "openai/gpt-oss-120b",
-    fallbacks: ["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"],
-  },
-  "craft-v3": {
-    model: "gemini-3.1-flash-lite",
-    fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"],
-  },
-} as const;
+  "nexio-1.1": { model: "openai/gpt-oss-120b", fallbacks: [] },
+  "spadec-3.5": { model: "openai/gpt-oss-120b", fallbacks: [] },
+  "galex-4.0": { model: "openai/gpt-oss-120b", fallbacks: [] },
+  "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: [] },
+  "craft-v3": { model: "openai/gpt-oss-120b", fallbacks: [] },
+} as const;;
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
-  const expectedProvider = id === "craft-v3" || id === "spadec-3.5" || id === "galex-4.0" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
+  const expectedProvider = "groq";
   assert(config.provider === expectedProvider, `${id} provider route is incorrect`);
   assert(config.model === expected.model, `${id} primary route is incorrect`);
   assert(JSON.stringify(config.fallbackModels ?? []) === JSON.stringify(expected.fallbacks), `${id} fallback order is incorrect`);
 }
 
-for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
+for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
-  assert((config.fallbackModels?.length ?? 0) > 0, `${id} must have at least one safe fallback`);
+  assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use the unified private chat engine`);
+  assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not silently fall back to a different provider or model`);
 }
 const spadec = getModelToolCapability("spadec-3.5");
-assert(spadec.displayName === "Gemma 4 26B A4B", "Second model must expose the Gemma 4 26B A4B identity");
+assert(spadec.displayName === "Medium", "The second public mode must display Medium, not a provider model name");
 const galex = getModelToolCapability("galex-4.0");
-assert(galex.displayName === "Gemma 4 31B", "Third model must expose the Gemma 4 31B identity");
-assert(galex.modelId === "galex-4.0" && galex.maxCalls >= 6, "Galex internal compatibility id and tool budget must remain valid");
+assert(galex.displayName === "Medium", "Legacy third-model IDs must resolve to the Medium display name");
+assert(galex.modelId === "galex-4.0" && galex.maxRounds === 4 && galex.maxCalls === 8, "Legacy Medium mode must use the shared tool budget");
+const low = getModelToolCapability("nexio-1.1");
+const medium = getModelToolCapability("spadec-3.5");
+const max = getModelToolCapability("brainex-10.8");
+assert(low.maxRounds === medium.maxRounds && medium.maxRounds === max.maxRounds && low.maxCalls === medium.maxCalls && medium.maxCalls === max.maxCalls, "All public modes must share tool capability limits");
 
 assert(CRAFT_V3_PRO_ENGINE_CONFIG.provider === "openrouter", "Craft V3 Pro must use OpenRouter only");
 assert(CRAFT_V3_PRO_ENGINE_CONFIG.model === "poolside/laguna-s-2.1:free", "Craft V3 Pro primary route is incorrect");
@@ -81,8 +67,9 @@ const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
 const chatRouting = readFileSync("lib/chatRouting.ts", "utf8");
 const chatPage = readFileSync("app/page.tsx", "utf8");
 assert(chatRoute.includes('const groqApiKey = process.env.GROQ_API_KEY'), "Brainex must read the Groq key only from server-side environment variables");
-assert(chatRoute.includes('reasoning_effort: answerNow ? "low" : hasToolContext ? "medium" : "high"'), "Brainex uses high reasoning effort on Groq, lowered only after verified tool results or an empty first attempt");
-assert(chatRoute.includes('{ type: "browser_search" }') && chatRoute.includes('{ type: "code_interpreter" }'), "Brainex must enable Groq built-in browser search and code execution");
+assert(chatRoute.includes('reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high"'), "Low, Medium and Max must map to low, medium and high reasoning effort");
+assert(chatRoute.includes("reserveIntelligenceTokens") && chatRoute.includes("finalizeIntelligenceTokens"), "Chat responses must reserve and reconcile daily token usage");
+assert(chatRoute.includes('{ type: "browser_search" }') && chatRoute.includes('{ type: "code_interpreter" }'), "The unified chat engine must retain built-in browser search and code execution");
 assert(chatRoute.includes("requestedLockedCoderModel"), "Server must enforce the paid Craft model lock");
 assert(chatRouting.includes('coderModel === "craft-v3" || coderModel === "craft-v4"'), "Both paid Coder variants must be locked server-side");
 assert(chatRouting.includes('!isCoderMode && input.modelId === "craft-v3"'), "The public Craft V3 profile must remain paid-gated");
