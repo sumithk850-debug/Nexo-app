@@ -82,7 +82,7 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const today = new Date().toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from("kyvorix_daily_ai_usage")
-    .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,request_count,usage_date")
+    .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,request_count,usage_date")
     .eq("owner_key", ownerKey)
     .eq("usage_date", today)
     .maybeSingle();
@@ -102,6 +102,7 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
     low,
     medium,
     max,
+    maxReserved,
     used,
     reserved,
     remaining: Math.max(0, FREE_DAILY_TOKEN_LIMIT - used - reserved),
