@@ -11,6 +11,8 @@ const state = createOAuthState(userId, "github");
 assert.equal(isPrivateHost("127.0.0.1"), true, "loopback IPv4 must be blocked");
 assert.equal(isPrivateHost("192.168.1.10"), true, "private IPv4 must be blocked");
 assert.equal(isPrivateHost("::ffff:127.0.0.1"), true, "IPv4-mapped IPv6 loopback must be blocked");
+assert.equal(isPrivateHost("::ffff:7f00:1"), true, "hex-canonicalized IPv4-mapped IPv6 loopback must be blocked");
+assert.equal(isPrivateHost("::ffff:0808:0808"), true, "IPv4-mapped IPv6 literals must be rejected conservatively");
 assert.equal(isPrivateHost("fe80::1"), true, "IPv6 link-local must be blocked");
 assert.equal(isPrivateHost("ff02::1"), true, "IPv6 multicast must be blocked");
 assert.equal(validateApprovedSql("SELECT * FROM public.items WHERE name = 'a;b';").valid, true, "semicolons inside quoted values must not be statement separators");
