@@ -1359,7 +1359,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
     let intelligenceReservationId: string | null = null;
     if (!isCoderMode) {
-      const inputEstimate = estimateTokens(messages.map((message) => message.content).join("\n"));
+      const inputEstimate = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`);
       const reservation = await reserveIntelligenceTokens({
         userId: userId ?? null,
         sessionId,
@@ -1739,7 +1739,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           }
 
           if (intelligenceReservationId) {
-            const fallbackActual = estimateTokens(messages.map((message) => message.content).join("\n")) + estimateTokens(responseText);
+            const fallbackActual = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`) + estimateTokens(responseText);
             await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
             intelligenceReservationId = null;
           } else if (usesCoderBudget) {
