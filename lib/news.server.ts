@@ -176,7 +176,10 @@ export async function refreshTodayNews(force = false): Promise<NewsEdition> {
   const admin = getSupabaseAdmin();
   const editionDate = utcDate();
   const existing = await admin.from("news_editions").select("id, edition_date, headline, intro, refreshed_at").eq("edition_date", editionDate).eq("status", "published").maybeSingle();
-  if (!force && existing.data) {
+  // A forced refresh re-runs every feed and summary; it is allowed at most once per 10 minutes per edition.
+  const refreshedAt = existing.data?.refreshed_at ? Date.parse(String(existing.data.refreshed_at)) : NaN;
+  const refreshedRecently = Number.isFinite(refreshedAt) && Date.now() - refreshedAt < 10 * 60_000;
+  if ((!force || refreshedRecently) && existing.data) {
     const articles = await admin.from("news_articles").select("id, category, title, summary, source_name, source_url, image_url, published_at, rank").eq("edition_id", existing.data.id).order("rank", { ascending: true }).limit(MAX_ARTICLES);
     return normalizeEdition(existing.data, articles.data ?? []);
   }

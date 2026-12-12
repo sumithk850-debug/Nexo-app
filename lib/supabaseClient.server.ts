@@ -1,3 +1,5 @@
+import { withTimeout } from "@/lib/fetchTimeout";
+import { findBlockedSqlStatement } from "@/lib/sqlGuard";
 import "server-only";
 import { getSupabaseConnection as resolveSupabaseConnection } from "@/lib/integrationTokenLifecycle.server";
 
@@ -53,7 +55,8 @@ export class SupabaseClient {
     const requestOnce = (accessToken: string) => fetch(`https://api.supabase.com${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${accessToken}`, ...(init?.headers ?? {}) },
-      signal: init?.signal ?? this.options.signal,
+      // Every provider call is bounded: the caller's cancel signal plus a 25 s ceiling.
+      signal: withTimeout(init?.signal ?? this.options.signal, 25_000),
       cache: "no-store",
     });
     let res = await requestOnce(this.options.accessToken);
@@ -143,9 +146,7 @@ export class SupabaseClient {
     if (!sanitized) {
       throw new Error("Empty SQL statement");
     }
-    const upper = sanitized.toUpperCase();
-    const blocked = ["DROP DATABASE", "CREATE ROLE", "ALTER ROLE", "DROP ROLE", "CREATE USER", "DROP USER", "ALTER USER"];
-    const blockedMatch = blocked.find((keyword) => upper.includes(keyword));
+    const blockedMatch = findBlockedSqlStatement(sanitized);
     if (blockedMatch) {
       throw new Error(`Statement type "${blockedMatch}" is not allowed through this integration.`);
     }

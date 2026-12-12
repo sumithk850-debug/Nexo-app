@@ -1,3 +1,4 @@
+import { withTimeout } from "@/lib/fetchTimeout";
 import "server-only";
 import { getVercelConnection as resolveVercelConnection } from "@/lib/integrationTokenLifecycle.server";
 
@@ -63,7 +64,8 @@ export class VercelClient {
     const requestOnce = (accessToken: string) => fetch(url.toString(), {
       ...init,
       headers: { Authorization: `Bearer ${accessToken}`, ...(init?.headers ?? {}) },
-      signal: init?.signal ?? this.options.signal,
+      // Every provider call is bounded: the caller's cancel signal plus a 25 s ceiling.
+      signal: withTimeout(init?.signal ?? this.options.signal, 25_000),
       cache: "no-store",
     });
     let res = await requestOnce(this.options.accessToken);

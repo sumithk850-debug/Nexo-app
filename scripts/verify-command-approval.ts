@@ -1,3 +1,4 @@
+import { findBlockedSqlStatement } from "../lib/sqlGuard";
 import assert from "node:assert/strict";
 import { classifyApprovalReply } from "../lib/commandApproval";
 import { normalizeCommandText, normalizePushBranch, normalizePushMessage, requiresChatApproval, validateTaskShape } from "../lib/commandExecutionPolicy";
@@ -36,3 +37,11 @@ assert.equal(validateTaskShape(["command", "push"], "echo", "main"), null);
 assert.notEqual(validateTaskShape(["push"], "", ""), null);
 
 console.log("Approval reply and command-policy checks passed.");
+
+for (const bad of ["DROP DATABASE x", "drop/**/database x", "drop\n  database x", "CREATE ROLE a", "alter system set x=1", "select pg_read_file('/etc/passwd')", "copy t to program 'sh'", "set role postgres"]) {
+  assert.ok(findBlockedSqlStatement(bad), `blocked: ${bad}`);
+}
+for (const fine of ["select * from users", "update t set note = 'drop database' where id = 1", "create table a(id int)", "select 1 -- drop database"]) {
+  assert.equal(findBlockedSqlStatement(fine), null, `allowed: ${fine}`);
+}
+console.log("SQL guard checks passed.");

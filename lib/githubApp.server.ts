@@ -82,6 +82,7 @@ export async function createInstallationAccessToken(installationId: string): Pro
     method: "POST",
     headers: githubApiHeaders(createGitHubAppJwt(), true),
     cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
   });
   const payload = (await response.json().catch(() => null)) as
     | { token?: string; expires_at?: string; message?: string }

@@ -34,6 +34,7 @@ export async function checkGithubOAuthRepositoryWrite(
     const response = await fetch(`https://api.github.com/repos/${repository}`, {
       headers: githubApiHeaders(accessToken),
       cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
       return { canWrite: false, reason: "repository_unavailable" };

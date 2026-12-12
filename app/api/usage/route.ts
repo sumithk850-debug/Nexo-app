@@ -14,7 +14,12 @@ export async function GET(request: NextRequest) {
     return new Response(JSON.stringify({ error: "Invalid or missing session" }), { status: 401 });
   }
 
-  const usage = await getDailyUsage(sessionId);
+  let usage;
+  try {
+    usage = await getDailyUsage(sessionId);
+  } catch {
+    return new Response(JSON.stringify({ error: "Usage is temporarily unavailable." }), { status: 503 });
+  }
 
   return new Response(
     JSON.stringify({
