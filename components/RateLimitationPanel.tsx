@@ -143,12 +143,16 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">18,000 shared tokens</span></div>
-            {[{ name: "Low", value: usage?.low ?? 0, color: "cyan" as const }, { name: "Medium", value: usage?.medium ?? 0, color: "violet" as const }, { name: "Max", value: usage?.max ?? 0, color: "blue" as const }].map((mode) => (
+            {[{ name: "Low", value: usage?.low ?? 0, color: "cyan" as const }, { name: "Medium", value: usage?.medium ?? 0, color: "violet" as const }].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
                 <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}</span></div>
                 <Progress value={percent(mode.value, limit)} tone={mode.color} />
               </div>
             ))}
+            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[11px]">
+              <span className="font-medium text-slate-200">Max <span className="text-[9px] text-slate-500">(Pro / Ultra)</span></span>
+              <span className="tabular-nums text-slate-400">{number(usage?.max ?? 0)} tokens used</span>
+            </div>
           </section>
 
           <div className="grid grid-cols-2 gap-3">
