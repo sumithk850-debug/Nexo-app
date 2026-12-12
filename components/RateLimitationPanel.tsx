@@ -50,6 +50,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const [voice, setVoice] = useState<VoiceUsage | null>(null);
   const [craftV5, setCraftV5] = useState<CraftV5Usage | null>(null);
   const [loading, setLoading] = useState(false);
+  const [plan, setPlan] = useState("free");
   const [now, setNow] = useState(Date.now());
 
   const fetchUsage = useCallback(async () => {
@@ -66,6 +67,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
       if (usageRes.ok) {
         const data = await usageRes.json();
         setUsage(data.usage ?? null);
+        setPlan(typeof data.plan === "string" && data.plan ? data.plan.toLowerCase() : "free");
         setActivity(data.legacyActivity ?? { messageCount: 0, coderCount: 0, coderPausedUntil: null });
       }
       if (voiceRes.ok) {
@@ -138,6 +140,15 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               <span className="flex items-center gap-1"><Clock3 className="h-3 w-3" /> Resets in {String(Math.floor(resetSeconds / 3600)).padStart(2, "0")}:{String(Math.floor((resetSeconds % 3600) / 60)).padStart(2, "0")}:{String(resetSeconds % 60).padStart(2, "0")} UTC</span>
               <span>Shared Free allowance</span>
             </div>
+          </section>
+
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/[0.05] p-4">
+            <div>
+              <h3 className="text-xs font-semibold text-white">Plan & Feature Access</h3>
+              <p className="mt-1 text-[11px] text-slate-400">Current plan: <span className="font-semibold uppercase text-amber-200">{plan}</span></p>
+              <p className="mt-1 text-[10px] text-slate-500">{["pro", "ultra"].includes(plan) ? "Low, Medium and Max modes are enabled." : "Low and Medium are available. Max requires Pro or Ultra."}</p>
+            </div>
+            <span className={`rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider ${["pro", "ultra"].includes(plan) ? "border-amber-300/30 bg-amber-300/10 text-amber-200" : "border-white/10 bg-white/5 text-slate-300"}`}>{["pro", "ultra"].includes(plan) ? "MAX UNLOCKED" : "FREE ACCESS"}</span>
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
