@@ -1,3 +1,4 @@
+import { verifyMission, stepEvidence, type MissionStepEvidence } from "@/lib/missionVerification";
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
 import { verifyMissionWorkerSignature } from "@/lib/missionWorkerAuth";
@@ -7,7 +8,7 @@ export const runtime = "nodejs";
 export const maxDuration = 55;
 
 type MissionStep = { title: string; instruction: string };
-type StepResult = { title: string; output: string; completedAt: string; evidence?: { kind: "model_generated"; source: "mission_worker_model"; verificationLevel: "content_only"; externalActionsVerified: false } };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence };
 type MissionJob = {
   id: string;
   title: string;
@@ -180,15 +181,7 @@ async function processClaimedJob(job: MissionJob) {
   if (job.current_step >= job.plan.length) {
     const results = Array.isArray(job.step_results) ? job.step_results : [];
     const result = compileResult(results);
-    const verification = {
-      status: results.length === job.plan.length && results.every((item) => typeof item.output === "string" && item.output.trim().length >= 40) ? "passed" : "attention",
-      checkedAt: new Date().toISOString(),
-      checks: [
-        { name: "Every planned step has a substantive result", passed: results.length === job.plan.length && results.every((item) => typeof item.output === "string" && item.output.trim().length >= 40) },
-        { name: "Final quality-review step is present", passed: /verif|review|quality|check|validate|audit/i.test(job.plan[job.plan.length - 1]?.title ?? "") },
-      ],
-      note: "Content-only verification: step outputs are model-generated records, not independent external evidence. No repository tests, deployments, live research, or other external actions are verified by this worker.",
-    };
+    const verification = verifyMission(job.plan.map((item) => item.title), results, result);
     const { error } = await admin.from("mission_jobs").update({
       status: "completed",
       result,
@@ -221,26 +214,11 @@ async function processClaimedJob(job: MissionJob) {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
     completedAt: new Date().toISOString(),
-    evidence: {
-      kind: "model_generated",
-      source: "mission_worker_model",
-      verificationLevel: "content_only",
-      externalActionsVerified: false,
-    },
+    evidence: stepEvidence(previous.length + 1, { title: step.title, output }),
   }];
   const isFinal = job.current_step + 1 >= job.plan.length;
   const finalResult = isFinal ? compileResult(nextResults) : null;
-  const qualityStepPresent = /verif|review|quality|check|validate|audit/i.test(job.plan[job.plan.length - 1]?.title ?? "");
-  const allSubstantive = nextResults.length === job.plan.length && nextResults.every((item) => item.output.trim().length >= 40);
-  const verification = {
-    status: allSubstantive && qualityStepPresent ? "passed" : "attention",
-    checkedAt: new Date().toISOString(),
-    checks: [
-      { name: "Every planned step has a substantive result", passed: allSubstantive },
-      { name: "Final quality-review step is present", passed: qualityStepPresent },
-    ],
-    note: "These checks validate the generated deliverable and its step structure. They do not claim external repository tests, deployments, or live research were performed.",
-  };
+  const verification = verifyMission(job.plan.map((item) => item.title), nextResults, finalResult);
 
   const { data, error } = await admin
     .from("mission_jobs")

@@ -537,7 +537,7 @@ async function main() {
     const page = read("app/page.tsx");
     const bubble = read("components/MessageBubble.tsx");
     const toolCard = read("components/ToolCallCard.tsx");
-    const native = read("lib/nativeTools.server.ts");
+    const native = read("lib/nativeTools.server.ts") + "\n" + read("lib/nativeToolDefinitions.ts");
     const types = read("lib/types.ts");
 
     assert.match(route, /withLiveProgress\(req, \(progress\) => handleChatRequest\(req, progress\)\)/, "POST must be wrapped by withLiveProgress");
@@ -582,7 +582,7 @@ async function main() {
     const nativeToolPlanningIndex = route.indexOf("runNativeToolLoop({");
     assert.ok(taskRuleIndex >= 0 && taskRuleIndex < nativeToolPlanningIndex, "The task-summary rule must reach the model before native tool planning");
     assert.match(route, /onTaskSummary:\s*progress\.live && !isAutomaticContinuation/);
-    const nativeToolSource = read("lib/nativeTools.server.ts");
+    const nativeToolSource = read("lib/nativeTools.server.ts") + "\n" + read("lib/nativeToolDefinitions.ts");
     assert.match(nativeToolSource, /input\.onTaskSummary \? TASK_SUMMARY_RULE/, "Native tool preflight must receive the same mandatory rule");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");

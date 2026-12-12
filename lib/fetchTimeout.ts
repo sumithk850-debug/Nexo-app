@@ -3,6 +3,7 @@ export function withTimeout(signal: AbortSignal | null | undefined, ms: number):
   const controller = new AbortController();
   const abort = (reason: unknown) => { if (!controller.signal.aborted) controller.abort(reason); };
   const timer = setTimeout(() => abort(new DOMException("The provider did not answer in time.", "TimeoutError")), ms);
+  (timer as { unref?: () => void }).unref?.();
   const done = () => clearTimeout(timer);
   controller.signal.addEventListener("abort", done, { once: true });
   if (signal) {

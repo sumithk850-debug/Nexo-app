@@ -4,15 +4,16 @@ import { validateToolCall, verifyToolResult, verificationStatus } from "../lib/t
 import { shouldForceFirstTool } from "../lib/toolChoicePolicy";
 import { sanitizeToolResult, redactSecretsInText } from "../lib/toolResultSanitizer";
 import { TOOL_CATALOG, selectRelevantTools, relevantDomains, catalogEntry } from "../lib/toolCatalog";
-import { shouldUseNativeTools } from "../lib/nativeToolIntent";
+import { shouldUseNativeTools, hasWeakToolSignal } from "../lib/nativeToolIntent";
 import { shouldUseWebResearchIntent } from "../lib/webResearchIntent";
 import { classifyToolFailure } from "../lib/toolErrorClass";
+import { verifyMission, stepEvidence } from "../lib/missionVerification";
 import { toGeminiProperty } from "../lib/toolSchemaAdapters";
 import { getModelToolCapability, isKnownToolModel } from "../lib/modelToolCapabilities";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const tools = readFileSync("lib/nativeTools.server.ts", "utf8") + "\n" + readFileSync("lib/nativeToolIntent.ts", "utf8");
+const tools = readFileSync("lib/nativeTools.server.ts", "utf8") + "\n" + readFileSync("lib/nativeToolIntent.ts", "utf8") + "\n" + readFileSync("lib/nativeToolDefinitions.ts", "utf8");
 const route = readFileSync("app/api/chat/route.ts", "utf8");
 const page = readFileSync("app/page.tsx", "utf8");
 const selector = readFileSync("components/CoderModelSelector.tsx", "utf8");
@@ -55,7 +56,7 @@ assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect th
 assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server.ts", "utf8").includes("if (!(await isSafeUrl(url)))"), "Web fetching must reuse the SSRF-protected page reader");
 assert.ok(tools.includes("readPublicPage(url, context.signal)") && readFileSync("lib/urlReader.server.ts", "utf8").includes('signal?.addEventListener("abort", abortFromCaller'), "Public page fetches must inherit request cancellation.");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
-assert.ok(tools.includes("call.validArguments ? call.args : null"), "Malformed provider arguments must be rejected before execution");
+assert.ok(tools.includes("valid ? rawArgs : null") && tools.includes("call.validArguments, {"), "Malformed provider arguments must be rejected before execution");
 assert.ok(tools.includes('functionCallingConfig: { mode: forced ? "ANY" : "AUTO" }'), "Gemini must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('tool_choice: forced ? "required" : "auto"'), "OpenRouter must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
@@ -232,7 +233,7 @@ assert.equal(names("hmm").length, all.length, "no signal keeps every tool");
 assert.equal(selectRelevantTools([{ name: "made_up_tool" }], "x").length, 0, "uncatalogued tools are never offered");
 assert.equal(catalogEntry("made_up_tool"), null);
 assert.ok(relevantDomains("my repo එකේ package.json බලන්න").has("github"));
-assert.ok(tools.includes("selectRelevantTools(definitions, latest)"));
+assert.ok(tools.includes("selectRelevantTools(definitions.filter("));
 console.log("Tool catalog checks passed.");
 
 // --- P3: multilingual intent corpus (no tool for simple chat, a tool for implicit freshness / resources) ---
@@ -262,3 +263,30 @@ assert.equal(classifyToolFailure(new Error("something odd")), null);
 assert.ok(!JSON.stringify(classifyToolFailure(new StatusError(401, "secret provider body"))).includes("secret provider body"), "provider text is never echoed");
 assert.ok(tools.includes("classifyToolFailure(error)"));
 console.log("Failure class checks passed.");
+
+assert.ok(tools.includes('definition.name !== "kyvorix_run_development_tasks"'), "The run tool is never offered on an ordinary turn");
+assert.equal(classifyToolFailure(new Error("File has 401 lines and 403 words")), null, "bare numbers in text are not status codes");
+console.log("Review fixes checked.");
+
+// --- AG-11: mission verification ---
+const goodOut = "Here is the detailed result of this step with real content and reasoning.";
+const titles = ["Research plan", "Draft", "Quality review and verification"];
+const okRun = verifyMission(titles, titles.map((title) => ({ title, output: goodOut })), "x".repeat(200));
+assert.equal(okRun.status, "passed");
+assert.equal(okRun.evidence.length, 3);
+assert.equal(verifyMission(titles, titles.slice(0, 2).map((title) => ({ title, output: goodOut })), null).status, "attention", "missing step");
+assert.equal(verifyMission(titles, titles.map((title) => ({ title, output: "short" })), "x".repeat(200)).status, "attention", "thin steps");
+assert.equal(verifyMission(titles, titles.map((title) => ({ title, output: "I'm sorry, I cannot help with that request at all today." })), "x".repeat(200)).status, "attention", "refusals");
+assert.equal(verifyMission(titles, [{ title: "a", output: goodOut }, { title: "b", output: goodOut + " I ran the tests on the repository and they passed." }, { title: "c", output: goodOut }], "x".repeat(200)).status, "attention", "unsupported action claim");
+assert.equal(verifyMission(["a", "b"], ["a", "b"].map((title) => ({ title, output: goodOut })), "x".repeat(200)).status, "attention", "no review step");
+assert.equal(stepEvidence(1, { title: "t", output: goodOut }).unsupportedActionClaim, false);
+console.log("Mission verification checks passed.");
+
+// --- AG-01: weak (implicit) signals enter the loop in auto mode, never forced ---
+for (const yes of ["is my site live?", "my website is down?", "මගේ website එක වැඩද?", "did my deployment finish", "check my database please"]) {
+  assert.equal(hasWeakToolSignal(yes), true, yes);
+  assert.equal(shouldForceFirstTool(yes), yes === "check my database please" ? true : false, "weak signals do not force a tool: " + yes);
+}
+for (const no of ["hello", "what is a database", "write a website for me", "ස්තූතියි"]) assert.equal(hasWeakToolSignal(no), false, no);
+assert.ok(tools.includes("hasWeakToolSignal(latest)"));
+console.log("Weak-signal routing checks passed.");

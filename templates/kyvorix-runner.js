@@ -74,8 +74,10 @@ let currentChild = null;
 function stopCurrentChild() {
   const child = currentChild;
   if (!child || child.exitCode !== null) return;
-  try { child.kill("SIGTERM"); } catch (error) { /* already gone */ }
-  setTimeout(() => { try { if (child.exitCode === null) child.kill("SIGKILL"); } catch (error) { /* already gone */ } }, 5000).unref();
+  // The command runs in its own process group, so npm/node children of a shell are stopped with it.
+  const signalGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (error) { try { child.kill(signal); } catch (inner) { /* already gone */ } } };
+  signalGroup("SIGTERM");
+  setTimeout(() => { if (child.exitCode === null) signalGroup("SIGKILL"); }, 5000).unref();
 }
 
 function step(name, command, status, conclusion) {
@@ -113,7 +115,7 @@ function exec(file, args, display, stdoutFile) {
     log("$ " + (display || [file].concat(args).join(" ")) + "\n");
     let fd = null;
     if (stdoutFile) fd = fs.openSync(stdoutFile, "w");
-    const child = spawn(file, args, { env: childEnv, cwd: process.cwd(), stdio: ["ignore", fd === null ? "pipe" : fd, "pipe"] });
+    const child = spawn(file, args, { env: childEnv, cwd: process.cwd(), stdio: ["ignore", fd === null ? "pipe" : fd, "pipe"], detached: process.platform !== "win32" });
     currentChild = child;
     const out = lineLogger();
     const err = lineLogger();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (path: string) => readFileSync(path, "utf8");
-const native = read("lib/nativeTools.server.ts");
+const native = read("lib/nativeTools.server.ts") + "\n" + read("lib/nativeToolDefinitions.ts");
 const protocol = read("app/api/chat/route.ts");
 const capabilities = read("lib/modelToolCapabilities.ts");
 const install = read("app/api/command-execution/install/route.ts");

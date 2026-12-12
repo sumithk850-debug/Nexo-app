@@ -6,7 +6,7 @@ const sidebar = readFileSync("components/ChatSidebar.tsx", "utf8");
 const page = readFileSync("app/page.tsx", "utf8");
 const urlReader = readFileSync("lib/urlReader.server.ts", "utf8");
 const wikipedia = readFileSync("lib/wikipedia.server.ts", "utf8");
-const nativeTools = readFileSync("lib/nativeTools.server.ts", "utf8");
+const nativeTools = readFileSync("lib/nativeTools.server.ts", "utf8") + "\n" + readFileSync("lib/nativeToolDefinitions.ts", "utf8");
 const apiFileContent = readFileSync("app/api/chat/route.ts", "utf8");
 const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
 

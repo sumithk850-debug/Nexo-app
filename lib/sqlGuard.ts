@@ -12,7 +12,7 @@ export function findBlockedSqlStatement(sql: string): string | null {
     .toUpperCase();
   const blocked = [
     "DROP DATABASE", "CREATE ROLE", "ALTER ROLE", "DROP ROLE", "CREATE USER", "DROP USER", "ALTER USER",
-    "ALTER SYSTEM", "CREATE EXTENSION", "COPY PROGRAM", "PG_READ_SERVER_FILES", "PG_READ_FILE", "PG_WRITE_SERVER_FILES",
+    "ALTER SYSTEM", "COPY PROGRAM", "PG_READ_SERVER_FILES", "PG_READ_FILE", "PG_WRITE_SERVER_FILES",
     "LO_IMPORT", "LO_EXPORT", "DBLINK", "SET ROLE", "SET SESSION AUTHORIZATION",
   ];
   const hit = blocked.find((keyword) => normalised.includes(keyword));

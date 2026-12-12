@@ -30,3 +30,13 @@ export function shouldUseNativeTools(text: string): boolean {
 
   return directFileOperation || (integrationTarget && explicitOperation) || personalResourceQuery;
 }
+
+// A WEAK signal: the message talks about the user's own project/data without any explicit operation word
+// ("is my site live?", "මගේ website එක වැඩද?"). The tool loop is entered with the model free to choose
+// ("auto") and free to answer without any tool, so an implicit request is not silently ignored
+// and a false positive costs one cheap decision instead of an irrelevant tool call.
+const WEAK_OWN_RESOURCE = /\b(?:my|our)\s+(?:project|repo(?:sitory)?|app|site|website|database|db|deployment|deploy|code(?:base)?|files?|build|branch|commit|tables?)\b|\b(?:is|are|was|did|does)\s+(?:my|our|the)\s+(?:site|website|app|build|deploy(?:ment)?|database)\b[^.?!]{0,40}\b(?:live|up|down|working|broken|failing|deployed|ready|ok)\b|(?:මගේ|අපේ)\s*(?:project|ප්‍රොජෙක්ට්|සයිට්|site|website|වෙබ්\s?සයිට්|app|ඇප්|ඩේටාබේස්|database|කෝඩ්|code|ෆයිල්|repo|රිපෝ|ඩිප්ලොයි|deployment)/i;
+
+export function hasWeakToolSignal(message: string): boolean {
+  return WEAK_OWN_RESOURCE.test(String(message ?? "").slice(0, 4_000));
+}
