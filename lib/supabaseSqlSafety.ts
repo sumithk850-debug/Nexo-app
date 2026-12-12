@@ -17,7 +17,7 @@ export function validateApprovedSql(input: unknown): SqlSafetyResult {
     const next = input[i + 1];
     if (state === "single") { if (ch === "'" && next === "'") i += 1; else if (ch === "'") state = "normal"; continue; }
     if (state === "double") { if (ch === '"' && next === '"') i += 1; else if (ch === '"') state = "normal"; continue; }
-    if (state === "line") { if (ch === "\\n") state = "normal"; continue; }
+    if (state === "line") { if (ch === "\n") state = "normal"; continue; }
     if (state === "block") { if (ch === "*" && next === "/") { state = "normal"; i += 1; } continue; }
     if (state === "dollar") { if (input.startsWith(dollarTag, i)) { i += dollarTag.length - 1; state = "normal"; } continue; }
     if (ch === "'" ) { flush(); state = "single"; continue; }
