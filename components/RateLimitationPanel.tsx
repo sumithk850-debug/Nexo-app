@@ -177,7 +177,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             </div>
             {coderPaused && <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/10 p-2 text-[10px] text-amber-200">Coder allowance paused until {new Date(activity.coderPausedUntil!).toLocaleString()}.</p>}
           </section>
-          <p className="text-center text-[10px] text-slate-500">Token usage is reconciled from completed provider responses. Voice and Coder allowances remain separate.</p>
+          <p className="text-center text-[10px] text-slate-500">Provider-reported token totals are used when available; fallback estimates may be approximate. Voice and Coder allowances remain separate.</p>
         </div>
       </section>
     </div>
