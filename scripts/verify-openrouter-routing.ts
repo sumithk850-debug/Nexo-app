@@ -18,7 +18,7 @@ const expectedRoutes = {
   "galex-4.0": { model: "gemma-4-31b-it", fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"] },
   "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: ["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"] },
   "craft-v3": { model: "gemini-3.1-flash-lite", fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"] },
-} as const;;;
+} as const;
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
