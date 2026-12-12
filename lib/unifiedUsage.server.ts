@@ -95,8 +95,9 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const low = Number(data?.low_tokens ?? 0);
   const medium = Number(data?.medium_tokens ?? 0);
   const max = Number(data?.max_tokens ?? 0);
-  const reserved = Number(data?.reserved_tokens ?? 0);
-  const used = low + medium + max;
+  const reserved = Number(data?.reserved_low_medium_tokens ?? 0);
+  const maxReserved = Number(data?.reserved_max_tokens ?? 0);
+  const used = low + medium;
   return {
     date: today,
     low,
