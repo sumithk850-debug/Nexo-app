@@ -25,11 +25,11 @@ export function validateApprovedSql(input: unknown): SqlSafetyResult {
     if (ch === "-" && next === "-") { flush(); state = "line"; i += 1; continue; }
     if (ch === "/" && next === "*") { flush(); state = "block"; i += 1; continue; }
     if (ch === "$" ) {
-      const match = input.slice(i).match(/^\\$[A-Za-z_0-9]*\\$/);
+      const match = input.slice(i).match(/^\$[A-Za-z_0-9]*\$/);
       if (match) { flush(); dollarTag = match[0]; state = "dollar"; i += dollarTag.length - 1; continue; }
     }
     if (ch === ";") { flush(); statementCount += 1; lastSeparatorWasTerminal = true; continue; }
-    if (!/\\s/.test(ch)) lastSeparatorWasTerminal = false;
+    if (!/\s/.test(ch)) lastSeparatorWasTerminal = false;
     if (/[A-Za-z_]/.test(ch)) token += ch;
     else flush();
   }
