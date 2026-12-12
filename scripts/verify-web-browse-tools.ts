@@ -254,7 +254,9 @@ async function main() {
   assert.match(guard, /github_search_repositories:\s*r\s*=>/);
   assert.match(reader, /export async function readPublicPage/);
   assert.match(reader, /if \(!\(await isSafeUrl\(url\)\)\)/, "The page reader still blocks private addresses");
-  assert.match(reader, /redirect: "manual"/, "Redirects are still validated one by one");
+  assert.match(reader, /fetchPublicPinned\(target, controller\.signal\)/, "Each redirect target is fetched through the DNS-pinned public-address transport");
+  assert.match(reader, /target = new URL\(location, target\)\.toString\(\)/, "Redirect destinations are resolved relative to the current URL and revalidated on the next loop");
+  assert.match(reader, /if \(!\(await isSafeUrl\(target\)\)\)/, "Every redirect destination is checked before opening a connection");
 
   assert.equal((page.match(/stripRawToolCallText\(/g) ?? []).length >= 3, true, "Streaming, flush and final text must all be cleaned");
   assert.match(page, /stripRawToolCallText\(normalizeRepositoryReadClaims\(accumulated, verifiedReadPaths\)\)/, "The saved reply is cleaned");
