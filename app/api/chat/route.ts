@@ -623,6 +623,18 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       userAccessToken = getBearerToken(req);
     }
 
+    const isMaxMode = modelId === "brainex-10.8" || modelId === "craft-v3";
+    if (isMaxMode) {
+      const appMetadata = (await requireVerifiedUser(req, userId ?? "").then((result) => result.response ? null : result.user.app_metadata).catch(() => null)) as Record<string, unknown> | null;
+      const plan = String(appMetadata?.plan ?? appMetadata?.subscription_tier ?? "").toLowerCase();
+      if (!userId || !["pro", "ultra"].includes(plan)) {
+        return Response.json({
+          error: "max_mode_locked",
+          message: "Max mode is available on Pro and Ultra plans. Please upgrade your plan to use it.",
+        }, { status: userId ? 403 : 401 });
+      }
+    }
+
     const userName =
       typeof body.userName === "string"
         ? body.userName.trim().slice(0, 120)
@@ -1478,7 +1490,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             // can use the whole budget and leave no visible answer. Verified tool results mean the
                             // material is already here, so no built-in search/code tools and less deliberation.
                             max_completion_tokens: Math.min(outputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
-                            reasoning_effort: answerNow ? "low" : hasToolContext ? "medium" : "high",
+                            reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
                             include_reasoning: false,
                             ...(hasToolContext || answerNow
                               ? {}
