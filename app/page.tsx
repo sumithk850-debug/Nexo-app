@@ -2769,7 +2769,6 @@ export default function ChatPage() {
         <RateLimitationPanel
           sessionId={sessionId}
           userId={user?.id}
-          theme={{ edge: "" }}
           open={usagePanelOpen}
           onClose={() => setUsagePanelOpen(false)}
         />
