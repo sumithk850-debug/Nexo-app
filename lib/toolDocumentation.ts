@@ -13,6 +13,9 @@ export interface ToolExecutionPolicy {
   defaultConcurrency: 1 | 3;
 }
 const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
+  // These tools query GitHub's public API and do not use the user's connected account.
+  github_search_repositories: { integration: "github", access: "public" },
+  github_public_repo: { integration: "github", access: "public" },
   kyvorix_run_development_tasks: { integration: "environment_runner", access: "connected_account", approval: "explicit_user_approval", defaultConcurrency: 1 },
   kyvorix_get_development_task_status: { integration: "environment_runner", access: "connected_account", approval: "none", defaultConcurrency: 1 },
 };
