@@ -2994,6 +2994,8 @@ export default function ChatPage() {
               streamElapsedSeconds={streamElapsedSeconds}
               onSecretDetected={handleSecretDetected}
               onOpenLiveTalk={() => setNexoLiveOpen(true)}
+              sessionId={sessionId}
+              userId={user?.id}
             />
           </div>
 
