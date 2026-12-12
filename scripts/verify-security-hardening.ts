@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { createOAuthState, verifyOAuthState } from "../lib/oauthState.server";
 import { isPrivateHost, isSafeUrl } from "../lib/urlReader.server";
 import { validateApprovedSql } from "../lib/supabaseSqlSafety";
 
 process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY = "kyvorix-local-security-regression-key";
+
+const urlReaderSource = readFileSync("lib/urlReader.server.ts", "utf8");
+assert.match(urlReaderSource, /options\.all === true[\s\S]*callback\(null, addresses\.map\(\(entry\) => \(\{ address: entry\.address, family: entry\.family \}\)\)\)/, "Node DNS lookup must return the all-address callback shape when requested");
+assert.match(urlReaderSource, /bodyless = status === 204 \|\| status === 205 \|\| status === 304[\s\S]*new Response\(bodyless \? null/, "bodyless HTTP statuses must construct a Response with a null body");
 
 const userId = "11111111-2222-3333-4444-555555555555";
 const state = createOAuthState(userId, "github");
