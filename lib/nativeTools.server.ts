@@ -379,8 +379,8 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
         const connection = await getVercelConnection(userId, { signal: AbortSignal.timeout(8_000) });
         if (!connection?.accessToken) return false;
         const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, AbortSignal.timeout(8_000));
-        // An account with zero projects is connected; list tools should report the empty result.
-        return Array.isArray(inventory.projects);
+        // Empty project inventories are valid only when at least one scope authenticated.
+        return inventory.checkedScopes > inventory.inaccessibleScopes;
       } catch { return false; }
     })(),
   ]);
