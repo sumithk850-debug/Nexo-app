@@ -4,6 +4,7 @@ import {
   CRAFT_V4_ENGINE_CONFIG,
   CODER_MODELS,
   PROVIDER_CONFIG,
+  INTELLIGENCE_MODE_PROVIDER_CONFIG,
 } from "../lib/providers.server";
 import { getModelToolCapability } from "../lib/modelToolCapabilities";
 
@@ -12,23 +13,27 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 const expectedRoutes = {
-  "nexio-1.1": { model: "openai/gpt-oss-120b", fallbacks: [] },
-  "spadec-3.5": { model: "openai/gpt-oss-120b", fallbacks: [] },
-  "galex-4.0": { model: "openai/gpt-oss-120b", fallbacks: [] },
-  "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: [] },
-  "craft-v3": { model: "openai/gpt-oss-120b", fallbacks: [] },
-} as const;;
+  "nexio-1.1": { model: "particle-ai/particle-1:free", fallbacks: ["google/gemma-4-31b-it:free", "dots-studio/dots-3-note-preview:free", "google/gemma-4-26b-a4b-it:free"] },
+  "spadec-3.5": { model: "gemma-4-26b-a4b-it", fallbacks: ["google/gemma-4-31b-it:free", "openai/gpt-oss-20b:free"] },
+  "galex-4.0": { model: "gemma-4-31b-it", fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"] },
+  "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: ["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"] },
+  "craft-v3": { model: "gemini-3.1-flash-lite", fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"] },
+} as const;;;
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
-  const expectedProvider = "groq";
+  const expectedProvider = id === "craft-v3" || id === "spadec-3.5" || id === "galex-4.0" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
   assert(config.provider === expectedProvider, `${id} provider route is incorrect`);
   assert(config.model === expected.model, `${id} primary route is incorrect`);
   assert(JSON.stringify(config.fallbackModels ?? []) === JSON.stringify(expected.fallbacks), `${id} fallback order is incorrect`);
 }
 
-for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
+for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
+  assert((config.fallbackModels?.length ?? 0) > 0, `${id} must retain its legacy Coder-compatible provider fallback configuration`);
+}
+for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
+  const config = INTELLIGENCE_MODE_PROVIDER_CONFIG[id as keyof typeof INTELLIGENCE_MODE_PROVIDER_CONFIG];
   assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use the unified private chat engine`);
   assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not silently fall back to a different provider or model`);
 }
