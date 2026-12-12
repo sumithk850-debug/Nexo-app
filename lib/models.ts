@@ -11,7 +11,7 @@ export interface NexoModelPublic {
   id: NexoModelId;
   name: string;
   tagline: string;
-  tier: "Free" | "Pro" | "Ultra" | "Galex" | "Brainex" | "Craft";
+  tier: "Free" | "Pro" | "Ultra";
   badge: string;
   isNew?: boolean;
 }
