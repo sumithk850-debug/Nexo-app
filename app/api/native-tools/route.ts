@@ -4,6 +4,8 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
 import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.server";
 import { signNativeToolContext } from "@/lib/nativeToolSignature.server";
+import { isValidSessionId } from "@/lib/sessionValidation";
+import { FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -14,12 +16,22 @@ export async function POST(request: NextRequest) {
     const userId = typeof body.userId === "string" ? body.userId : "";
     const query = typeof body.query === "string" ? body.query.trim().slice(0, 4_000) : "";
     const modelId = typeof body.modelId === "string" ? body.modelId : "";
-    if (!userId || !query) {
+    const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+    if (!userId || !query || !isValidSessionId(sessionId)) {
       return Response.json({ error: "A signed-in user and query are required." }, { status: 400 });
     }
 
     const verified = await requireVerifiedUser(request, userId);
     if (verified.response) return verified.response;
+
+    const isCoderMode = body.isCoderMode === true;
+    const verifiedPlan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
+    const intelligenceMode: IntelligenceMode =
+      modelId === "nexio-1.1" ? "low" :
+      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+    if (!isCoderMode && intelligenceMode === "max" && !["pro", "ultra"].includes(verifiedPlan)) {
+      return Response.json({ error: "max_mode_locked", message: "Max mode is available on Pro and Ultra plans." }, { status: 403 });
+    }
 
     // Craft V5 runs on the Brainex 10.8 route in chat, so its tool preparation must use the same engine and limits.
     const coderModel = typeof body.coderModel === "string" ? body.coderModel : "";
@@ -65,6 +77,11 @@ export async function POST(request: NextRequest) {
             messages,
             userId: verified.user.id,
             githubEnabled: Boolean(body.githubEnabled),
+            usageMode: isCoderMode ? undefined : intelligenceMode,
+            sessionId,
+            dailyTokenLimit: intelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT,
+            reasoningEffort: intelligenceMode === "low" ? "low" : intelligenceMode === "medium" ? "medium" : "high",
+            maxCompletionTokens: intelligenceMode === "low" ? 600 : intelligenceMode === "medium" ? 1200 : 2000,
             openRouterApiKey: process.env.OPENROUTER_API_KEY,
             geminiApiKey: process.env.GEMINI_API_KEY,
             groqApiKey: process.env.GROQ_API_KEY,
