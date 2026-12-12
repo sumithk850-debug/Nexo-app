@@ -709,8 +709,9 @@ export default function ChatPage() {
     }
 
     const savedModel = data?.default_model;
-    if (typeof savedModel === "string" && getPublicModel(savedModel as NexoModelId)) {
-      setSelectedModel(savedModel as NexoModelId);
+    if (typeof savedModel === "string") {
+      const publicMode = getPublicModel(savedModel as NexoModelId);
+      if (publicMode) setSelectedModel(publicMode.id);
     }
   }
 
@@ -3086,7 +3087,8 @@ export default function ChatPage() {
         userId={user?.id}
         onSettingsChange={(settings) => {
           const savedModel = settings.default_model as NexoModelId;
-          if (getPublicModel(savedModel)) setSelectedModel(savedModel);
+          const publicMode = getPublicModel(savedModel);
+          if (publicMode) setSelectedModel(publicMode.id);
         }}
         onClearHistory={handleClearHistory}
       />
