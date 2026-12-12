@@ -608,6 +608,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const answerNow = body.answerNow === true;
 
     let userId = body.userId as string | undefined;
+    let verifiedPlan = "";
 
     // The user's access token is taken only from the Authorization header that
     // requireVerifiedUser() has just validated. A token supplied in the JSON
@@ -620,14 +621,13 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       if (verified.response) return verified.response;
 
       userId = verified.user.id;
+      verifiedPlan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
       userAccessToken = getBearerToken(req);
     }
 
     const isMaxMode = modelId === "brainex-10.8" || modelId === "craft-v3";
     if (isMaxMode) {
-      const appMetadata = (await requireVerifiedUser(req, userId ?? "").then((result) => result.response ? null : result.user.app_metadata).catch(() => null)) as Record<string, unknown> | null;
-      const plan = String(appMetadata?.plan ?? appMetadata?.subscription_tier ?? "").toLowerCase();
-      if (!userId || !["pro", "ultra"].includes(plan)) {
+      if (!userId || !["pro", "ultra"].includes(verifiedPlan)) {
         return Response.json({
           error: "max_mode_locked",
           message: "Max mode is available on Pro and Ultra plans. Please upgrade your plan to use it.",
