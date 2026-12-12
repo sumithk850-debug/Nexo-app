@@ -62,6 +62,10 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     if (!hasToolResult && scenario.file) return toolCallResponse({ path: scenario.file });
     return Response.json({ choices: [{ message: { role: "assistant", content: "done" } }] });
   }
+  // Provider-readiness preflight must see the selected repository as accessible.
+  if (url === "https://api.github.com/repos/me/app") {
+    return Response.json({ full_name: "me/app", permissions: { contents: "read" } });
+  }
   if (url.startsWith("https://api.github.com/repos/me/app/contents/")) {
     githubCalls.push(url);
     await new Promise((resolve) => setTimeout(resolve, 20));
