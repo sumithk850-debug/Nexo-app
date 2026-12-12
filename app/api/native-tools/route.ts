@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import type { ActionEvent } from "@/lib/actionEngine";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
-import { PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
+import { PROVIDER_CONFIG, INTELLIGENCE_MODE_PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
 import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.server";
 import { signNativeToolContext } from "@/lib/nativeToolSignature.server";
 import { isValidSessionId } from "@/lib/sessionValidation";
@@ -37,7 +37,8 @@ export async function POST(request: NextRequest) {
     const coderModel = typeof body.coderModel === "string" ? body.coderModel : "";
     const capabilityModelId = modelId === "craft-v3" && /^craft-v[345](?:-lite)?$/.test(coderModel) ? coderModel : modelId;
     const routeModelId = capabilityModelId === "craft-v5" ? "brainex-10.8" : modelId;
-    const config = (PROVIDER_CONFIG as Record<string, ProviderConfig | undefined>)[routeModelId];
+    const providerRegistry = isCoderMode ? PROVIDER_CONFIG : INTELLIGENCE_MODE_PROVIDER_CONFIG;
+    const config = (providerRegistry as Record<string, ProviderConfig | undefined>)[routeModelId];
     if (!config) {
       return Response.json({ error: "Tool preparation is not available for this model." }, { status: 400 });
     }
