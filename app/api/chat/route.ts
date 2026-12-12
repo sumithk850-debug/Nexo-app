@@ -1358,7 +1358,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "nexio-1.1" ? "low" :
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
     let intelligenceReservationId: string | null = null;
-    if (!isCoderMode && !isAutomaticContinuation) {
+    if (!isCoderMode) {
       const inputEstimate = estimateTokens(messages.map((message) => message.content).join("\n"));
       const reservation = await reserveIntelligenceTokens({
         userId: userId ?? null,
@@ -1738,15 +1738,14 @@ Structure your review with clear sections and use code examples where helpful.`;
             return;
           }
 
-          usageRecorded = true;
-
           if (intelligenceReservationId) {
-            const fallbackActual = estimateTokens(lastUserMessage?.content ?? "") + estimateTokens(responseText);
+            const fallbackActual = estimateTokens(messages.map((message) => message.content).join("\n")) + estimateTokens(responseText);
             await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
             intelligenceReservationId = null;
           } else if (usesCoderBudget) {
             await recordTokenUsage(sessionId, modelId, "", responseText);
           }
+          usageRecorded = true;
         };
 
         try {
