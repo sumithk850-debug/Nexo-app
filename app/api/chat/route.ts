@@ -1276,6 +1276,10 @@ Structure your review with clear sections and use code examples where helpful.`;
     // When the browser already ran the tools (signed token from /api/native-tools)
     // the verified result is reused and was reported live there. Otherwise the
     // preflight runs here, and each real tool call appears as its own step.
+    const requestIntelligenceMode: IntelligenceMode =
+      modelId === "nexio-1.1" ? "low" :
+      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified) progress.start("tools", { lazy: true });
@@ -1300,6 +1304,11 @@ Structure your review with clear sections and use code examples where helpful.`;
       model: config.model,
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
+      usageMode: isCoderMode ? undefined : requestIntelligenceMode,
+      sessionId,
+      dailyTokenLimit: requestIntelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT,
+      reasoningEffort: answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
+      maxCompletionTokens: requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
       systemPrompt,
       messages,
       userId,
@@ -1354,9 +1363,7 @@ Structure your review with clear sections and use code examples where helpful.`;
             : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
-    const intelligenceMode: IntelligenceMode =
-      modelId === "nexio-1.1" ? "low" :
-      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+    const intelligenceMode = requestIntelligenceMode;
     let intelligenceReservationId: string | null = null;
     let requestOutputTokenLimit = outputTokenLimit;
     if (!isCoderMode) {
