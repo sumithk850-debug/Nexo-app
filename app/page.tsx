@@ -85,8 +85,10 @@ import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
-// All five routed profiles use zero-cost provider paths and must remain selectable.
-const UNLOCKED_TIERS = ["Free", "Galex", "Brainex", "Craft"];
+function getUnlockedTiers(plan?: string): string[] {
+  const normalized = (plan ?? "").toLowerCase();
+  return ["pro", "ultra"].includes(normalized) ? ["Free", "Pro", "Ultra"] : ["Free"];
+}
 
 // Coder sub-model persistence key — keeps the selected Coder engine (Lite) stable
 // across page reloads inside Kyvorix Coder Agent mode.
@@ -2982,7 +2984,7 @@ export default function ChatPage() {
               onOpenSidebar={() => setSidebarOpen(true)}
               selectedModel={selectedModel}
               onSelectModel={setSelectedModel}
-              unlockedTiers={UNLOCKED_TIERS}
+              unlockedTiers={getUnlockedTiers(user?.plan)}
               onAttach={handleAttach}
               attachedFiles={attachedFiles}
               onRemoveAttach={handleRemoveAttachment}
