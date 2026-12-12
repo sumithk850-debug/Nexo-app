@@ -626,7 +626,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       userAccessToken = getBearerToken(req);
     }
 
-    const isMaxMode = modelId === "brainex-10.8" || modelId === "craft-v3";
+    const isMaxMode = body.isCoderMode !== true && modelId === "brainex-10.8";
     if (isMaxMode) {
       if (!userId || !["pro", "ultra"].includes(verifiedPlan)) {
         return Response.json({
