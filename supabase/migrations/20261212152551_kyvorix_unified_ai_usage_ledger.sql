@@ -7,8 +7,6 @@ create table if not exists public.kyvorix_daily_ai_usage (
   medium_tokens bigint not null default 0 check (medium_tokens >= 0),
   max_tokens bigint not null default 0 check (max_tokens >= 0),
   reserved_tokens bigint not null default 0 check (reserved_tokens >= 0),
-  reserved_low_medium_tokens bigint not null default 0 check (reserved_low_medium_tokens >= 0),
-  reserved_max_tokens bigint not null default 0 check (reserved_max_tokens >= 0),
   request_count integer not null default 0 check (request_count >= 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
