@@ -251,18 +251,24 @@ const INTELLIGENCE_MODE_PROMPTS: Record<NexoModelId, string> = {
 // Only ordinary chat uses the new shared Intelligence Mode route.
 export const PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = BASE_PROVIDER_CONFIG;
 
-export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = Object.fromEntries(
-  Object.entries(BASE_PROVIDER_CONFIG).map(([id, config]) => [
-    id,
-    {
-      ...config,
-      provider: "groq",
-      model: BRAINEX_MODEL,
-      fallbackModels: [],
-      systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id as NexoModelId]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
-    },
-  ])
-) as Record<NexoModelId, ProviderConfig>;
+function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
+  const config = BASE_PROVIDER_CONFIG[id];
+  return {
+    ...config,
+    provider: "groq",
+    model: BRAINEX_MODEL,
+    fallbackModels: [],
+    systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
+  };
+}
+
+export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = {
+  "nexio-1.1": makeIntelligenceModeConfig("nexio-1.1"),
+  "spadec-3.5": makeIntelligenceModeConfig("spadec-3.5"),
+  "galex-4.0": makeIntelligenceModeConfig("galex-4.0"),
+  "brainex-10.8": makeIntelligenceModeConfig("brainex-10.8"),
+  "craft-v3": makeIntelligenceModeConfig("craft-v3"),
+};
 
 // Coder-sub-model prompt resolution. Each Craft engine has a dedicated route
 // and prompt; all write operations still pass through the shared approval flow.
