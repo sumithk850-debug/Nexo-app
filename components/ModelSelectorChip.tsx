@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { Check, ChevronDown, Lock, Zap, Brain, Sparkles } from "lucide-react";
 
-const MODE_ICONS = {
+const MODE_ICONS: Partial<Record<NexoModelId, typeof Zap>> = {
   "nexio-1.1": Zap,
   "spadec-3.5": Brain,
   "brainex-10.8": Sparkles,
-} satisfies Partial<Record<NexoModelId, typeof Zap>>;
+};
 
 export function ModelSelectorChip({
   selected,
