@@ -247,7 +247,11 @@ const INTELLIGENCE_MODE_PROMPTS: Record<NexoModelId, string> = {
 
 // Every public chat mode uses the same private Groq route and model. Public UI
 // labels are intentionally independent of this server-only configuration.
-export const PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = Object.fromEntries(
+// Legacy provider routing remains intact for the dedicated Coder Agent engines.
+// Only ordinary chat uses the new shared Intelligence Mode route.
+export const PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = BASE_PROVIDER_CONFIG;
+
+export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = Object.fromEntries(
   Object.entries(BASE_PROVIDER_CONFIG).map(([id, config]) => [
     id,
     {
