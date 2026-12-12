@@ -18,7 +18,7 @@ export function ModelsSection() {
             One intelligence, three modes
           </h2>
           <p className="mt-4 text-ink-muted">
-            Choose the response depth that fits your task. All three modes share KYVORIX's intelligence engine, with different reasoning levels and access.
+            Choose the response depth that fits your task. All three modes share KYVORIX&apos;s intelligence engine, with different reasoning levels and access.
           </p>
         </div>
 
