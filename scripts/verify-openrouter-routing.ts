@@ -72,7 +72,7 @@ const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
 const chatRouting = readFileSync("lib/chatRouting.ts", "utf8");
 const chatPage = readFileSync("app/page.tsx", "utf8");
 assert(chatRoute.includes('const groqApiKey = process.env.GROQ_API_KEY'), "Brainex must read the Groq key only from server-side environment variables");
-assert(chatRoute.includes('reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high"'), "Low, Medium and Max must map to low, medium and high reasoning effort");
+assert(chatRoute.includes('reasoning_effort: isCoderMode ? (answerNow ? "low" : hasToolContext ? "medium" : "high") : answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high"'), "Public modes map to low, medium and high reasoning while Coder routing retains its original behavior");
 assert(chatRoute.includes("reserveIntelligenceTokens") && chatRoute.includes("finalizeIntelligenceTokens"), "Chat responses must reserve and reconcile daily token usage");
 assert(chatRoute.includes('{ type: "browser_search" }') && chatRoute.includes('{ type: "code_interpreter" }'), "The unified chat engine must retain built-in browser search and code execution");
 assert(chatRoute.includes("requestedLockedCoderModel"), "Server must enforce the paid Craft model lock");
