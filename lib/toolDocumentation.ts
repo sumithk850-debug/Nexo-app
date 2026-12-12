@@ -37,8 +37,8 @@ export function getToolExecutionPolicy(name: string, args?: Record<string, unkno
   if (name === "kyvorix_run_development_tasks") {
     const tasks = Array.isArray(args?.tasks) ? args.tasks.filter((task): task is string => typeof task === "string") : null;
     const alreadyApproved = typeof args?.approval_id === "string" && args.approval_id.length > 0;
-    const needsApproval = !alreadyApproved && tasks !== null && tasks.some((task) => task === "command" || task === "push");
-    return { ...policy, operation: "execute", approval: needsApproval ? "explicit_user_approval" : "none" };
+    const approval = alreadyApproved ? "none" : tasks === null ? "conditional_user_approval" : tasks.some((task) => task === "command" || task === "push") ? "explicit_user_approval" : "none";
+    return { ...policy, operation: "execute", approval };
   }
   return policy;
 }
