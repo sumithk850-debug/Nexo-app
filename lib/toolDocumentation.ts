@@ -8,8 +8,8 @@ export type ToolIntegration = "public_web" | "github" | "supabase" | "vercel" | 
 export interface ToolExecutionPolicy {
   integration: ToolIntegration;
   access: "public" | "connected_account";
-  operation: "read";
-  approval: "none" | "explicit_user_approval";
+  operation: "read" | "execute";
+  approval: "none" | "explicit_user_approval" | "conditional_user_approval";
   defaultConcurrency: 1 | 3;
 }
 const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
@@ -19,7 +19,7 @@ const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
   kyvorix_run_development_tasks: { integration: "environment_runner", access: "connected_account", approval: "explicit_user_approval", defaultConcurrency: 1 },
   kyvorix_get_development_task_status: { integration: "environment_runner", access: "connected_account", approval: "none", defaultConcurrency: 1 },
 };
-export function getToolExecutionPolicy(name: string): ToolExecutionPolicy {
+export function getToolExecutionPolicy(name: string, args?: Record<string, unknown>): ToolExecutionPolicy {
   const integration: ToolIntegration = name.startsWith("github_") ? "github"
     : name.startsWith("supabase_") ? "supabase"
     : name.startsWith("vercel_") ? "vercel"
@@ -33,7 +33,14 @@ export function getToolExecutionPolicy(name: string): ToolExecutionPolicy {
     approval: "none",
     defaultConcurrency: integration === "environment_runner" ? 1 : 3,
   };
-  return { ...base, ...TOOL_POLICY_OVERRIDES[name] };
+  const policy = { ...base, ...TOOL_POLICY_OVERRIDES[name] };
+  if (name === "kyvorix_run_development_tasks") {
+    const tasks = Array.isArray(args?.tasks) ? args.tasks.filter((task): task is string => typeof task === "string") : null;
+    const alreadyApproved = typeof args?.approval_id === "string" && args.approval_id.length > 0;
+    const needsApproval = !alreadyApproved && (tasks === null || tasks.some((task) => task === "command" || task === "push"));
+    return { ...policy, operation: "execute", approval: needsApproval ? "explicit_user_approval" : "none" };
+  }
+  return policy;
 }
 
 export interface ToolDocumentation {
