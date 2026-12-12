@@ -1634,6 +1634,13 @@ Structure your review with clear sections and use code examples where helpful.`;
           "Kyvorix could not complete this request. Please check your connection and try again.";
       }
 
+      if (intelligenceReservationId) {
+        await finalizeIntelligenceTokens(intelligenceReservationId, 0, true).catch((error) => {
+          console.error("[chat] Failed to release token reservation:", error);
+        });
+        intelligenceReservationId = null;
+      }
+
       console.error(
         "[chat] Upstream provider error after retries:",
         status,
@@ -1951,6 +1958,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       },
 
       async cancel() {
+        await persistTokenUsage();
         try {
           await upstreamReader.cancel();
         } catch {
