@@ -1,34 +1,43 @@
 import { NextRequest } from "next/server";
-import { getDailyUsage, DAILY_LIMITS } from "@/lib/rateLimits.server";
+import { getDailyUsage } from "@/lib/rateLimits.server";
+import { getIntelligenceUsage } from "@/lib/unifiedUsage.server";
 import { isValidSessionId } from "@/lib/sessionValidation";
+import { requireVerifiedUser } from "@/lib/requestAuth.server";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   const sessionId = request.headers.get("x-session-id")?.trim() ?? "";
-
-  // Usage is written by /api/chat using the client chat session ID. User IDs
-  // are intentionally not used here: querying by a user ID creates a different
-  // lookup key and makes a real session's dashboard incorrectly show zero.
+  const requestedUserId = request.headers.get("x-user-id")?.trim() ?? "";
   if (!isValidSessionId(sessionId)) {
-    return new Response(JSON.stringify({ error: "Invalid or missing session" }), { status: 401 });
+    return Response.json({ error: "Invalid or missing session" }, { status: 401 });
   }
 
-  let usage;
+  let userId: string | null = null;
+  let plan = "";
+  if (requestedUserId) {
+    const verified = await requireVerifiedUser(request, requestedUserId);
+    if (verified.response) return verified.response;
+    userId = verified.user.id;
+    plan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
+  }
+
   try {
-    usage = await getDailyUsage(sessionId);
-  } catch {
-    return new Response(JSON.stringify({ error: "Usage is temporarily unavailable." }), { status: 503 });
-  }
-
-  return new Response(
-    JSON.stringify({
+    const [usage, legacyUsage] = await Promise.all([
+      getIntelligenceUsage(userId, sessionId),
+      getDailyUsage(sessionId),
+    ]);
+    return Response.json({
       usage,
-      limits: DAILY_LIMITS,
-    }),
-    {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    }
-  );
+      legacyActivity: {
+        messageCount: legacyUsage?.messageCount ?? 0,
+        coderCount: legacyUsage?.coderCount ?? 0,
+        coderPausedUntil: legacyUsage?.coderPausedUntil ?? null,
+      },
+      plan,
+      limits: { freeDailyTokens: 18_000 },
+    }, { status: 200, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return Response.json({ error: "Usage is temporarily unavailable." }, { status: 503 });
+  }
 }
