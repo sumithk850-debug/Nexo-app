@@ -340,9 +340,54 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
     admin.from("vercel_connections").select("access_token").eq("user_id", userId).maybeSingle(),
     getWikipediaEnabled(userId).catch(() => false),
   ]);
-  if (githubEnabled && github.data?.selected_repo && (github.data.access_token || github.data.installation_id)) definitions.push(...GITHUB_TOOLS, GITHUB_BATCH_TOOL);
-  if (supabase.data?.access_token) definitions.push(...SUPABASE_TOOLS);
-  if (vercel.data?.access_token) definitions.push(...VERCEL_TOOLS);
+
+  // A database row is not proof that a provider credential still works or has
+  // access to the selected resource. Probe the real provider before exposing
+  // its tools to the model; each probe is bounded and fails closed.
+  const [githubReady, supabaseReady, vercelReady] = await Promise.all([
+    (async () => {
+      const connection = github.data;
+      if (!githubEnabled || !connection?.selected_repo || !(connection.access_token || connection.installation_id)) return false;
+      try {
+        const credential = await resolveGithubConnectionCredential({
+          installationId: connection.installation_id,
+          encryptedOAuthToken: connection.access_token,
+        });
+        if (!credential) return false;
+        const response = await fetch(`https://api.github.com/repos/${connection.selected_repo}`, {
+          headers: githubApiHeaders(credential.token),
+          cache: "no-store",
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) { await response.body?.cancel().catch(() => undefined); return false; }
+        await response.body?.cancel().catch(() => undefined);
+        return true;
+      } catch { return false; }
+    })(),
+    (async () => {
+      if (!supabase.data?.access_token) return false;
+      try {
+        const client = await SupabaseClient.forUser(userId, AbortSignal.timeout(8_000));
+        const projects = await client.listProjects();
+        // An empty project inventory is still a successful authenticated connection.
+        return Array.isArray(projects);
+      } catch { return false; }
+    })(),
+    (async () => {
+      if (!vercel.data?.access_token) return false;
+      try {
+        const connection = await getVercelConnection(userId, { signal: AbortSignal.timeout(8_000) });
+        if (!connection?.accessToken) return false;
+        const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, AbortSignal.timeout(8_000));
+        // Empty project inventories are valid only when at least one scope authenticated.
+        return inventory.checkedScopes > inventory.inaccessibleScopes;
+      } catch { return false; }
+    })(),
+  ]);
+
+  if (githubReady) definitions.push(...GITHUB_TOOLS, GITHUB_BATCH_TOOL);
+  if (supabaseReady) definitions.push(...SUPABASE_TOOLS);
+  if (vercelReady) definitions.push(...VERCEL_TOOLS);
   if (wikipediaEnabled) definitions.push(WIKIPEDIA_TOOL);
   return definitions;
 }

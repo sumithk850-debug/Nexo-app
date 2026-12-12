@@ -1,5 +1,8 @@
 // KYVORIX AI — Server-only web page reader
 import { lookup } from "dns/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable } from "node:stream";
 
 // CRITICAL: This file must only ever be imported from app/api/** route handlers.
 // It fetches PUBLIC web pages referenced in a user's message and extracts their
@@ -43,7 +46,7 @@ export function extractUrls(text: string): string[] {
   return out;
 }
 
-function isPrivateHost(hostname: string): boolean {
+export function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (BLOCKED_HOSTNAMES.has(host)) return true;
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
@@ -57,17 +60,84 @@ function isPrivateHost(hostname: string): boolean {
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
   }
 
-  if (host === "::1") return true;
+  if (host === "::" || host === "::1") return true;
+  // Reject IPv4-mapped IPv6 literals outright. Node may canonicalize a dotted
+  // mapped address (for example ::ffff:127.0.0.1) into hexadecimal form
+  // (::ffff:7f00:1), so parsing only dotted tails would miss private targets.
+  if (host.startsWith("::ffff:")) return true;
   if (host.startsWith("fc") || host.startsWith("fd")) return true;
-  if (host.startsWith("fe80")) return true;
+  if (/^fe[89ab]/.test(host) || host.startsWith("ff")) return true;
+  if (host.startsWith("2001:db8:")) return true;
 
   return false;
 }
 
-async function isSafeUrl(raw: string): Promise<boolean> {
+/**
+ * Fetch a public URL while pinning the socket lookup to the exact public IP
+ * that was validated. This closes the DNS-rebinding gap between a preflight
+ * DNS lookup and the later HTTP connection. Every redirect is resolved again.
+ */
+async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Response> {
+  const parsed = new URL(raw);
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some((entry) => isPrivateHost(entry.address))) {
+    throw new Error("URL resolved to a non-public network address.");
+  }
+  const selected = addresses[0];
+  const requestImpl = parsed.protocol === "https:" ? httpsRequest : httpRequest;
+  return await new Promise<Response>((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException("The page read was cancelled.", "AbortError")); return; }
+    const request = requestImpl(parsed, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; KYVORIX-Reader/1.0; +https://kyvorix.ai)",
+        Accept: "text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en,si;q=0.8",
+      },
+      servername: hostname,
+      lookup: ((_name: string, options: unknown, callback: (...args: unknown[]) => void) => {
+        // Node's net layer requests the all-address callback shape when
+        // options.all is true. Returning a scalar in that mode breaks requests.
+        if (typeof options === "object" && options !== null && "all" in options && options.all === true) {
+          callback(null, addresses.map((entry) => ({ address: entry.address, family: entry.family })));
+          return;
+        }
+        callback(null, selected.address, selected.family);
+      }) as never,
+    } as never, (incoming) => {
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(incoming.headers)) {
+          if (Array.isArray(value)) value.forEach((part) => headers.append(key, part));
+          else if (typeof value === "string") headers.set(key, value);
+        }
+        const status = incoming.statusCode ?? 502;
+        const bodyless = status === 204 || status === 205 || status === 304;
+        resolve(new Response(bodyless ? null : Readable.toWeb(incoming) as ReadableStream<Uint8Array>, {
+          status,
+          statusText: incoming.statusMessage,
+          headers,
+        }));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    const abort = () => request.destroy(new DOMException("The page read was cancelled.", "AbortError"));
+    signal.addEventListener("abort", abort, { once: true });
+    request.once("close", () => signal.removeEventListener("abort", abort));
+    request.once("error", reject);
+    request.end();
+  });
+}
+
+export async function isSafeUrl(raw: string): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -75,7 +145,8 @@ async function isSafeUrl(raw: string): Promise<boolean> {
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  if (!parsed.hostname) return false;
+  if (!parsed.hostname || parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== (parsed.protocol === "https:" ? "443" : "80")) return false;
   if (isPrivateHost(parsed.hostname)) return false;
   try {
     const addresses = await lookup(parsed.hostname, { all: true, verbatim: true });
@@ -270,15 +341,7 @@ async function readSinglePage(url: string, signal?: AbortSignal): Promise<PageRe
       if (!(await isSafeUrl(target))) {
         return { url, ok: false, error: "Redirected to a non-public address." };
       }
-      const candidate = await fetch(target, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; NexoAI-Reader/1.0; +https://kyvorix.ai)",
-          Accept: "text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en,si;q=0.8",
-        },
-      });
+      const candidate = await fetchPublicPinned(target, controller.signal);
       if (candidate.status >= 300 && candidate.status < 400) {
         const location = candidate.headers.get("location");
         if (!location) return { url, ok: false, error: "Redirect response did not include a destination." };

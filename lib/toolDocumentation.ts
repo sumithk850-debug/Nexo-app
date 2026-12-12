@@ -4,6 +4,45 @@ export const TOOL_DOCUMENTATION_VERSION = "1.0.0";
 
 export type ToolRisk = "read_only" | "approval_required";
 
+export type ToolIntegration = "public_web" | "github" | "supabase" | "vercel" | "wikipedia" | "environment_runner";
+export interface ToolExecutionPolicy {
+  integration: ToolIntegration;
+  access: "public" | "connected_account";
+  operation: "read" | "execute";
+  approval: "none" | "explicit_user_approval" | "conditional_user_approval";
+  defaultConcurrency: 1 | 3;
+}
+const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
+  // These tools query GitHub's public API and do not use the user's connected account.
+  github_search_repositories: { integration: "github", access: "public" },
+  github_public_repo: { integration: "github", access: "public" },
+  kyvorix_run_development_tasks: { integration: "environment_runner", access: "connected_account", operation: "execute", approval: "conditional_user_approval", defaultConcurrency: 1 },
+  kyvorix_get_development_task_status: { integration: "environment_runner", access: "connected_account", approval: "none", defaultConcurrency: 1 },
+};
+export function getToolExecutionPolicy(name: string, args?: Record<string, unknown>): ToolExecutionPolicy {
+  const integration: ToolIntegration = name.startsWith("github_") ? "github"
+    : name.startsWith("supabase_") ? "supabase"
+    : name.startsWith("vercel_") ? "vercel"
+    : name === "wikipedia_search" ? "wikipedia"
+    : name.startsWith("kyvorix_") ? "environment_runner"
+    : "public_web";
+  const base: ToolExecutionPolicy = {
+    integration,
+    access: integration === "public_web" ? "public" : "connected_account",
+    operation: "read",
+    approval: "none",
+    defaultConcurrency: integration === "environment_runner" ? 1 : 3,
+  };
+  const policy = { ...base, ...TOOL_POLICY_OVERRIDES[name] };
+  if (name === "kyvorix_run_development_tasks") {
+    const tasks = Array.isArray(args?.tasks) ? args.tasks.filter((task): task is string => typeof task === "string") : null;
+    const alreadyApproved = typeof args?.approval_id === "string" && args.approval_id.length > 0;
+    const approval = alreadyApproved ? "none" : tasks === null ? "conditional_user_approval" : tasks.some((task) => task === "command" || task === "push") ? "explicit_user_approval" : "none";
+    return { ...policy, operation: "execute", approval };
+  }
+  return policy;
+}
+
 export interface ToolDocumentation {
   name: string;
   version: string;
@@ -177,6 +216,7 @@ export function buildToolDocumentationContext(definitions: readonly ToolDefiniti
     const doc = getToolDocumentation(definition.name);
     return [
       `TOOL: ${doc.name} (documentation ${doc.version}; risk=${doc.risk})`,
+      `EXECUTION POLICY: ${JSON.stringify(getToolExecutionPolicy(definition.name))}`,
       `PURPOSE: ${doc.purpose}`,
       `SCHEMA: ${JSON.stringify(definition.parameters)}`,
       "WORKFLOW:",

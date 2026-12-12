@@ -1,6 +1,8 @@
 import { mapWithConcurrency, classifyAgentIntent, isToolCatalogModelSupported, selectToolCatalog } from "../lib/agentIntelligence";
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
+import { toGeminiProperty } from "../lib/toolSchemaAdapters";
 import { getModelToolCapability } from "../lib/modelToolCapabilities";
+import { getToolExecutionPolicy } from "../lib/toolDocumentation";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function main() {
   const schema = { name:"lookup", description:"lookup", parameters:{type:"object" as const,additionalProperties:false,required:["url"],properties:{url:{type:"string",format:"url" as const,maxLength:200},count:{type:"integer",minimum:1,maximum:5},mode:{type:"string",enum:["a","b"]},tags:{type:"array",items:{type:"string"},maxItems:2}}}};
@@ -10,6 +12,23 @@ async function main() {
   const partialEvidence = verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"partial",truncated:true});
   assert(partialEvidence.verified && partialEvidence.partial && partialEvidence.completeness === "partial","truncated result must remain successful but explicitly partial");
   assert(verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"full"}).verified,"complete known evidence should pass");
+  const nestedGemini = toGeminiProperty({type:"object",required:["profile"],additionalProperties:false,properties:{profile:{type:"object",required:["name"],properties:{name:{type:"string",minLength:2,maxLength:40,pattern:"^[a-z]+$"},roles:{type:"array",items:{type:"string",enum:["reader","writer"]},minItems:1,maxItems:3}}},score:{type:"integer",minimum:1,maximum:10}}});
+  assert(nestedGemini.properties?.profile.properties?.name.minLength === 2,"Gemini adapter must preserve nested string constraints");
+  assert(nestedGemini.properties?.profile.properties?.roles.items?.enum?.join(",") === "reader,writer","Gemini adapter must preserve nested array item enums");
+  assert(nestedGemini.properties?.profile.properties?.roles.maxItems === 3,"Gemini adapter must preserve array bounds");
+  assert(nestedGemini.properties?.score.maximum === 10,"Gemini adapter must preserve nested numeric bounds");
+  const runnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks");
+  assert(runnerPolicy.operation === "execute" && runnerPolicy.approval === "conditional_user_approval" && runnerPolicy.defaultConcurrency === 1, "runner policy must describe conditional approval and serialized execution");
+  const builtInRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["build", "test"] });
+  assert(builtInRunnerPolicy.approval === "none" && builtInRunnerPolicy.operation === "execute", "built-in runner tasks must not require an extra approval");
+  const customRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["command"], command: "npm run verify" });
+  assert(customRunnerPolicy.approval === "explicit_user_approval", "custom runner commands must require explicit approval");
+  const pushRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["push"] });
+  assert(pushRunnerPolicy.approval === "explicit_user_approval", "runner pushes must require explicit approval");
+  const publicGithubPolicy = getToolExecutionPolicy("github_public_repo");
+  assert(publicGithubPolicy.access === "public", "public GitHub repository tools must not require a connected account");
+  const readPolicy = getToolExecutionPolicy("github_read_file");
+  assert(readPolicy.integration === "github" && readPolicy.operation === "read" && readPolicy.access === "connected_account", "GitHub reads must declare their integration and access scope");
   const unknownCapability = getModelToolCapability("not-registered-model");
   assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");

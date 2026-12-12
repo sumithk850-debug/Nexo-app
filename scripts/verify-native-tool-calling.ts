@@ -42,6 +42,10 @@ assert.ok(tools.includes("MAX_TOOL_ROUNDS = 4"), "Tool loop must enforce the sha
 assert.ok(tools.includes("MAX_TOOL_CALLS = 8"), "Tool loop must enforce the shared eight-call ceiling");
 assert.ok(tools.includes("SENSITIVE_COLUMN"), "Supabase row results must redact sensitive columns");
 assert.ok(tools.includes("resolveGithubConnectionCredential"), "GitHub tools must use the user's protected connection");
+assert.ok(tools.includes("A database row is not proof"), "Provider tools must not be exposed based only on a stored connection row");
+assert.ok(tools.includes("githubReady") && tools.includes("supabaseReady") && tools.includes("vercelReady"), "GitHub, Supabase and Vercel tools must pass provider preflight before exposure");
+assert.ok(tools.includes("AbortSignal.timeout(8_000)"), "Provider permission probes must be bounded");
+assert.ok(tools.includes("return Array.isArray(projects)") && tools.includes("inventory.checkedScopes > inventory.inaccessibleScopes"), "Supabase and Vercel preflight must accept empty inventories only when provider access is verified");
 assert.ok(tools.includes("SupabaseClient.forUser"), "Supabase tools must use the user's protected connection");
 assert.ok(tools.includes("getVercelConnection"), "Vercel tools must use the user's protected connection");
 assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect the user's integration toggle");

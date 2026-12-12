@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { SupabaseClient, SupabaseApiError } from "@/lib/supabaseClient.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { validateApprovedSql } from "@/lib/supabaseSqlSafety";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,11 @@ export async function POST(req: NextRequest) {
   const { projectId, sql } = body.payload ?? {};
   if (!projectId || !sql) {
     return new Response(JSON.stringify({ error: "Missing projectId or sql" }), { status: 400 });
+  }
+
+  const sqlCheck = validateApprovedSql(sql);
+  if (!sqlCheck.valid) {
+    return new Response(JSON.stringify({ error: sqlCheck.reason ?? "SQL is not allowed." }), { status: 400 });
   }
 
   try {
