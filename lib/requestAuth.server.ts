@@ -6,6 +6,7 @@ export type VerifiedRequestUser = {
   id: string;
   email: string | null;
   displayName: string | null;
+  app_metadata?: Record<string, unknown>;
 };
 
 function unauthorized(message: string) {
@@ -58,5 +59,5 @@ export async function requireVerifiedUser(req: Request, claimedUserId?: string |
     .find((value): value is string => typeof value === "string" && value.trim().length > 0)
     ?.trim() ?? null;
 
-  return { user: { id: data.user.id, email: data.user.email ?? null, displayName } };
+  return { user: { id: data.user.id, email: data.user.email ?? null, displayName, app_metadata: data.user.app_metadata as Record<string, unknown> } };
 }
