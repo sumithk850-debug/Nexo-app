@@ -18,7 +18,15 @@ async function main() {
   assert(nestedGemini.properties?.profile.properties?.roles.maxItems === 3,"Gemini adapter must preserve array bounds");
   assert(nestedGemini.properties?.score.maximum === 10,"Gemini adapter must preserve nested numeric bounds");
   const runnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks");
-  assert(runnerPolicy.approval === "explicit_user_approval" && runnerPolicy.defaultConcurrency === 1, "environment runner tasks must be serialized and explicitly approved");
+  assert(runnerPolicy.operation === "execute" && runnerPolicy.approval === "conditional_user_approval" && runnerPolicy.defaultConcurrency === 1, "runner policy must describe conditional approval and serialized execution");
+  const builtInRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["build", "test"] });
+  assert(builtInRunnerPolicy.approval === "none" && builtInRunnerPolicy.operation === "execute", "built-in runner tasks must not require an extra approval");
+  const customRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["command"], command: "npm run verify" });
+  assert(customRunnerPolicy.approval === "explicit_user_approval", "custom runner commands must require explicit approval");
+  const pushRunnerPolicy = getToolExecutionPolicy("kyvorix_run_development_tasks", { tasks: ["push"] });
+  assert(pushRunnerPolicy.approval === "explicit_user_approval", "runner pushes must require explicit approval");
+  const publicGithubPolicy = getToolExecutionPolicy("github_public_repo");
+  assert(publicGithubPolicy.access === "public", "public GitHub repository tools must not require a connected account");
   const readPolicy = getToolExecutionPolicy("github_read_file");
   assert(readPolicy.integration === "github" && readPolicy.operation === "read" && readPolicy.access === "connected_account", "GitHub reads must declare their integration and access scope");
   const unknownCapability = getModelToolCapability("not-registered-model");
