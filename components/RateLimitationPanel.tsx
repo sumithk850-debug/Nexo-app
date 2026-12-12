@@ -28,7 +28,6 @@ interface CraftV5Usage {
 interface Props {
   sessionId: string;
   userId?: string;
-  theme: { edge: string };
   open: boolean;
   onClose: () => void;
 }
