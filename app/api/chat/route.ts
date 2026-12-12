@@ -1715,6 +1715,8 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     // Secret per-response nonce: only markers carrying it are trusted by the client.
     const toolMarkerNonce = crypto.randomUUID();
+    let finalizeCancelledUsage: (() => Promise<void>) | null = null;
+
     const stream = new ReadableStream({
       async start(controller) {
         const reader = upstreamReader;
@@ -1774,6 +1776,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           }
           usageRecorded = true;
         };
+        finalizeCancelledUsage = persistTokenUsage;
 
         try {
           while (true) {
@@ -1984,7 +1987,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       },
 
       async cancel() {
-        await persistTokenUsage();
+        await finalizeCancelledUsage?.();
         try {
           await upstreamReader.cancel();
         } catch {
