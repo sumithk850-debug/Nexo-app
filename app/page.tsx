@@ -2435,6 +2435,8 @@ export default function ChatPage() {
         signal,
         body: JSON.stringify({
           userId: user.id,
+          sessionId,
+          isCoderMode,
           modelId: isCoderMode ? "craft-v3" : selectedModel,
           ...(isCoderMode ? { coderModel } : {}),
           query: text,
