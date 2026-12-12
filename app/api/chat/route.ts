@@ -1308,8 +1308,8 @@ Structure your review with clear sections and use code examples where helpful.`;
       usageMode: isCoderMode ? undefined : requestIntelligenceMode,
       sessionId,
       dailyTokenLimit: requestIntelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT,
-      reasoningEffort: answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
-      maxCompletionTokens: requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
+      reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
+      maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
       systemPrompt,
       messages,
       userId,
@@ -1545,7 +1545,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             // can use the whole budget and leave no visible answer. Verified tool results mean the
                             // material is already here, so no built-in search/code tools and less deliberation.
                             max_completion_tokens: Math.min(requestOutputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
-                            reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
+                            reasoning_effort: isCoderMode ? (answerNow ? "low" : hasToolContext ? "medium" : "high") : answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
                             include_reasoning: false,
                             stream_options: { include_usage: true },
                             ...(hasToolContext || answerNow
