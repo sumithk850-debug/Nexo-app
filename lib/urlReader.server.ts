@@ -102,20 +102,32 @@ async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Resp
         "Accept-Language": "en,si;q=0.8",
       },
       servername: hostname,
-      lookup: ((_name: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+      lookup: ((_name: string, options: unknown, callback: (...args: unknown[]) => void) => {
+        // Node's net layer requests the all-address callback shape when
+        // options.all is true. Returning a scalar in that mode breaks requests.
+        if (typeof options === "object" && options !== null && "all" in options && options.all === true) {
+          callback(null, addresses.map((entry) => ({ address: entry.address, family: entry.family })));
+          return;
+        }
         callback(null, selected.address, selected.family);
       }) as never,
     } as never, (incoming) => {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(incoming.headers)) {
-        if (Array.isArray(value)) value.forEach((part) => headers.append(key, part));
-        else if (typeof value === "string") headers.set(key, value);
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(incoming.headers)) {
+          if (Array.isArray(value)) value.forEach((part) => headers.append(key, part));
+          else if (typeof value === "string") headers.set(key, value);
+        }
+        const status = incoming.statusCode ?? 502;
+        const bodyless = status === 204 || status === 205 || status === 304;
+        resolve(new Response(bodyless ? null : Readable.toWeb(incoming) as ReadableStream<Uint8Array>, {
+          status,
+          statusText: incoming.statusMessage,
+          headers,
+        }));
+      } catch (error) {
+        reject(error);
       }
-      resolve(new Response(Readable.toWeb(incoming) as ReadableStream<Uint8Array>, {
-        status: incoming.statusCode ?? 502,
-        statusText: incoming.statusMessage,
-        headers,
-      }));
     });
     const abort = () => request.destroy(new DOMException("The page read was cancelled.", "AbortError"));
     signal.addEventListener("abort", abort, { once: true });
