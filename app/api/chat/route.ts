@@ -20,7 +20,7 @@ import {
   estimateTokens,
   recordTokenUsage,
 } from "@/lib/rateLimits.server";
-import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
+import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
@@ -1358,19 +1358,38 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "nexio-1.1" ? "low" :
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
     let intelligenceReservationId: string | null = null;
+    let requestOutputTokenLimit = outputTokenLimit;
     if (!isCoderMode) {
+      const dailyLimit = intelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT;
+      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
+      const remainingForMode = intelligenceMode === "max"
+        ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
+        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
       const inputEstimate = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`);
+      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode - inputEstimate));
+      if (requestOutputTokenLimit < 1) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: intelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: remainingForMode,
+          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+        }, { status: 429 });
+      }
       const reservation = await reserveIntelligenceTokens({
         userId: userId ?? null,
         sessionId,
         mode: intelligenceMode,
-        estimatedTokens: inputEstimate + outputTokenLimit,
-        ...(intelligenceMode === "max" ? { dailyLimit: 1_000_000_000 } : {}),
+        estimatedTokens: inputEstimate + requestOutputTokenLimit,
+        ...(intelligenceMode === "max" ? { dailyLimit } : {}),
       });
       if (!reservation.allowed || !reservation.reservation) {
         return Response.json({
           error: "daily_ai_token_limit_reached",
-          message: "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          message: intelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
           remainingTokens: reservation.remainingTokens,
           resetAt: reservation.resetAt,
         }, { status: 429 });
@@ -1517,7 +1536,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             // Reasoning tokens count against the limit: with large file context a "high" effort
                             // can use the whole budget and leave no visible answer. Verified tool results mean the
                             // material is already here, so no built-in search/code tools and less deliberation.
-                            max_completion_tokens: Math.min(outputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
+                            max_completion_tokens: Math.min(requestOutputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
                             reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
                             include_reasoning: false,
                             stream_options: { include_usage: true },
