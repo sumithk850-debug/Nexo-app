@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const maxDuration = 55;
 
 type MissionStep = { title: string; instruction: string };
-type StepResult = { title: string; output: string; completedAt: string };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: { kind: "model_generated"; source: "mission_worker_model"; verificationLevel: "content_only"; externalActionsVerified: false } };
 type MissionJob = {
   id: string;
   title: string;
@@ -186,7 +186,7 @@ async function processClaimedJob(job: MissionJob) {
         { name: "Every planned step has a substantive result", passed: results.length === job.plan.length && results.every((item) => typeof item.output === "string" && item.output.trim().length >= 40) },
         { name: "Final quality-review step is present", passed: /verif|review|quality|check|validate|audit/i.test(job.plan[job.plan.length - 1]?.title ?? "") },
       ],
-      note: "These checks validate the generated deliverable and its step structure. They do not claim external repository tests, deployments, or live research were performed.",
+      note: "Content-only verification: step outputs are model-generated records, not independent external evidence. No repository tests, deployments, live research, or other external actions are verified by this worker.",
     };
     const { error } = await admin.from("mission_jobs").update({
       status: "completed",
@@ -220,6 +220,12 @@ async function processClaimedJob(job: MissionJob) {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
     completedAt: new Date().toISOString(),
+    evidence: {
+      kind: "model_generated",
+      source: "mission_worker_model",
+      verificationLevel: "content_only",
+      externalActionsVerified: false,
+    },
   }];
   const isFinal = job.current_step + 1 >= job.plan.length;
   const finalResult = isFinal ? compileResult(nextResults) : null;
