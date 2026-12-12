@@ -13,8 +13,8 @@ const SI_EXPLICIT_WEB_SIGNALS = /(?:අන්තර්ජාලයෙන්|ව�
 
 // These signals mean the answer is likely to have changed and needs fresh
 // evidence. They do not include generic question/explanation phrasing.
-const FRESHNESS_SIGNALS = /\b(?:latest|newest|current|currently|right now|today|tonight|this week|this month|this year|recent|recently|up[- ]to[- ]date|as of \d{4}|in \d{4}|breaking|live updates|today'?s news|latest news|current price|latest price|current pricing|latest release|new release|recent update)\b/i;
-const SI_FRESHNESS_SIGNALS = /අලුත්ම|නවතම|දැනට|වත්මන්|වර්තමානයේ|අද පුවත්|අද දවසේ පුවත්|අද|මේ සතියේ|මේ මාසයේ|මේ අවුරුද්දේ|මෑතකදී|මෑතම|යාවත්කාලීන|සජීවී පුවත්|දැනට පවතින මිල|අලුත් මිල|නව නිකුතුව|මෑත යාවත්කාලීන/i;
+const FRESHNESS_SIGNALS = /\b(?:latest|newest|current|currently|right now|today|tonight|this week|this month|this year|recent|recently|up[- ]to[- ]date|as of \d{4}|in \d{4}|breaking|live updates|today'?s news|latest news|current price|latest price|current pricing|latest release|new release|recent update|yesterday|last night|last week|last month|20(?:2[5-9]|3\d)|who won|who is the (?:current|new)|(?:sdk|next(?:\.js)?|react|node(?:\.js)?|python|typescript|vue|svelte|tailwind|gemini|gpt|claude|llama|model)\s*v?\d+(?:\.\d+)*)\b/i;
+const SI_FRESHNESS_SIGNALS = /අලුත්ම|නවතම|දැනට|වත්මන්|වර්තමානයේ|අද පුවත්|අද දවසේ පුවත්|අද|මේ සතියේ|මේ මාසයේ|මේ අවුරුද්දේ|මෑතකදී|මෑතම|යාවත්කාලීන|සජීවී පුවත්|දැනට පවතින මිල|අලුත් මිල|නව නිකුතුව|මෑත යාවත්කාලීන|අලුත්|ඊයේ|පසුගිය සතියේ|පසුගිය මාසයේ/i;
 
 const DATE_TIME_ONLY = /^(?:what(?:'s| is) )?(?:today'?s date|the date today|the current time|time is it|today'?s day|what day is it)\??$/i;
 const SI_DATE_TIME_ONLY = /^(?:අද දිනය කුමක්ද|අද දවස කවදාද|දැන් වෙලාව කීයද|දැන් වේලාව කීයද|අද කවදාද)\??$/i;

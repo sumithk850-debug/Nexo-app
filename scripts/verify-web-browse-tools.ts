@@ -229,7 +229,7 @@ async function main() {
   // -------------------------------------------------------------------------
   // 7. Wiring: the tools exist, are documented, verified and shown as cards.
   // -------------------------------------------------------------------------
-  const native = read("lib/nativeTools.server.ts");
+  const native = read("lib/nativeTools.server.ts") + "\n" + read("lib/nativeToolIntent.ts");
   const guard = read("lib/toolCallGuard.ts");
   const docs = read("lib/toolDocumentation.ts");
   const display = read("lib/toolCallDisplay.ts");

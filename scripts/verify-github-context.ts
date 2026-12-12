@@ -84,7 +84,7 @@ assert.ok(summary.includes("src/file0.ts"));
 // 4. Wiring: the assistant is told the truth about the connection and can really read.
 // -------------------------------------------------------------------------
 const context = read("lib/githubContext.server.ts");
-const native = read("lib/nativeTools.server.ts");
+const native = read("lib/nativeTools.server.ts") + "\n" + read("lib/nativeToolIntent.ts");
 assert.match(context, /GITHUB IS NOT CONNECTED for this user/, "A user without GitHub is told plainly how to connect");
 assert.match(context, /GITHUB IS CONNECTED.*but NO REPOSITORY IS SELECTED/, "A connected account without a selected repository is described accurately");
 assert.match(context, /const autoSelected = namedPaths\.length === 0 && isRepositoryQuestion\(latestUserMessage\)/, "Key files are read automatically for repository questions");

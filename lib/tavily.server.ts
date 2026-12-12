@@ -101,7 +101,7 @@ export async function searchAndReadWithTavily(rawQuery: string, onProgress?: Pro
   }
 
   const seen = new Set(candidates.map((item) => item.url));
-  const sources: Array<{ title: string; url: string; relevance: number | null; searchContext: string; pageContent: string; pageRead: boolean; linkedFrom?: string }> = [];
+  const sources: Array<{ title: string; url: string; relevance: number | null; searchContext: string; pageContent: string; pageRead: boolean; retrievedAt: string; linkedFrom?: string }> = [];
   const failed: Array<{ url: string; error: string }> = [];
   const queue = candidates.map((item) => ({ url: item.url, title: item.title ?? new URL(item.url).hostname, score: item.score, snippet: item.content, linkedFrom: undefined as string | undefined }));
   let completedPages = 0;
@@ -129,7 +129,7 @@ export async function searchAndReadWithTavily(rawQuery: string, onProgress?: Pro
           title: item.title.slice(0, 240), url: item.url,
           relevance: typeof item.score === "number" ? item.score : null,
           searchContext: (item.snippet ?? "").slice(0, 900),
-          pageContent, pageRead: true,
+          pageContent, pageRead: true, retrievedAt: new Date().toISOString(),
           ...(item.linkedFrom ? { linkedFrom: item.linkedFrom } : {}),
         });
         if (initialUrls.has(item.url) && sources.length < MAX_INITIAL_PAGES + MAX_FOLLOWED_LINKS) {
