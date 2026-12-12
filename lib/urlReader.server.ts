@@ -67,10 +67,10 @@ export function isPrivateHost(hostname: string): boolean {
   }
 
   if (host === "::" || host === "::1") return true;
-  if (host.startsWith("::ffff:")) {
-    const mapped = host.slice("::ffff:".length);
-    if (isPrivateHost(mapped)) return true;
-  }
+  // Reject IPv4-mapped IPv6 literals outright. Node may canonicalize a dotted
+  // mapped address (for example ::ffff:127.0.0.1) into hexadecimal form
+  // (::ffff:7f00:1), so parsing only dotted tails would miss private targets.
+  if (host.startsWith("::ffff:")) return true;
   if (host.startsWith("fc") || host.startsWith("fd")) return true;
   if (/^fe[89ab]/.test(host) || host.startsWith("ff")) return true;
   if (host.startsWith("2001:db8:")) return true;
