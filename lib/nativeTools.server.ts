@@ -369,7 +369,8 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
       try {
         const client = await SupabaseClient.forUser(userId, AbortSignal.timeout(8_000));
         const projects = await client.listProjects();
-        return Array.isArray(projects) && projects.length > 0;
+        // An empty project inventory is still a successful authenticated connection.
+        return Array.isArray(projects);
       } catch { return false; }
     })(),
     (async () => {
@@ -378,7 +379,8 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
         const connection = await getVercelConnection(userId, { signal: AbortSignal.timeout(8_000) });
         if (!connection?.accessToken) return false;
         const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, AbortSignal.timeout(8_000));
-        return inventory.projects.length > 0;
+        // An account with zero projects is connected; list tools should report the empty result.
+        return Array.isArray(inventory.projects);
       } catch { return false; }
     })(),
   ]);
