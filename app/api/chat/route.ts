@@ -20,6 +20,7 @@ import {
   estimateTokens,
   recordTokenUsage,
 } from "@/lib/rateLimits.server";
+import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
@@ -1346,9 +1347,36 @@ Structure your review with clear sections and use code examples where helpful.`;
               coderRemainingTokens
             )
           )
-        : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
+        : modelId === "nexio-1.1"
+          ? 2048
+          : modelId === "spadec-3.5" || modelId === "galex-4.0"
+            ? 4096
+            : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
+    const intelligenceMode: IntelligenceMode =
+      modelId === "nexio-1.1" ? "low" :
+      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+    let intelligenceReservationId: string | null = null;
+    if (!isCoderMode && !isAutomaticContinuation) {
+      const inputEstimate = estimateTokens(messages.map((message) => message.content).join("\n"));
+      const reservation = await reserveIntelligenceTokens({
+        userId: userId ?? null,
+        sessionId,
+        mode: intelligenceMode,
+        estimatedTokens: inputEstimate + outputTokenLimit,
+        ...(intelligenceMode === "max" ? { dailyLimit: 1_000_000_000 } : {}),
+      });
+      if (!reservation.allowed || !reservation.reservation) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: reservation.remainingTokens,
+          resetAt: reservation.resetAt,
+        }, { status: 429 });
+      }
+      intelligenceReservationId = reservation.reservation.id;
+    }
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
     const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = 240_000;
@@ -1492,6 +1520,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             max_completion_tokens: Math.min(outputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
                             reasoning_effort: answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
                             include_reasoning: false,
+                            stream_options: { include_usage: true },
                             ...(hasToolContext || answerNow
                               ? {}
                               : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
@@ -1631,12 +1660,14 @@ Structure your review with clear sections and use code examples where helpful.`;
         );
       }
 
-      await recordTokenUsage(
-        sessionId,
-        modelId,
-        lastUserMessage?.content ?? "",
-        ""
-      );
+      if (usesCoderBudget) {
+        await recordTokenUsage(
+          sessionId,
+          modelId,
+          lastUserMessage?.content ?? "",
+          ""
+        );
+      }
     }
 
     progress.done("connect");
@@ -1669,6 +1700,7 @@ Structure your review with clear sections and use code examples where helpful.`;
 
         let buffer = "";
         let responseText = "";
+        let providerActualTokens: number | null = null;
         let usageRecorded = false;
         let needsContinuation = false;
         let continuationSent = false;
@@ -1701,12 +1733,13 @@ Structure your review with clear sections and use code examples where helpful.`;
 
           usageRecorded = true;
 
-          await recordTokenUsage(
-            sessionId,
-            modelId,
-            "",
-            responseText
-          );
+          if (intelligenceReservationId) {
+            const fallbackActual = estimateTokens(lastUserMessage?.content ?? "") + estimateTokens(responseText);
+            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
+            intelligenceReservationId = null;
+          } else if (usesCoderBudget) {
+            await recordTokenUsage(sessionId, modelId, "", responseText);
+          }
         };
 
         try {
@@ -1819,6 +1852,11 @@ Structure your review with clear sections and use code examples where helpful.`;
               try {
                 const json =
                   JSON.parse(data);
+
+                const providerTotalTokens = Number(json.usage?.total_tokens ?? 0);
+                if (Number.isFinite(providerTotalTokens) && providerTotalTokens > 0) {
+                  providerActualTokens = providerTotalTokens;
+                }
 
                 const delta =
                   activeProvider ===
