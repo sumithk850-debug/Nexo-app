@@ -34,7 +34,7 @@ const CAPABILITIES: Record<string, ModelToolCapability> = {
   "spadec-3.5": { ...SHARED_CHAT_CAPABILITY, modelId: "spadec-3.5", displayName: "Medium" },
   "galex-4.0": { ...SHARED_CHAT_CAPABILITY, modelId: "galex-4.0", displayName: "Medium" },
   "brainex-10.8": { ...SHARED_CHAT_CAPABILITY, modelId: "brainex-10.8", displayName: "Max" },
-  "craft-v3": { ...SHARED_CHAT_CAPABILITY, modelId: "craft-v3", displayName: "Max" },
+  "craft-v3": { ...DEFAULT_CAPABILITY, modelId: "craft-v3", displayName: "Craft V3", maxRounds: 3, maxCalls: 6 },
   "craft-v3-lite": { ...DEFAULT_CAPABILITY, modelId: "craft-v3-lite", displayName: "Craft V3 Lite", maxRounds: 3, maxCalls: 6, maxDocumentationChars: 16_000, maxResultChars: 9_000 },
   "craft-v5": { ...DEFAULT_CAPABILITY, modelId: "craft-v5", displayName: "Craft V5", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 24_000, maxResultChars: 12_000 },
   "craft-v4": { ...DEFAULT_CAPABILITY, modelId: "craft-v4", displayName: "Craft V4", maxRounds: 4, maxCalls: 8, maxDocumentationChars: 22_000, maxResultChars: 12_000 },
