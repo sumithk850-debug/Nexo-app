@@ -3,7 +3,7 @@
 // runGuardedNativeTool (availability, schema validation, size bound, sanitising, evidence check), the same path the chat
 // loop uses. Free-tier only: OpenRouter via the OpenAI-compatible provider, no gateway key, no paid fallback.
 
-import { generateText, stepCountIs, APICallError, type ToolSet } from "ai";
+import { generateText, stepCountIs, toolSearch, APICallError, type ToolSet } from "ai";
 import { bridgeToSdkTools } from "@/lib/sdkToolBridge";
 import { buildToolDocumentationContext } from "@/lib/toolDocumentation";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -32,6 +32,7 @@ export function buildSdkTools(
   definitions: NativeToolDefinition[],
   context: { userId: string; userMessage: string; signal?: AbortSignal },
   onRun: (run: SdkToolRun) => void,
+  options: { deferLoading?: boolean } = {},
 ): ToolSet {
   const byName = new Map(definitions.map((definition) => [definition.name, definition] as const));
   const allowed = new Set(byName.keys());
@@ -45,7 +46,12 @@ export function buildSdkTools(
       status: outcome.status, failed: outcome.failed, summary: outcome.summary, durationMs: outcome.durationMs,
     });
     return outcome.result;
-  });
+  }, options);
+}
+
+/** Tool discovery (SDK toolSearch) is opt-in: KYVORIX_SDK_TOOL_SEARCH=1 and a catalog large enough to be worth deferring. */
+export function shouldDeferTools(definitionCount: number, env: Record<string, string | undefined> = process.env): boolean {
+  return env.KYVORIX_SDK_TOOL_SEARCH === "1" && definitionCount > 8;
 }
 
 /** How the SDK tool loop works, written for the model: it must call tools in the SDK's own protocol and stop on time. */
@@ -94,7 +100,9 @@ export async function runMissionToolStep(input: MissionToolStepInput): Promise<M
     apiKey: input.apiKey,
     headers: { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI" },
   });
-  const tools = buildSdkTools(definitions, { userId: input.userId, userMessage: input.prompt, signal: input.signal }, (run) => runs.push(run));
+  const defer = shouldDeferTools(definitions.length);
+  const baseTools = buildSdkTools(definitions, { userId: input.userId, userMessage: input.prompt, signal: input.signal }, (run) => runs.push(run), { deferLoading: defer });
+  const tools: ToolSet = defer ? { search: toolSearch({ maxResults: 4 }), ...baseTools } : baseTools;
   try {
     const result = await generateText({
       model: provider.chatModel(input.modelId),

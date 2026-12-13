@@ -1,5 +1,6 @@
 import { buildFallbackToolAnswer } from "@/lib/toolFallbackAnswer";
 import { NextRequest } from "next/server";
+import { getClientIp, guestNetworkKey, GUEST_NETWORK_LIMIT_MULTIPLIER } from "@/lib/guestNetworkLimit";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import {
@@ -290,8 +291,15 @@ function getSupabase(userAccessToken?: string) {
   );
 }
 
+/** Shared per-network key for guests (null when it cannot be derived: the session limit then applies alone). */
+function guestNetworkSessionKey(req: NextRequest): string | null {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+  return guestNetworkKey(getClientIp(req.headers), new Date().toISOString().slice(0, 10), secret);
+}
+
 async function checkRateLimit(
-  sessionId: string
+  sessionId: string,
+  limit: number = DAILY_MESSAGE_LIMIT
 ): Promise<{ allowed: boolean; remaining: number; limit: number }> {
   const supabase = getSupabaseAdmin();
   const today = new Date().toISOString().slice(0, 10);
@@ -309,18 +317,18 @@ async function checkRateLimit(
 
   const currentCount = Number(existing?.message_count ?? 0);
 
-  if (currentCount >= DAILY_MESSAGE_LIMIT) {
+  if (currentCount >= limit) {
     return {
       allowed: false,
       remaining: 0,
-      limit: DAILY_MESSAGE_LIMIT,
+      limit: limit,
     };
   }
 
   return {
     allowed: true,
-    remaining: DAILY_MESSAGE_LIMIT - currentCount - 1,
-    limit: DAILY_MESSAGE_LIMIT,
+    remaining: limit - currentCount - 1,
+    limit: limit,
   };
 }
 
@@ -759,6 +767,26 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
 
         void remaining;
         void limit;
+
+        // Guests only: a second, shared counter per network so a fresh session id is not a fresh allowance.
+        // Failing open on a lookup error keeps real visitors chatting; the session limit above still applies.
+        const networkKey = !userId && !isAutomaticContinuation ? guestNetworkSessionKey(req) : null;
+        if (networkKey) {
+          try {
+            const network = await checkRateLimit(networkKey, DAILY_MESSAGE_LIMIT * GUEST_NETWORK_LIMIT_MULTIPLIER);
+            if (!network.allowed) {
+              return new Response(
+                JSON.stringify({
+                  error: "rate_limit_exceeded",
+                  message: `This network has reached today's guest limit. Sign in to keep chatting, or come back tomorrow.`,
+                }),
+                { status: 429 }
+              );
+            }
+          } catch (error) {
+            console.warn("[chat:guest-network-limit]", error instanceof Error ? error.message : "unknown error");
+          }
+        }
       }
     }
 
@@ -1690,6 +1718,12 @@ Structure your review with clear sections and use code examples where helpful.`;
           sessionId,
           usesCoderBudget
         );
+        const networkKey = !userId ? guestNetworkSessionKey(req) : null;
+        if (networkKey) {
+          await incrementRateLimit(networkKey, usesCoderBudget).catch((error) => {
+            console.warn("[chat:guest-network-count]", error instanceof Error ? error.message : "unknown error");
+          });
+        }
       }
 
       if (usesCoderBudget) {

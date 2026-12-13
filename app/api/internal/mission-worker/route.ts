@@ -1,4 +1,6 @@
 import { verifyMission, stepEvidence, type MissionStepEvidence } from "@/lib/missionVerification";
+import { normalizeStep, reviewStep, buildStepContext, parseAcceptance, outputSha256, taskRows, MAX_PLAN_STEPS, type MissionStep } from "@/lib/missionTaskGraph";
+import { startSpan } from "@/lib/agentTrace";
 import { runMissionToolStep, ProviderQuotaError } from "@/lib/agentSdk.server";
 import { MISSION_MODEL_TIMEOUT_MS, MISSION_TOOL_STEP_BUDGET_MS, MISSION_MIN_FALLBACK_MS, MISSION_LEASE_SECONDS, remainingBudgetMs } from "@/lib/missionRuntimeContract";
 import { NextRequest, NextResponse } from "next/server";
@@ -9,9 +11,8 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 export const runtime = "nodejs";
 export const maxDuration = 55;
 
-type MissionStep = { title: string; instruction: string };
 type StoredToolRun = { name: string; failed: boolean; status: string; summary: string };
-type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[] };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[]; acceptance?: "met" | "partial" | "not_met" | "unreported" };
 type MissionJob = {
   id: string;
   user_id: string;
@@ -138,22 +139,18 @@ function parsePlan(raw: string): MissionStep[] {
   const parsed: unknown = JSON.parse(stripped.slice(start, end + 1));
   if (!Array.isArray(parsed)) throw new Error("The mission plan must be a list of steps.");
 
-  const steps = parsed
-    .filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === "object")
-    .map((step) => ({
-      title: typeof step.title === "string" ? step.title.trim().slice(0, 100) : "",
-      instruction: typeof step.instruction === "string" ? step.instruction.trim().slice(0, 1800) : "",
-    }))
-    .filter((step) => step.title.length > 0 && step.instruction.length > 0)
-    .slice(0, 5);
+  const steps: MissionStep[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const step = normalizeStep(item as Record<string, unknown>, steps.length);
+    if (step) steps.push(step);
+    if (steps.length >= MAX_PLAN_STEPS) break;
+  }
 
   if (steps.length < 2) throw new Error("The mission planner returned too few valid steps.");
   if (!/verif|review|quality|check|validate|audit/i.test(steps[steps.length - 1].title)) {
-    if (steps.length === 5) steps.pop();
-    steps.push({
-      title: "Quality review and verification",
-      instruction: "Review the previous outputs against the original request. Identify gaps, contradictions, unsupported claims, and missing deliverables. Produce a clear final quality review and correct issues that can be corrected from the provided context. Never claim that external actions, tests, deployments, or live research occurred unless evidence is present in the supplied context.",
-    });
+    if (steps.length === MAX_PLAN_STEPS) steps.pop();
+    steps.push(reviewStep(steps.length));
   }
   return steps;
 }
@@ -197,12 +194,33 @@ async function persistToolRuns(job: MissionJob, stepIndex: number, runs: Array<{
   }
 }
 
+async function updateTask(admin: Admin, job: MissionJob, stepIndex: number, patch: Record<string, unknown>) {
+  try {
+    await admin.from("mission_tasks").update({ ...patch, updated_at: new Date().toISOString() }).eq("mission_id", job.id).eq("step_index", stepIndex);
+  } catch (error) {
+    console.warn("[mission-worker:task]", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
+/** Idempotent: the (mission, step) key means a duplicate or stale-worker write cannot create a second checkpoint. */
+async function saveCheckpoint(admin: Admin, job: MissionJob, stepIndex: number, output: string, toolEvidenced: boolean, acceptance: StepResult["acceptance"] | null) {
+  try {
+    await admin.from("mission_checkpoints").upsert({
+      mission_id: job.id, user_id: job.user_id, step_index: stepIndex, output_chars: output.length,
+      output_sha256: outputSha256(output), evidence_level: toolEvidenced ? "tool_evidenced" : "content_only",
+      acceptance_met: acceptance === null || acceptance === "unreported" ? null : acceptance === "met",
+    }, { onConflict: "mission_id,step_index", ignoreDuplicates: true });
+  } catch (error) {
+    console.warn("[mission-worker:checkpoint]", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
 async function processClaimedJob(job: MissionJob, startedAt: number) {
   const admin = getSupabaseAdmin();
 
   if (!Array.isArray(job.plan) || job.plan.length === 0) {
     const rawPlan = await callModel(
-      "You are KYVORIX Mission Planner. Convert the user's request into a safe, practical, self-contained work plan. During execution each step may use read-only tools (the user\'s connected GitHub repositories, web search and page reading, public docs) when they are available; there is no shell, no test runner, no deployment and no write access. Plan research and reading steps only when they help, and never plan steps that run code, run tests, deploy or modify anything. The plan must include a final quality review step. Return only a JSON array of 3 to 5 objects, each with string keys title and instruction. Keep instructions concise and make each step produce a useful deliverable.",
+      "You are KYVORIX Mission Planner. Convert the user's request into a safe, practical, self-contained work plan. During execution each step may use read-only tools (the user\'s connected GitHub repositories, web search and page reading, public docs) when they are available; there is no shell, no test runner, no deployment and no write access. Plan research and reading steps only when they help, and never plan steps that run code, run tests, deploy or modify anything. The plan must include a final quality review step. Return only a JSON array of 3 to 5 objects, each with string keys title, instruction and acceptance (one sentence: how to tell the step is done), and an optional dependsOn array of 0-based indexes of EARLIER steps it builds on. Keep instructions concise and make each step produce a useful deliverable.",
       `Mission title: ${job.title}\n\nUser request:\n${job.prompt}\n\nReturn only the JSON array.`,
       1000,
       startedAt
@@ -241,6 +259,11 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
       return { processed: true, outcome: "cancelled" };
     }
     await logEvent(job, "planned", null, { steps: plan.map((item) => item.title) });
+    try {
+      await admin.from("mission_tasks").upsert(taskRows({ missionId: job.id, userId: job.user_id, plan }), { onConflict: "mission_id,step_index" });
+    } catch (error) {
+      console.warn("[mission-worker:tasks]", error instanceof Error ? error.message : "unknown error");
+    }
     return { processed: true, outcome: "planned", stepCount: plan.length };
   }
 
@@ -264,10 +287,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
 
   const step = job.plan[job.current_step];
   if (!step || typeof step.instruction !== "string") throw new Error("The stored mission plan is invalid.");
-  const priorResults = (Array.isArray(job.step_results) ? job.step_results : [])
-    .map((item, index) => `Step ${index + 1}: ${item.title}\n${item.output.slice(0, 2800)}`)
-    .join("\n\n")
-    .slice(-11_000);
+  const priorResults = buildStepContext(job.plan, Array.isArray(job.step_results) ? job.step_results : [], job.current_step);
 
   // Steering: instructions the user added while the mission runs are applied here, at a safe step boundary.
   const steering = await loadPendingSteering(admin, job.id);
@@ -276,8 +296,10 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
     : "";
 
   const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions.";
-  const prompt = `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}${steeringText}\n\nReturn the deliverable for this step only; do not repeat the full previous output.`;
+  const prompt = `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}${step.acceptance ? `\nAcceptance criteria: ${step.acceptance}` : ""}${steeringText}\n\nReturn the deliverable for this step only; do not repeat the full previous output. ${step.acceptance ? "Finish with one last line exactly in the form `ACCEPTANCE: met`, `ACCEPTANCE: partially met` or `ACCEPTANCE: not met` (then a short reason), judged honestly against the acceptance criteria." : ""}`;
   await logEvent(job, "step_started", job.current_step, { title: step.title, steering: steering.length });
+  await updateTask(admin, job, job.current_step, { status: "running", started_at: new Date().toISOString() });
+  const span = startSpan("mission.step", { mission: job.id, step: job.current_step + 1, attempt: job.attempt_count });
 
   let output = "";
   let toolRuns: StoredToolRun[] = [];
@@ -304,12 +326,15 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
 
   if (output.trim().length < 40) throw new Error("The AI response was too short to save as a useful step result.");
   const previous = Array.isArray(job.step_results) ? job.step_results : [];
+  const accepted = parseAcceptance(output);
+  if (accepted.text.length >= 40) output = accepted.text;
   const nextResults: StepResult[] = [...previous, {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
     completedAt: new Date().toISOString(),
     evidence: stepEvidence(previous.length + 1, { title: step.title, output, toolRuns }),
     toolRuns,
+    acceptance: step.acceptance ? accepted.verdict : undefined,
   }];
   const isFinal = job.current_step + 1 >= job.plan.length;
   const finalResult = isFinal ? compileResult(nextResults) : null;
@@ -351,6 +376,9 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
     }).eq("id", job.id).eq("lease_token", job.lease_token).eq("cancel_requested", true);
     return { processed: true, outcome: "cancelled" };
   }
+  span.end({ outcome: "saved", toolCalls: toolRuns.length, toolFailures: toolRuns.filter((run) => run.failed).length, chars: output.length, evidenceLevel: toolRuns.some((run) => !run.failed) ? "tool_evidenced" : "content_only" });
+  await updateTask(admin, job, job.current_step, { status: "done", finished_at: new Date().toISOString(), tool_calls: toolRuns.length, tool_failures: toolRuns.filter((run) => run.failed).length });
+  await saveCheckpoint(admin, job, job.current_step, output, toolRuns.some((run) => !run.failed), step.acceptance ? accepted.verdict : null);
   await markSteeringApplied(admin, steering.map((item) => item.id), job.current_step);
   if (steering.length > 0) await logEvent(job, "steering_applied", job.current_step, { count: steering.length });
   await logEvent(job, "step_saved", job.current_step, { title: step.title, chars: output.length, toolCalls: toolRuns.length, toolFailures: toolRuns.filter((run) => run.failed).length });

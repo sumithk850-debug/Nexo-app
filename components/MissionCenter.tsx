@@ -49,6 +49,44 @@ function formatDate(value: string) {
   }
 }
 
+type TimelineEvent = { id: number; step_index: number | null; kind: string; detail: Record<string, unknown> | null; created_at: string };
+
+const EVENT_LABELS: Record<string, string> = {
+  planned: "Plan saved", step_started: "Step started", tool_run: "Read-only tools used", step_saved: "Step saved",
+  steering_applied: "Your instruction was applied", quota_paused: "Paused: free AI quota used up", quota_resumed: "Resumed",
+  verified: "Verified", completed: "Mission completed", failed: "Failed", cancelled: "Cancelled",
+};
+
+/** Durable timeline: loaded from the database on demand, so it survives closing the browser or a worker restart. */
+function MissionTimeline({ missionId, refreshKey }: { missionId: string; refreshKey: string }) {
+  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void authenticatedFetch(`/api/missions/${missionId}`, { cache: "no-store" })
+      .then((response) => response.json())
+      .then((payload) => { if (!cancelled) setEvents(Array.isArray(payload.events) ? payload.events : []); })
+      .catch(() => { if (!cancelled) setEvents([]); });
+    return () => { cancelled = true; };
+  }, [open, missionId, refreshKey]);
+  return (
+    <details className="mt-3 rounded-xl border border-edge bg-canvas/50" onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-ink-muted">Timeline</summary>
+      <ol className="space-y-1.5 border-t border-edge px-4 py-3 text-xs text-ink-muted">
+        {events === null && <li>Loading…</li>}
+        {events?.length === 0 && <li>No events recorded yet.</li>}
+        {events?.map((event) => (
+          <li key={event.id} className="flex gap-2">
+            <span className="shrink-0 tabular-nums">{formatDate(event.created_at)}</span>
+            <span>{EVENT_LABELS[event.kind] ?? event.kind}{event.step_index !== null ? ` (step ${event.step_index + 1})` : ""}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function MissionCenter() {
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -326,6 +364,7 @@ export function MissionCenter() {
                         </div>
                       )}
 
+                      <MissionTimeline missionId={mission.id} refreshKey={`${mission.updated_at}:${mission.status}`} />
                       {mission.status === "waiting_for_quota" && <p className="mt-3 text-xs text-amber-300">The free AI quota is used up for now. Your progress is saved and the mission resumes automatically when it recovers.</p>}
                       {active && (
                         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); void steerMission(mission); }}>

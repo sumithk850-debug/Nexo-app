@@ -13,10 +13,15 @@ export interface BridgedCall {
 
 export type BridgeExecutor = (call: BridgedCall) => Promise<unknown>;
 
-export function bridgeToSdkTools(definitions: ToolDefinitionLike[], execute: BridgeExecutor): ToolSet {
+/**
+ * `deferLoading: true` marks tools for the SDK's toolSearch(): the model first sees only `search`, then the matching
+ * definitions on the next round. It is off by default (small catalogs gain little) and enabled per deployment.
+ */
+export function bridgeToSdkTools(definitions: ToolDefinitionLike[], execute: BridgeExecutor, options: { deferLoading?: boolean } = {}): ToolSet {
   const tools: ToolSet = {};
   for (const definition of definitions) {
     tools[definition.name] = tool({
+      ...(options.deferLoading ? { deferLoading: true } : {}),
       description: definition.description,
       // The existing JSON schemas stay the single source of truth; the SDK only forwards them to the provider.
       inputSchema: jsonSchema(definition.parameters as unknown as Parameters<typeof jsonSchema>[0]),

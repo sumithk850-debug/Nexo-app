@@ -4,7 +4,7 @@
 // ends with a review step, and the deliverable is not an empty compilation. Pure, so it can be verified directly.
 
 export interface MissionToolRunLike { name: string; failed: boolean; status?: string }
-export interface MissionStepLike { title: string; output: string; completedAt?: string; toolRuns?: MissionToolRunLike[] }
+export interface MissionStepLike { title: string; output: string; completedAt?: string; toolRuns?: MissionToolRunLike[]; acceptance?: "met" | "partial" | "not_met" | "unreported" }
 
 export interface MissionStepEvidence {
   step: number;
@@ -77,6 +77,7 @@ export function verifyMission(planTitles: string[], results: MissionStepLike[], 
     { name: "No step is a refusal or an empty apology", passed: evidence.every((item) => !item.refusal) },
     { name: "Tool calls did not mostly fail", passed: toolCalls === 0 || toolFailures * 2 <= toolCalls },
     { name: "No step claims an action it has no evidence for", passed: evidence.every((item) => !item.unsupportedActionClaim) },
+    { name: "No step reported its own acceptance criteria as not met (self-reported by the model)", passed: results.every((item) => item.acceptance !== "not_met") },
     { name: "Final quality-review step is present", passed: REVIEW_TITLE.test(planTitles[planTitles.length - 1] ?? "") },
     { name: "The compiled deliverable is not empty", passed: compiledResult === null || compiledResult.trim().length >= 80 },
   ];
