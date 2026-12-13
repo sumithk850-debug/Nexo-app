@@ -8,6 +8,7 @@ interface UnifiedUsage {
   low: number;
   medium: number;
   max: number;
+  maxReserved?: number;
   used: number;
   reserved: number;
   remaining: number;
@@ -51,6 +52,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const [craftV5, setCraftV5] = useState<CraftV5Usage | null>(null);
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState("free");
+  const [maxDailyLimit, setMaxDailyLimit] = useState(0);
   const [now, setNow] = useState(Date.now());
 
   const fetchUsage = useCallback(async () => {
@@ -68,6 +70,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
         const data = await usageRes.json();
         setUsage(data.usage ?? null);
         setPlan(typeof data.plan === "string" && data.plan ? data.plan.toLowerCase() : "free");
+        setMaxDailyLimit(Number(data.limits?.maxDailyTokens ?? 0));
         setActivity(data.legacyActivity ?? { messageCount: 0, coderCount: 0, coderPausedUntil: null });
       }
       if (voiceRes.ok) {
@@ -102,6 +105,9 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const resetAt = usage?.resetAt ? new Date(usage.resetAt) : null;
   const resetSeconds = resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now) / 1000)) : 0;
   const coderPaused = activity.coderPausedUntil && new Date(activity.coderPausedUntil).getTime() > now;
+  const maxUsed = usage?.max ?? 0;
+  const maxReserved = usage?.maxReserved ?? 0;
+  const maxRemaining = Math.max(0, maxDailyLimit - maxUsed - maxReserved);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center md:items-center" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -161,7 +167,11 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             ))}
             <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[11px]">
               <span className="font-medium text-slate-200">Max <span className="text-[9px] text-slate-500">(Pro / Ultra)</span></span>
-              <span className="tabular-nums text-slate-400">{number(usage?.max ?? 0)} tokens used</span>
+              <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} tokens` : "Upgrade required"}</span>
+              {maxDailyLimit > 0 && <>
+                <div className="mt-2"><Progress value={percent(maxUsed + maxReserved, maxDailyLimit)} tone="blue" /></div>
+                <p className="mt-1 text-[10px] text-slate-500">{number(maxRemaining)} Max tokens remaining today.</p>
+              </>}
             </div>
           </section>
 
