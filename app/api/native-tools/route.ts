@@ -6,6 +6,7 @@ import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.ser
 import { signNativeToolContext } from "@/lib/nativeToolSignature.server";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
+import { getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
             githubEnabled: Boolean(body.githubEnabled),
             usageMode: isCoderMode ? undefined : intelligenceMode,
             sessionId,
-            dailyTokenLimit: intelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT,
+            dailyTokenLimit: intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
             reasoningEffort: isCoderMode ? "high" : intelligenceMode === "low" ? "low" : intelligenceMode === "medium" ? "medium" : "high",
             maxCompletionTokens: isCoderMode ? 1200 : intelligenceMode === "low" ? 600 : intelligenceMode === "medium" ? 1200 : 2000,
             openRouterApiKey: process.env.OPENROUTER_API_KEY,
