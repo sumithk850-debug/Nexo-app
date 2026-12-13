@@ -26,8 +26,26 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                const theme = localStorage.getItem('nexo_theme');
-                if (theme === 'dark') document.documentElement.classList.add('dark');
+                const root = document.documentElement;
+                const themes = ['light','dark','nebula','emerald','matrix','amethyst','slate','system'];
+                const accents = ['cyan','blue','purple','green','gold','pink'];
+                const theme = localStorage.getItem('nexo_theme') || 'dark';
+                const accent = localStorage.getItem('nexo_accent') || 'cyan';
+                root.classList.remove('light','dark','theme-nebula','theme-emerald','theme-matrix','theme-amethyst','theme-slate');
+                if (theme === 'system') root.classList.add(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                else if (themes.includes(theme)) {
+                  if (theme === 'light') root.classList.add('light');
+                  else if (theme === 'dark') root.classList.add('dark');
+                  else root.classList.add('dark', 'theme-' + theme);
+                } else root.classList.add('dark');
+                accents.forEach((value) => root.classList.remove('accent-' + value));
+                root.classList.add('accent-' + (accents.includes(accent) ? accent : 'cyan'));
+                matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+                  if (localStorage.getItem('nexo_theme') === 'system') {
+                    root.classList.remove('light','dark');
+                    root.classList.add(event.matches ? 'dark' : 'light');
+                  }
+                });
               } catch (e) {}
             `,
           }}
