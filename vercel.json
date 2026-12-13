@@ -11,6 +11,10 @@
     {
       "path": "/api/news/refresh",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/expire-ai-token-reservations",
+      "schedule": "15 0 * * *"
     }
   ]
 }
