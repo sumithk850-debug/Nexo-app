@@ -33,15 +33,14 @@ function geminiUsage(payload: any): NormalizedTokenUsage | null {
   const usage = payload?.usageMetadata ?? payload?.usage_metadata;
   if (!usage || typeof usage !== "object") return null;
   const prompt = positiveInteger(usage.promptTokenCount ?? usage.prompt_token_count);
-  const completion = positiveInteger(usage.candidatesTokenCount ?? usage.candidates_token_count);
-  const thoughts = positiveInteger(usage.thoughtsTokenCount ?? usage.thoughts_token_count) ?? 0;
   const total = positiveInteger(usage.totalTokenCount ?? usage.total_token_count);
-  const normalizedTotal = total ?? (prompt !== null && completion !== null ? prompt + completion + thoughts : null);
-  if (normalizedTotal === null) return null;
+  // Gemini's totalTokenCount is the authoritative quota value. Do not
+  // reconstruct it from candidate/thought fields, which may overlap by model.
+  if (prompt === null || total === null || total < prompt) return null;
   return {
-    promptTokens: prompt ?? Math.max(0, normalizedTotal - (completion ?? 0) - thoughts),
-    completionTokens: (completion ?? 0) + thoughts,
-    totalTokens: normalizedTotal,
+    promptTokens: prompt,
+    completionTokens: total - prompt,
+    totalTokens: total,
     source: "provider",
   };
 }
