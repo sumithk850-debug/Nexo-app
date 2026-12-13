@@ -89,7 +89,10 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   }, [sessionId, userId]);
 
   useEffect(() => {
-    if (open) void fetchUsage();
+    if (!open) return;
+    void fetchUsage();
+    const refresh = window.setInterval(() => void fetchUsage(), 15_000);
+    return () => window.clearInterval(refresh);
   }, [open, fetchUsage]);
 
   useEffect(() => {
