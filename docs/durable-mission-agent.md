@@ -4,7 +4,7 @@
 
 - The browser only creates a mission and reads its persisted status. It does not own the execution lifetime.
 - Postgres stores the mission prompt, plan, step cursor, outputs, retry state, cancellation request, lease, and final verification record.
-- The worker endpoint processes one bounded AI step per invocation. Provider calls have a 22-second timeout per model and try a small, fixed fallback list; the function itself has a 90-second maximum.
+- The worker endpoint processes one bounded AI step per invocation. Plain provider calls have a 16-second timeout per model and try a small, fixed fallback list; a tool-using step has a 32-second budget; the function itself has a 55-second maximum and the queue lease is 90 seconds. These numbers live in `lib/missionRuntimeContract.ts` and are checked by `npm run test:durable-missions`.
 - The database claim function uses `FOR UPDATE SKIP LOCKED` and a short lease. Concurrent triggers cannot claim the same live lease. If a function is terminated, the expired lease makes the job eligible again.
 - Successful steps are checkpointed before the worker exits. Transient failures use bounded exponential backoff; after three consecutive failures the job becomes `failed` and keeps its last safe error.
 - Creation is authenticated and idempotency-key protected. Users can only list, read, or cancel their own jobs. The worker endpoint requires a server-only secret.
@@ -73,3 +73,12 @@ The cron invocation only dispatches one bounded step; it does not hold a four-mi
 - Keep `CRON_SECRET` and the Vercel bypass secret in encrypted secret stores only; never log or expose their raw values.
 - Cancel is cooperative: an in-flight AI call may finish, but the result is discarded at the next checkpoint when cancellation has been requested.
 - A job that exhausts retries remains visible with `last_error`; it is not silently marked complete.
+
+
+## Rev3 runtime (migration 022)
+
+- Each execution step runs through the AI SDK (`lib/agentSdk.server.ts`) with read-only tools only (connected GitHub, web search/read). Every tool call goes through the same guarded executor as chat (`runGuardedNativeTool`): availability, schema validation, size bound, sanitising, evidence check.
+- Tool calls are recorded in `mission_tool_runs`; the timeline is `mission_events` (append-only). Verification says "tool-evidenced" only when a read-only tool call really succeeded; it never claims tests, builds or deployments.
+- Steering: `POST /api/missions/{id}` with `{action:"steer"|"follow_up", message}` queues an instruction (max 5 pending) that the worker applies at the next step boundary.
+- Quota: when the free provider answers HTTP 429 the mission moves to `waiting_for_quota` (no retry attempt is spent) and resumes automatically when `next_run_at` arrives.
+- Free models only; there is no paid fallback.

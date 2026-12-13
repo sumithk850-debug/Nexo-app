@@ -14,6 +14,12 @@ export interface MissionStepEvidence {
   refusal: boolean;
   /** Claims such as "I ran the tests" / "I deployed" / "I browsed" that this worker cannot have done. */
   unsupportedActionClaim: boolean;
+  kind: "model_generated";
+  source: "mission_worker_model";
+  /** "content_only": nothing independent backs the text. "tool_evidenced": at least one read-only tool call succeeded. */
+  verificationLevel: "content_only" | "tool_evidenced";
+  /** Always false: this worker has no shell, test runner or deployment access. */
+  externalActionsVerified: false;
   /** Real read-only tool calls made by this step, and how many of them failed. */
   toolCalls: number;
   toolFailures: number;
@@ -50,6 +56,10 @@ export function stepEvidence(step: number, item: MissionStepLike): MissionStepEv
     substantive: trimmed.length >= 40,
     refusal: REFUSAL.test(trimmed),
     unsupportedActionClaim: ALWAYS_UNSUPPORTED_CLAIM.test(trimmed) || (okRuns === 0 && NEEDS_TOOL_CLAIM.test(trimmed)),
+    kind: "model_generated",
+    source: "mission_worker_model",
+    verificationLevel: okRuns > 0 ? "tool_evidenced" : "content_only",
+    externalActionsVerified: false,
     toolCalls: runs.length,
     toolFailures: runs.length - okRuns,
   };
@@ -78,6 +88,6 @@ export function verifyMission(planTitles: string[], results: MissionStepLike[], 
     evidence,
     note: evidenceLevel === "tool-evidenced"
       ? `These checks cover the deliverable structure and ${toolCalls - toolFailures} successful read-only tool call(s) (${toolFailures} failed). No tests, builds or deployments were run.`
-      : "Output checks only: the deliverable structure and content were checked. No tools were used, and no tests, builds, deployments or live research were performed.",
+      : "Content-only verification: step outputs are model-generated records, not independent external evidence. No tools succeeded, and no tests, builds, deployments or live research were performed.",
   };
 }

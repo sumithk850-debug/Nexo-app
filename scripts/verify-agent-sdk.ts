@@ -47,3 +47,11 @@ async function main() {
   console.log("AI SDK adapter checks passed: install, bridge, bounded loop, shared executor, quota error, pinned runtime.");
 }
 main().catch((error) => { console.error(error); process.exit(1); });
+
+// The model is taught the SDK loop and the tool documentation (Rev3 "tool understanding" requirement).
+{
+  const sdkSource = readFileSync("lib/agentSdk.server.ts", "utf8");
+  assert.ok(sdkSource.includes("SDK_LOOP_GUIDANCE") && sdkSource.includes("buildToolDocumentationContext"));
+  assert.ok(sdkSource.includes("system: buildMissionSystemPrompt(input.system, definitions)"));
+  assert.ok(sdkSource.includes("Only read-only tools exist here"));
+}

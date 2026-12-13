@@ -7,17 +7,17 @@ import { authenticatedFetch } from "@/lib/authFetch";
 import { CommandExecutionPanel } from "./CommandExecutionPanel";
 
 type MissionStep = { title: string; instruction: string };
-type StepResult = { title: string; output: string; completedAt: string };
+type StepResult = { title: string; output: string; completedAt: string; toolRuns?: Array<{ name: string; failed: boolean }> };
 type Mission = {
   id: string;
   title: string;
   prompt: string;
-  status: "queued" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
+  status: "queued" | "running" | "retry_wait" | "waiting_for_quota" | "completed" | "failed" | "cancelled";
   plan: MissionStep[];
   current_step: number;
   step_results: StepResult[];
   result: string | null;
-  verification: { status?: string; checks?: Array<{ name: string; passed: boolean }>; note?: string } | null;
+  verification: { status?: string; evidenceLevel?: string; checks?: Array<{ name: string; passed: boolean }>; note?: string } | null;
   attempt_count: number;
   max_attempts: number;
   last_error: string | null;
@@ -27,13 +27,14 @@ type Mission = {
   completed_at: string | null;
 };
 
-const ACTIVE = new Set(["queued", "running", "retry_wait"]);
+const ACTIVE = new Set(["queued", "running", "retry_wait", "waiting_for_quota"]);
 
 function statusLabel(status: Mission["status"]) {
   switch (status) {
     case "queued": return "Queued";
     case "running": return "Working";
     case "retry_wait": return "Recovering";
+    case "waiting_for_quota": return "Waiting for free AI quota";
     case "completed": return "Completed";
     case "failed": return "Needs attention";
     case "cancelled": return "Cancelled";
@@ -57,6 +58,7 @@ export function MissionCenter() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({});
 
   const hasActiveMissions = useMemo(() => missions.some((mission) => ACTIVE.has(mission.status)), [missions]);
 
@@ -120,6 +122,32 @@ export function MissionCenter() {
       setError("Could not reach the mission service. Please retry; the request is protected against duplicate submissions.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function steerMission(mission: Mission) {
+    const message = (steerDrafts[mission.id] ?? "").trim();
+    if (busyId || !message) return;
+    setBusyId(mission.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await authenticatedFetch(`/api/missions/${mission.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "steer", message }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(payload.error || "Could not save this instruction.");
+        return;
+      }
+      setSteerDrafts((drafts) => ({ ...drafts, [mission.id]: "" }));
+      setNotice("Instruction saved. The agent applies it at the start of its next step.");
+    } catch {
+      setError("Could not reach the mission service to send this instruction.");
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -291,20 +319,27 @@ export function MissionCenter() {
                             {mission.plan.map((step, index) => (
                               <li key={`${mission.id}-${index}`} className="flex items-start gap-2.5 text-sm">
                                 {index < doneSteps ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : index === doneSteps && active ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-cyan" /> : <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-edge" />}
-                                <span className={index < doneSteps ? "text-ink" : "text-ink-muted"}>{step.title}</span>
+                                <span className={index < doneSteps ? "text-ink" : "text-ink-muted"}>{step.title}{mission.step_results?.[index]?.toolRuns?.length ? <span className="ml-2 text-xs text-ink-muted">· {mission.step_results[index].toolRuns!.filter((run) => !run.failed).length}/{mission.step_results[index].toolRuns!.length} tool calls ok</span> : null}</span>
                               </li>
                             ))}
                           </ol>
                         </div>
                       )}
 
+                      {mission.status === "waiting_for_quota" && <p className="mt-3 text-xs text-amber-300">The free AI quota is used up for now. Your progress is saved and the mission resumes automatically when it recovers.</p>}
+                      {active && (
+                        <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); void steerMission(mission); }}>
+                          <input value={steerDrafts[mission.id] ?? ""} onChange={(event) => setSteerDrafts((drafts) => ({ ...drafts, [mission.id]: event.target.value.slice(0, 1500) }))} placeholder="Steer this mission (applied at the next step)" className="min-w-0 flex-1 rounded-lg border border-edge bg-canvas px-3 py-2 text-xs outline-none focus:border-cyan/50" />
+                          <button type="submit" disabled={busyId === mission.id || !(steerDrafts[mission.id] ?? "").trim()} className="rounded-lg border border-edge px-3 py-2 text-xs text-ink-muted transition hover:border-cyan/40 hover:text-cyan disabled:opacity-50">Send</button>
+                        </form>
+                      )}
                       {mission.status === "retry_wait" && <p className="mt-3 text-xs text-amber-300">A temporary error occurred. The worker will retry automatically (attempt {mission.attempt_count} of {mission.max_attempts || 3}).</p>}
                       {mission.status === "failed" && mission.last_error && <p className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-300">{mission.last_error}</p>}
                       {mission.status === "completed" && mission.verification && (
                         <div className="mt-4 rounded-xl border border-edge bg-canvas/60 p-4">
                           <div className="flex items-center gap-2 text-sm font-semibold">
                             <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                            Output checks: {mission.verification.status === "passed" ? "Passed" : "Review recommended"}
+                            {mission.verification.evidenceLevel === "tool-evidenced" ? "Output + read-only tool evidence" : "Output checks (no external evidence)"}: {mission.verification.status === "passed" ? "Passed" : "Review recommended"}
                           </div>
                           {mission.verification.checks?.map((check) => (
                             <div key={check.name} className="mt-2 flex items-start gap-2 text-xs text-ink-muted">
