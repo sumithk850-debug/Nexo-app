@@ -37,7 +37,9 @@ for (const name of [
 
 assert.ok(tools.includes('NativeToolProvider = "openrouter" | "gemini" | "groq"'), "Native tools must support the Groq Brainex provider");
 assert.ok(tools.includes('const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"'), "Native tools must route Groq calls to the official endpoint");
-assert.ok(tools.includes('reasoning_effort: "high"'), "Groq native tool calls must use high reasoning effort");
+assert.ok(tools.includes('reasoning_effort: input.reasoningEffort ?? "medium"'), "Groq native tool calls must use the selected mode reasoning effort");
+assert.ok(tools.includes("input.maxCompletionTokens ?? 1200"), "Native tool calls must use the selected mode token budget");
+assert.ok(tools.includes("reserveIntelligenceTokens") && tools.includes("finalizeIntelligenceTokens"), "Native tool rounds must reserve and reconcile actual provider token usage");
 assert.ok(tools.includes("MAX_TOOL_ROUNDS = 4"), "Tool loop must enforce the shared four-round ceiling");
 assert.ok(tools.includes("MAX_TOOL_CALLS = 8"), "Tool loop must enforce the shared eight-call ceiling");
 assert.ok(tools.includes("SENSITIVE_COLUMN"), "Supabase row results must redact sensitive columns");
@@ -69,6 +71,8 @@ assert.ok(tools.includes("signal?: AbortSignal"), "Native tool orchestration mus
 assert.ok(tools.includes("createProviderAbortSignal(callerSignal?: AbortSignal, timeoutMs = 25_000)") && tools.includes("signal: createProviderAbortSignal(callerSignal, Math.min(PROVIDER_ATTEMPT_TIMEOUT_MS, remaining))") && tools.includes('callerSignal?.addEventListener("abort", abortFromCaller'), "Provider requests must combine caller cancellation with a bounded per-attempt timeout.");
 const routeSource = readFileSync("app/api/native-tools/route.ts", "utf8");
 assert.ok(routeSource.includes("signal: abortController.signal"), "Native-tools route must pass cancellation into the tool loop.");
+assert.ok(routeSource.includes("sessionId") && routeSource.includes("usageMode: isCoderMode ? undefined : intelligenceMode"), "Preflight tool calls must carry the account quota context.");
+assert.ok(routeSource.includes("max_mode_locked"), "Preflight tools must enforce the paid Max entitlement server-side.");
 assert.ok(routeSource.includes("cancel()") && routeSource.includes("abortController.abort()"), "Cancelling the response stream must abort its native tool loop.");
 assert.ok(tools.includes("return [queued, running, verifying, terminal]"), "Native tools must expose the full call lifecycle");
 assert.ok(!/name:\s*"(?:github_commit|github_create_file|supabase_execute_sql|vercel_promote_deployment)"/.test(tools), "Native registry must not contain mutation tools");
@@ -78,6 +82,7 @@ assert.ok(route.includes("await runNativeToolLoop("), "Chat route must run the n
 assert.ok(route.includes("signal: req.signal"), "Chat route must propagate request cancellation into native tools.");
 assert.ok(!route.includes("maxRounds: 3"), "Chat route must defer to the shared per-model round budget.");
 assert.ok(route.includes("groqApiKey,"), "Chat route must pass the server-side Groq key into the native tool loop");
+assert.ok(route.includes("usageMode: isCoderMode ? undefined : requestIntelligenceMode"), "Public chat tool calls must use the selected Intelligence Mode quota");
 assert.ok(route.includes("systemPrompt += nativeToolResult.contextBlock"), "Verified tool results must be supplied to final generation");
 assert.ok(route.includes("createToolCallStreamMarker"), "Validated tool calls must emit a live stream marker");
 assert.ok(page.includes("consumeToolCallStreamMarkers"), "The client must consume live tool-call markers");

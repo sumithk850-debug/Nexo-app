@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import {
   PROVIDER_CONFIG,
+  INTELLIGENCE_MODE_PROVIDER_CONFIG,
   CODER_PROMPT_OVERRIDES,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
@@ -20,6 +21,8 @@ import {
   estimateTokens,
   recordTokenUsage,
 } from "@/lib/rateLimits.server";
+import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
+import { getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
@@ -608,6 +611,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const answerNow = body.answerNow === true;
 
     let userId = body.userId as string | undefined;
+    let verifiedPlan = "";
 
     // The user's access token is taken only from the Authorization header that
     // requireVerifiedUser() has just validated. A token supplied in the JSON
@@ -620,7 +624,18 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       if (verified.response) return verified.response;
 
       userId = verified.user.id;
+      verifiedPlan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
       userAccessToken = getBearerToken(req);
+    }
+
+    const isMaxMode = body.isCoderMode !== true && modelId === "brainex-10.8";
+    if (isMaxMode) {
+      if (!userId || !["pro", "ultra"].includes(verifiedPlan)) {
+        return Response.json({
+          error: "max_mode_locked",
+          message: "Max mode is available on Pro and Ultra plans. Please upgrade your plan to use it.",
+        }, { status: userId ? 403 : 401 });
+      }
     }
 
     const userName =
@@ -745,7 +760,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       }
     }
 
-    const baseConfig = PROVIDER_CONFIG[modelId];
+    const baseConfig = isCoderMode ? PROVIDER_CONFIG[modelId] : INTELLIGENCE_MODE_PROVIDER_CONFIG[modelId];
 
     const coderOverridePrompt = isCoderMode
       ? CODER_PROMPT_OVERRIDES[activeCoderModel]
@@ -1263,6 +1278,10 @@ Structure your review with clear sections and use code examples where helpful.`;
     // When the browser already ran the tools (signed token from /api/native-tools)
     // the verified result is reused and was reported live there. Otherwise the
     // preflight runs here, and each real tool call appears as its own step.
+    const requestIntelligenceMode: IntelligenceMode =
+      modelId === "nexio-1.1" ? "low" :
+      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified) progress.start("tools", { lazy: true });
@@ -1287,6 +1306,11 @@ Structure your review with clear sections and use code examples where helpful.`;
       model: config.model,
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
+      usageMode: isCoderMode ? undefined : requestIntelligenceMode,
+      sessionId,
+      dailyTokenLimit: requestIntelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
+      reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
+      maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
       systemPrompt,
       messages,
       userId,
@@ -1334,9 +1358,53 @@ Structure your review with clear sections and use code examples where helpful.`;
               coderRemainingTokens
             )
           )
-        : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
+        : modelId === "nexio-1.1"
+          ? 2048
+          : modelId === "spadec-3.5" || modelId === "galex-4.0"
+            ? 4096
+            : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
+    const intelligenceMode = requestIntelligenceMode;
+    let intelligenceReservationId: string | null = null;
+    let requestOutputTokenLimit = outputTokenLimit;
+    if (!isCoderMode) {
+      const dailyLimit = intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT;
+      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
+      const remainingForMode = intelligenceMode === "max"
+        ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
+        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
+      const inputEstimate = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`);
+      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode - inputEstimate));
+      if (requestOutputTokenLimit < 1) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: intelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: remainingForMode,
+          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+        }, { status: 429 });
+      }
+      const reservation = await reserveIntelligenceTokens({
+        userId: userId ?? null,
+        sessionId,
+        mode: intelligenceMode,
+        estimatedTokens: inputEstimate + requestOutputTokenLimit,
+        ...(intelligenceMode === "max" ? { dailyLimit } : {}),
+      });
+      if (!reservation.allowed || !reservation.reservation) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: intelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: reservation.remainingTokens,
+          resetAt: reservation.resetAt,
+        }, { status: 429 });
+      }
+      intelligenceReservationId = reservation.reservation.id;
+    }
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
     const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = 240_000;
@@ -1477,9 +1545,10 @@ Structure your review with clear sections and use code examples where helpful.`;
                             // Reasoning tokens count against the limit: with large file context a "high" effort
                             // can use the whole budget and leave no visible answer. Verified tool results mean the
                             // material is already here, so no built-in search/code tools and less deliberation.
-                            max_completion_tokens: Math.min(outputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
-                            reasoning_effort: answerNow ? "low" : hasToolContext ? "medium" : "high",
+                            max_completion_tokens: Math.min(requestOutputTokenLimit, hasToolContext || answerNow ? 8192 : 4096),
+                            reasoning_effort: isCoderMode ? (answerNow ? "low" : hasToolContext ? "medium" : "high") : answerNow || modelId === "nexio-1.1" ? "low" : modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "high",
                             include_reasoning: false,
+                            stream_options: { include_usage: true },
                             ...(hasToolContext || answerNow
                               ? {}
                               : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
@@ -1593,6 +1662,13 @@ Structure your review with clear sections and use code examples where helpful.`;
           "Kyvorix could not complete this request. Please check your connection and try again.";
       }
 
+      if (intelligenceReservationId) {
+        await finalizeIntelligenceTokens(intelligenceReservationId, 0, true).catch((error) => {
+          console.error("[chat] Failed to release token reservation:", error);
+        });
+        intelligenceReservationId = null;
+      }
+
       console.error(
         "[chat] Upstream provider error after retries:",
         status,
@@ -1619,12 +1695,14 @@ Structure your review with clear sections and use code examples where helpful.`;
         );
       }
 
-      await recordTokenUsage(
-        sessionId,
-        modelId,
-        lastUserMessage?.content ?? "",
-        ""
-      );
+      if (usesCoderBudget) {
+        await recordTokenUsage(
+          sessionId,
+          modelId,
+          lastUserMessage?.content ?? "",
+          ""
+        );
+      }
     }
 
     progress.done("connect");
@@ -1638,6 +1716,8 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     // Secret per-response nonce: only markers carrying it are trusted by the client.
     const toolMarkerNonce = crypto.randomUUID();
+    let finalizeCancelledUsage: (() => Promise<void>) | null = null;
+
     const stream = new ReadableStream({
       async start(controller) {
         const reader = upstreamReader;
@@ -1657,6 +1737,7 @@ Structure your review with clear sections and use code examples where helpful.`;
 
         let buffer = "";
         let responseText = "";
+        let providerActualTokens: number | null = null;
         let usageRecorded = false;
         let needsContinuation = false;
         let continuationSent = false;
@@ -1687,15 +1768,16 @@ Structure your review with clear sections and use code examples where helpful.`;
             return;
           }
 
+          if (intelligenceReservationId) {
+            const fallbackActual = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`) + estimateTokens(responseText);
+            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
+            intelligenceReservationId = null;
+          } else if (usesCoderBudget) {
+            await recordTokenUsage(sessionId, modelId, "", responseText);
+          }
           usageRecorded = true;
-
-          await recordTokenUsage(
-            sessionId,
-            modelId,
-            "",
-            responseText
-          );
         };
+        finalizeCancelledUsage = persistTokenUsage;
 
         try {
           while (true) {
@@ -1808,6 +1890,11 @@ Structure your review with clear sections and use code examples where helpful.`;
                 const json =
                   JSON.parse(data);
 
+                const providerTotalTokens = Number(json.usage?.total_tokens ?? 0);
+                if (Number.isFinite(providerTotalTokens) && providerTotalTokens > 0) {
+                  providerActualTokens = providerTotalTokens;
+                }
+
                 const delta =
                   activeProvider ===
                   "gemini"
@@ -1901,6 +1988,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       },
 
       async cancel() {
+        await finalizeCancelledUsage?.();
         try {
           await upstreamReader.cancel();
         } catch {

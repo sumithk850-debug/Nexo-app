@@ -85,8 +85,10 @@ import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
-// All five routed profiles use zero-cost provider paths and must remain selectable.
-const UNLOCKED_TIERS = ["Free", "Galex", "Brainex", "Craft"];
+function getUnlockedTiers(plan?: string): string[] {
+  const normalized = (plan ?? "").toLowerCase();
+  return ["pro", "ultra"].includes(normalized) ? ["Free", "Pro", "Ultra"] : ["Free"];
+}
 
 // Coder sub-model persistence key — keeps the selected Coder engine (Lite) stable
 // across page reloads inside Kyvorix Coder Agent mode.
@@ -707,8 +709,9 @@ export default function ChatPage() {
     }
 
     const savedModel = data?.default_model;
-    if (typeof savedModel === "string" && getPublicModel(savedModel as NexoModelId)) {
-      setSelectedModel(savedModel as NexoModelId);
+    if (typeof savedModel === "string") {
+      const publicMode = getPublicModel(savedModel as NexoModelId);
+      if (publicMode) setSelectedModel(publicMode.id);
     }
   }
 
@@ -2433,6 +2436,8 @@ export default function ChatPage() {
         signal,
         body: JSON.stringify({
           userId: user.id,
+          sessionId,
+          isCoderMode,
           modelId: isCoderMode ? "craft-v3" : selectedModel,
           ...(isCoderMode ? { coderModel } : {}),
           query: text,
@@ -2766,7 +2771,7 @@ export default function ChatPage() {
         <AnnouncementModal />
         <RateLimitationPanel
           sessionId={sessionId}
-          theme={{ edge: "" }}
+          userId={user?.id}
           open={usagePanelOpen}
           onClose={() => setUsagePanelOpen(false)}
         />
@@ -2982,7 +2987,7 @@ export default function ChatPage() {
               onOpenSidebar={() => setSidebarOpen(true)}
               selectedModel={selectedModel}
               onSelectModel={setSelectedModel}
-              unlockedTiers={UNLOCKED_TIERS}
+              unlockedTiers={getUnlockedTiers(user?.plan)}
               onAttach={handleAttach}
               attachedFiles={attachedFiles}
               onRemoveAttach={handleRemoveAttachment}
@@ -2991,6 +2996,8 @@ export default function ChatPage() {
               streamElapsedSeconds={streamElapsedSeconds}
               onSecretDetected={handleSecretDetected}
               onOpenLiveTalk={() => setNexoLiveOpen(true)}
+              sessionId={sessionId}
+              userId={user?.id}
             />
           </div>
 
@@ -3080,7 +3087,8 @@ export default function ChatPage() {
         userId={user?.id}
         onSettingsChange={(settings) => {
           const savedModel = settings.default_model as NexoModelId;
-          if (getPublicModel(savedModel)) setSelectedModel(savedModel);
+          const publicMode = getPublicModel(savedModel);
+          if (publicMode) setSelectedModel(publicMode.id);
         }}
         onClearHistory={handleClearHistory}
       />

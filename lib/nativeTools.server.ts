@@ -102,6 +102,8 @@ import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
 import { mapWithConcurrency, selectToolCatalog } from "@/lib/agentIntelligence";
+import { estimateTokens } from "@/lib/rateLimits.server";
+import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
 export type NativeToolDefinition = ToolDefinitionLike;
@@ -120,6 +122,11 @@ export interface NativeToolLoopInput {
   geminiApiKey?: string;
   groqApiKey?: string;
   maxRounds?: number;
+  reasoningEffort?: "low" | "medium" | "high";
+  maxCompletionTokens?: number;
+  usageMode?: IntelligenceMode;
+  sessionId?: string;
+  dailyTokenLimit?: number;
   webResearchAlreadyDone?: boolean;
   onActionEvent?: (event: ActionEvent) => void;
   onTaskSummary?: (summary: string) => void;
@@ -933,21 +940,55 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
         } : {
           model: candidate, stream: false, temperature: useGroq ? 0.6 : 0.2,
-          ...(useGroq ? { max_completion_tokens: 1200, reasoning_effort: "high", include_reasoning: false } : { max_tokens: 1200 }),
+          ...(useGroq ? { max_completion_tokens: input.maxCompletionTokens ?? 1200, reasoning_effort: input.reasoningEffort ?? "medium", include_reasoning: false } : { max_tokens: input.maxCompletionTokens ?? 1200 }),
           messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: forced ? "required" : "auto",
         }),
         cache: "no-store",
       };
+      let usageReservationId: string | null = null;
+      const toolInputText = useGemini
+        ? toolSystemPrompt + "\\n" + geminiContents.map((item) => JSON.stringify(item)).join("\\n")
+        : toolSystemPrompt + "\\n" + openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
+      const toolInputEstimate = estimateTokens(toolInputText);
+      if (input.usageMode && input.sessionId) {
+        const reservation = await reserveIntelligenceTokens({
+          userId: input.userId ?? null,
+          sessionId: input.sessionId,
+          mode: input.usageMode,
+          estimatedTokens: toolInputEstimate + (input.maxCompletionTokens ?? 1200),
+          ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
+        });
+        if (!reservation.allowed || !reservation.reservation) {
+          return executed.length > 0 ? loopResult(executed, round) : { contextBlock: "", usedTools: [], rounds: round };
+        }
+        usageReservationId = reservation.reservation.id;
+      }
+
       let response: Response | null;
       try {
         response = await fetchProviderWithRetry(providerUrl, providerInit, input.signal, turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS);
       } catch (error) {
+        if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
         if (input.signal?.aborted) throw error;
         break;
       }
-      if (!response || !response.ok) break;
+      if (!response || !response.ok) {
+        if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
+        break;
+      }
       let payload: any;
-      try { payload = await response.json(); } catch { break; }
+      try { payload = await response.json(); } catch {
+        if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
+        break;
+      }
+      if (usageReservationId) {
+        const providerTokens = Number(payload.usage?.total_tokens ?? 0);
+        const outputText = typeof payload.choices?.[0]?.message?.content === "string" ? payload.choices[0].message.content : "";
+        const actualTokens = Number.isFinite(providerTokens) && providerTokens > 0
+          ? providerTokens
+          : toolInputEstimate + estimateTokens(outputText);
+        await finalizeIntelligenceTokens(usageReservationId, actualTokens);
+      }
 
       // The model's first planning response may include the summary alongside
       // its function call. Forward it immediately, before executing that call.

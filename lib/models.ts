@@ -1,7 +1,5 @@
-// KYVORIX AI — Model Registry
-// Underlying provider/model info is used server-side only (app/api/chat/route.ts)
-// and must NEVER be sent to the client or exposed in any public-facing type.
-
+// KYVORIX AI — public Intelligence Mode registry.
+// Provider and underlying model details are server-only and must never enter client bundles.
 export type NexoModelId =
   | "nexio-1.1"
   | "spadec-3.5"
@@ -13,51 +11,21 @@ export interface NexoModelPublic {
   id: NexoModelId;
   name: string;
   tagline: string;
-  tier: "Free" | "Galex" | "Brainex" | "Craft";
+  tier: "Free" | "Pro" | "Ultra";
   badge: string;
   isNew?: boolean;
 }
 
-// Client-safe metadata — safe to import in components
 export const NEXO_MODELS: NexoModelPublic[] = [
-  {
-    id: "nexio-1.1",
-    name: "KYVORIX Nexio 1.1",
-    tagline: "Lightning fast everyday assistant",
-    tier: "Free",
-    badge: "FREE",
-  },
-  {
-    id: "spadec-3.5",
-    name: "KYVORIX Gemma 4 26B A4B",
-    tagline: "Fast everyday chat powered by Gemma 4",
-    tier: "Free",
-    badge: "GEMMA",
-  },
-  {
-    id: "galex-4.0",
-    name: "KYVORIX Gemma 4 31B",
-    tagline: "Advanced reasoning powered by Gemma 4",
-    tier: "Galex",
-    badge: "GEMMA",
-    isNew: true,
-  },
-  {
-    id: "brainex-10.8",
-    name: "KYVORIX Brainex 10.8",
-    tagline: "Deep research & rigorous analysis",
-    tier: "Brainex",
-    badge: "BRAINEX",
-  },
-  {
-    id: "craft-v3",
-    name: "KYVORIX Craft V3",
-    tagline: "Maximum power for coding & creation",
-    tier: "Craft",
-    badge: "CRAFT",
-  },
+  { id: "nexio-1.1", name: "Low", tagline: "Fast responses for everyday tasks", tier: "Free", badge: "FREE" },
+  { id: "spadec-3.5", name: "Medium", tagline: "Balanced reasoning for deeper work", tier: "Free", badge: "FREE" },
+  { id: "brainex-10.8", name: "Max", tagline: "Advanced reasoning for demanding tasks", tier: "Pro", badge: "PRO / ULTRA" },
 ];
 
 export function getPublicModel(id: NexoModelId): NexoModelPublic | undefined {
-  return NEXO_MODELS.find((m) => m.id === id);
+  const legacyMap: Partial<Record<NexoModelId, NexoModelId>> = {
+    "galex-4.0": "spadec-3.5",
+    "craft-v3": "brainex-10.8",
+  };
+  return NEXO_MODELS.find((model) => model.id === (legacyMap[id] ?? id));
 }

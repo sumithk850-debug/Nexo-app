@@ -7,6 +7,7 @@ export interface AuthUser {
   birthday?: string;
   profilePrompted?: boolean;
   createdAt?: string;
+  plan?: string;
 }
 
 export interface SignUpDetails {
@@ -80,7 +81,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     fullName: data.user.user_metadata?.full_name ?? data.user.user_metadata?.name,
     birthday: data.user.user_metadata?.birthday,
     profilePrompted: data.user.user_metadata?.profile_prompted === true,
-    createdAt: data.user.created_at
+    createdAt: data.user.created_at,
+    plan: typeof data.user.app_metadata?.plan === "string" ? data.user.app_metadata.plan : typeof data.user.app_metadata?.subscription_tier === "string" ? data.user.app_metadata.subscription_tier : undefined
   };
 }
 
@@ -93,7 +95,8 @@ export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
         fullName: session.user.user_metadata?.full_name ?? session.user.user_metadata?.name,
         birthday: session.user.user_metadata?.birthday,
         profilePrompted: session.user.user_metadata?.profile_prompted === true,
-        createdAt: session.user.created_at
+        createdAt: session.user.created_at,
+        plan: typeof session.user.app_metadata?.plan === "string" ? session.user.app_metadata.plan : typeof session.user.app_metadata?.subscription_tier === "string" ? session.user.app_metadata.subscription_tier : undefined
       });
     } else {
       callback(null);

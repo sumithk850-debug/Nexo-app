@@ -1,0 +1,116 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
+
+import { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
+
+export type IntelligenceMode = "low" | "medium" | "max";
+export { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
+
+export interface UsageReservation {
+  id: string;
+  ownerKey: string;
+  mode: IntelligenceMode;
+  reservedTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
+  resetAt: string;
+}
+
+function buildOwnerKey(userId: string | null, sessionId: string): string {
+  if (userId) return `user:${userId}`;
+  const sessionHash = createHash("sha256").update(sessionId).digest("hex");
+  return `guest:${sessionHash}`;
+}
+
+export async function reserveIntelligenceTokens(input: {
+  userId: string | null;
+  sessionId: string;
+  mode: IntelligenceMode;
+  estimatedTokens: number;
+  dailyLimit?: number;
+}): Promise<{ allowed: boolean; reservation?: UsageReservation; remainingTokens: number; resetAt: string }> {
+  const supabase = getSupabaseAdmin();
+  const ownerKey = buildOwnerKey(input.userId, input.sessionId);
+  const dailyLimit = input.mode === "max" ? input.dailyLimit : FREE_DAILY_TOKEN_LIMIT;
+  if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
+  const reservedTokens = Math.max(1, Math.ceil(input.estimatedTokens));
+  const { data, error } = await supabase.rpc("kyvorix_reserve_ai_tokens", {
+    p_owner_key: ownerKey,
+    p_user_id: input.userId,
+    p_session_id: input.sessionId,
+    p_mode: input.mode,
+    p_reserved_tokens: reservedTokens,
+    p_daily_limit: dailyLimit,
+  });
+  if (error) throw new Error(`Unable to reserve daily AI tokens: ${error.message}`);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error("The daily token reservation returned no result.");
+  const reservation = row.reservation_id ? {
+    id: String(row.reservation_id),
+    ownerKey,
+    mode: input.mode,
+    reservedTokens,
+    usedTokens: Number(row.used_tokens ?? 0),
+    remainingTokens: Number(row.remaining_tokens ?? 0),
+    resetAt: String(row.reset_at),
+  } satisfies UsageReservation : undefined;
+  return {
+    allowed: Boolean(row.allowed),
+    reservation,
+    remainingTokens: Number(row.remaining_tokens ?? 0),
+    resetAt: String(row.reset_at),
+  };
+}
+
+export async function finalizeIntelligenceTokens(
+  reservationId: string,
+  actualTokens: number,
+  release = false,
+): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.rpc("kyvorix_finalize_ai_tokens", {
+    p_reservation_id: reservationId,
+    p_actual_tokens: Math.max(0, Math.ceil(actualTokens)),
+    p_release: release,
+  });
+  if (error) throw new Error(`Unable to finalize daily AI token usage: ${error.message}`);
+}
+
+export async function getIntelligenceUsage(userId: string | null, sessionId: string) {
+  const supabase = getSupabaseAdmin();
+  const ownerKey = buildOwnerKey(userId, sessionId);
+  const today = new Date().toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from("kyvorix_daily_ai_usage")
+    .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,request_count,usage_date")
+    .eq("owner_key", ownerKey)
+    .eq("usage_date", today)
+    .maybeSingle();
+  if (error) throw new Error(`Unable to read daily AI usage: ${error.message}`);
+  const resetAt = new Date(Date.UTC(
+    Number(today.slice(0, 4)),
+    Number(today.slice(5, 7)) - 1,
+    Number(today.slice(8, 10)) + 1,
+  )).toISOString();
+  const low = Number(data?.low_tokens ?? 0);
+  const medium = Number(data?.medium_tokens ?? 0);
+  const max = Number(data?.max_tokens ?? 0);
+  const reserved = Number(data?.reserved_low_medium_tokens ?? 0);
+  const maxReserved = Number(data?.reserved_max_tokens ?? 0);
+  const used = low + medium;
+  return {
+    date: today,
+    low,
+    medium,
+    max,
+    maxReserved,
+    used,
+    reserved,
+    remaining: Math.max(0, FREE_DAILY_TOKEN_LIMIT - used - reserved),
+    limit: FREE_DAILY_TOKEN_LIMIT,
+    requestCount: Number(data?.request_count ?? 0),
+    resetAt,
+  };
+}
