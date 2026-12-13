@@ -35,8 +35,8 @@ begin
       and r.expires_at <= now()
       and (p_owner_key is null or r.owner_key=p_owner_key)
     order by r.expires_at
-    for update skip locked
     limit least(greatest(coalesce(p_batch_size,500),1),5000)
+    for update skip locked
   loop
     update public.kyvorix_ai_usage_reservations
       set status='released',actual_tokens=null,finalized_at=now()
@@ -126,7 +126,7 @@ declare
   v_reservation public.kyvorix_ai_usage_reservations%rowtype;
   v_used bigint; v_reserved bigint;
 begin
-  if p_reservation_id is null or p_actual_tokens<0 then raise exception 'Invalid token finalization request'; end if;
+  if p_reservation_id is null or p_actual_tokens is null or p_actual_tokens<0 then raise exception 'Invalid token finalization request'; end if;
   select * into v_reservation from public.kyvorix_ai_usage_reservations as r where r.id=p_reservation_id for update;
   if not found then return query select false,0::bigint,0::bigint; return; end if;
   if v_reservation.status<>'reserved' then
