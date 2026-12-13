@@ -1665,6 +1665,12 @@ Structure your review with clear sections and use code examples where helpful.`;
       !upstreamRes.ok ||
       !upstreamRes.body
     ) {
+      if (intelligenceReservationId) {
+        await finalizeIntelligenceTokens(intelligenceReservationId, 0, true).catch((error) => {
+          console.error("[usage] Failed to release reservation after provider failure:", error instanceof Error ? error.message : "unknown");
+        });
+        intelligenceReservationId = null;
+      }
       const status =
         upstreamRes?.status ?? 0;
 
