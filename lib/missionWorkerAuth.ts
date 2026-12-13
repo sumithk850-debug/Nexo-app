@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const WORKER_KEY_CONTEXT = "kyvorix-mission-worker-key-v1";
 
 function safeEqual(left: string, right: string): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(left) || !/^[a-f0-9]{64}$/i.test(right)) return false;
   const leftBytes = Buffer.from(left, "hex");
   const rightBytes = Buffer.from(right, "hex");
   return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes);
