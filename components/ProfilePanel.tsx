@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bell, CalendarDays, ChevronRight, Clock3, Mail, Settings, ShieldCheck, User, X, Loader2, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, CalendarDays, ChevronRight, Clock3, Mail, Settings, ShieldCheck, User, X, Loader2, LogOut, Camera, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { AuthUser } from "@/lib/auth";
 
@@ -31,7 +31,7 @@ export function ProfilePanel({
 }) {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");\n  const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? "");\n  const [avatarBusy, setAvatarBusy] = useState(false);\n  const [avatarError, setAvatarError] = useState("");\n  const avatarInput = useRef<HTMLInputElement>(null);\n\n  useEffect(() => { setAvatarUrl(user?.avatarUrl ?? ""); }, [user?.id, user?.avatarUrl]);\n\n  async function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>) {\n    const file = event.target.files?.[0];\n    event.target.value = "";\n    if (!file) return;\n    if (file.size > 5 * 1024 * 1024) { setAvatarError("Choose an image smaller than 5 MB."); return; }\n    if (file.type !== "image/jpeg" && file.type !== "image/png") { setAvatarError("Only JPG and PNG images are supported."); return; }\n    setAvatarBusy(true); setAvatarError("");\n    try {\n      const body = new FormData(); body.append("file", file);\n      const response = await fetch("/api/profile/avatar", { method: "POST", body, headers: { Authorization: `Bearer ${(await (await import("@/lib/supabase")).supabase.auth.getSession()).data.session?.access_token ?? ""}` } });\n      const result = await response.json().catch(() => ({}));\n      if (!response.ok || typeof result.avatarUrl !== "string") throw new Error(result.error ?? "Could not update your profile image.");\n      setAvatarUrl(result.avatarUrl);\n    } catch (uploadError) { setAvatarError(uploadError instanceof Error ? uploadError.message : "Could not update your profile image."); }\n    finally { setAvatarBusy(false); }\n  }\n\n  async function handleAvatarRemove() {\n    setAvatarBusy(true); setAvatarError("");\n    try {\n      const { supabase } = await import("@/lib/supabase");\n      const { data } = await supabase.auth.getSession();\n      const response = await fetch("/api/profile/avatar", { method: "DELETE", headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` } });\n      const result = await response.json().catch(() => ({}));\n      if (!response.ok) throw new Error(result.error ?? "Could not remove your profile image.");\n      setAvatarUrl("");\n    } catch (removeError) { setAvatarError(removeError instanceof Error ? removeError.message : "Could not remove your profile image."); }\n    finally { setAvatarBusy(false); }\n  }
 
   useEffect(() => {
     if (!open) return;
@@ -105,9 +105,18 @@ export function ProfilePanel({
               <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">Signed in</span>
             </div>
             <div className="overflow-hidden rounded-2xl border border-edge bg-void/35">
-              <div className="flex items-center gap-3 border-b border-edge p-4">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-cyan/15 text-cyan"><User className="h-5 w-5" /></div>
-                <div className="min-w-0"><p className="truncate text-sm font-semibold text-ink">{displayName}</p><p className="text-xs text-ink-muted">KYVORIX AI account</p></div>
+              <div className="flex flex-wrap items-center gap-4 border-b border-edge p-4">
+                <div className="relative shrink-0">
+                  <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-cyan/35 bg-cyan/10 text-cyan shadow-[0_0_24px_rgba(0,229,255,0.12)]">
+                    {avatarUrl ? <img src={avatarUrl} alt="Your profile avatar" className="h-full w-full object-cover" /> : <User className="h-7 w-7" />}
+                  </div>
+                  <button type="button" onClick={() => avatarInput.current?.click()} disabled={avatarBusy} aria-label="Change profile photo" className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-panel bg-cyan text-white shadow-lg transition hover:scale-105 disabled:opacity-50"><Camera className="h-4 w-4" /></button>
+                  <input ref={avatarInput} type="file" accept="image/jpeg,image/png" className="hidden" onChange={handleAvatarChange} />
+                </div>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-ink">{displayName}</p><p className="text-xs text-ink-muted">KYVORIX AI account</p><p className="mt-1 text-[10px] text-ink-faint">JPG or PNG · Up to 5 MB</p></div>
+                {avatarUrl && <button type="button" onClick={handleAvatarRemove} disabled={avatarBusy} className="flex items-center gap-1.5 rounded-lg border border-edge px-2.5 py-2 text-xs text-ink-muted transition hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />Remove</button>}
+                {avatarBusy && <span role="status" className="text-xs text-cyan">Saving photo…</span>}
+                {avatarError && <p role="alert" className="w-full text-xs text-rose-300">{avatarError}</p>}
               </div>
               <div className="grid gap-0 sm:grid-cols-2">
                 <div className="flex min-w-0 items-start gap-2.5 border-b border-edge p-4 sm:border-r"><Mail className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" /><div className="min-w-0"><p className="text-[10px] uppercase tracking-wider text-ink-faint">Email address</p><p className="mt-1 break-all text-xs font-medium text-ink">{user?.email || "Not available"}</p></div></div>
