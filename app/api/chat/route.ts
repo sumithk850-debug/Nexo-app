@@ -1563,7 +1563,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             responseTemperature,
                           topP: 1.0,
                           maxOutputTokens:
-                            outputTokenLimit,
+                            requestOutputTokenLimit,
                           // Gemini 2.5 "thinking" tokens are taken from maxOutputTokens; unbounded, they can use all of it
                           // and return an empty answer. Only models that support the setting receive it.
                           ...(/gemini-2\.5/.test(candidateModel)
