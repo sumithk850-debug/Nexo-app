@@ -84,6 +84,15 @@
   --color-cyan-glow: 125 211 252;
 }
 
+
+/* User-selectable accent palettes. These override the signature theme's highlight only. */
+.accent-cyan { --color-cyan: 0 229 255; --color-cyan-dim: 0 168 191; --color-cyan-glow: 95 251 241; }
+.accent-blue { --color-cyan: 59 130 246; --color-cyan-dim: 37 99 235; --color-cyan-glow: 96 165 250; }
+.accent-purple { --color-cyan: 168 85 247; --color-cyan-dim: 147 51 234; --color-cyan-glow: 192 132 252; }
+.accent-green { --color-cyan: 16 185 129; --color-cyan-dim: 5 150 105; --color-cyan-glow: 52 211 153; }
+.accent-gold { --color-cyan: 234 179 8; --color-cyan-dim: 202 138 4; --color-cyan-glow: 250 204 21; }
+.accent-pink { --color-cyan: 236 72 153; --color-cyan-dim: 219 39 119; --color-cyan-glow: 244 114 182; }
+
 ::selection {
   background: rgb(var(--color-cyan));
   color: rgb(var(--color-void));
