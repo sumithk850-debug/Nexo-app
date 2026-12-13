@@ -3,8 +3,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
-export type IntelligenceMode = "low" | "medium" | "max";
 import { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
+
+export type IntelligenceMode = "low" | "medium" | "max";
 export { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
 export interface UsageReservation {
