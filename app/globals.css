@@ -84,6 +84,29 @@
   --color-cyan-glow: 125 211 252;
 }
 
+
+/* User-selectable accent palettes. These override the signature theme's highlight only. */
+.accent-cyan { --color-cyan: 0 229 255; --color-cyan-dim: 0 168 191; --color-cyan-glow: 95 251 241; }
+.accent-blue { --color-cyan: 59 130 246; --color-cyan-dim: 37 99 235; --color-cyan-glow: 96 165 250; }
+.accent-purple { --color-cyan: 168 85 247; --color-cyan-dim: 147 51 234; --color-cyan-glow: 192 132 252; }
+.accent-green { --color-cyan: 16 185 129; --color-cyan-dim: 5 150 105; --color-cyan-glow: 52 211 153; }
+.accent-gold { --color-cyan: 234 179 8; --color-cyan-dim: 202 138 4; --color-cyan-glow: 250 204 21; }
+.accent-pink { --color-cyan: 236 72 153; --color-cyan-dim: 219 39 119; --color-cyan-glow: 244 114 182; }
+
+/* Higher-contrast accent values on light surfaces. */
+.light.accent-cyan { --color-cyan: 0 109 143; --color-cyan-dim: 0 82 109; --color-cyan-glow: 0 145 190; }
+.light.accent-blue { --color-cyan: 29 78 216; --color-cyan-dim: 30 64 175; --color-cyan-glow: 59 130 246; }
+.light.accent-purple { --color-cyan: 126 34 206; --color-cyan-dim: 107 33 168; --color-cyan-glow: 168 85 247; }
+.light.accent-green { --color-cyan: 4 120 87; --color-cyan-dim: 6 95 70; --color-cyan-glow: 16 185 129; }
+.light.accent-gold { --color-cyan: 146 64 14; --color-cyan-dim: 120 53 15; --color-cyan-glow: 202 138 4; }
+.light.accent-pink { --color-cyan: 190 24 93; --color-cyan-dim: 157 23 77; --color-cyan-glow: 236 72 153; }
+
+/* Dark foreground on vivid accent buttons; white foreground on darker light-mode accents. */
+.accent-cyan .bg-cyan, .accent-blue .bg-cyan, .accent-purple .bg-cyan,
+.accent-green .bg-cyan, .accent-gold .bg-cyan, .accent-pink .bg-cyan { color: #07111f; }
+.light.accent-cyan .bg-cyan, .light.accent-blue .bg-cyan, .light.accent-purple .bg-cyan,
+.light.accent-green .bg-cyan, .light.accent-gold .bg-cyan, .light.accent-pink .bg-cyan { color: #ffffff; }
+
 ::selection {
   background: rgb(var(--color-cyan));
   color: rgb(var(--color-void));

@@ -1,9 +1,20 @@
 import { supabase } from "./supabase";
+import { applyTheme, getStoredAccent, getStoredTheme, type AccentColor, type Theme } from "./theme";
+
+
+function applySavedAppearance(metadata: Record<string, unknown> | null | undefined) {
+  const themeValues: Theme[] = ["system", "light", "dark", "nebula", "emerald", "matrix", "amethyst", "slate"];
+  const accentValues: AccentColor[] = ["cyan", "blue", "purple", "green", "gold", "pink"];
+  const theme = themeValues.includes(metadata?.theme_preference as Theme) ? metadata?.theme_preference as Theme : getStoredTheme();
+  const accent = accentValues.includes(metadata?.accent_color as AccentColor) ? metadata?.accent_color as AccentColor : getStoredAccent();
+  applyTheme(theme, accent);
+}
 
 export interface AuthUser {
   id: string;
   email: string;
   fullName?: string;
+  avatarUrl?: string;
   birthday?: string;
   profilePrompted?: boolean;
   createdAt?: string;
@@ -75,10 +86,12 @@ export async function signOut() {
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
+  applySavedAppearance(data.user.user_metadata);
   return { 
     id: data.user.id, 
     email: data.user.email ?? "",
     fullName: data.user.user_metadata?.full_name ?? data.user.user_metadata?.name,
+    avatarUrl: typeof data.user.user_metadata?.avatar_url === "string" ? data.user.user_metadata.avatar_url : undefined,
     birthday: data.user.user_metadata?.birthday,
     profilePrompted: data.user.user_metadata?.profile_prompted === true,
     createdAt: data.user.created_at,
@@ -89,10 +102,12 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     if (session?.user) {
+      applySavedAppearance(session.user.user_metadata);
       callback({ 
         id: session.user.id, 
         email: session.user.email ?? "",
         fullName: session.user.user_metadata?.full_name ?? session.user.user_metadata?.name,
+        avatarUrl: typeof session.user.user_metadata?.avatar_url === "string" ? session.user.user_metadata.avatar_url : undefined,
         birthday: session.user.user_metadata?.birthday,
         profilePrompted: session.user.user_metadata?.profile_prompted === true,
         createdAt: session.user.created_at,
