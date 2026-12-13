@@ -11,6 +11,9 @@ interface UnifiedUsage {
   mediumReserved?: number;
   max: number;
   maxReserved?: number;
+  coder: number;
+  coderReserved?: number;
+  coderRemaining: number;
   used: number;
   reserved: number;
   remaining: number;
@@ -23,10 +26,6 @@ interface VoiceUsage {
   remainingSeconds: number;
   limitSeconds: number;
   resetAt: string;
-}
-interface CraftV5Usage {
-  remainingTokens: number;
-  resetAt: string | null;
 }
 interface Props {
   sessionId: string;
@@ -51,10 +50,10 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const [usage, setUsage] = useState<UnifiedUsage | null>(null);
   const [activity, setActivity] = useState<{ messageCount: number; coderCount: number; coderPausedUntil: string | null }>({ messageCount: 0, coderCount: 0, coderPausedUntil: null });
   const [voice, setVoice] = useState<VoiceUsage | null>(null);
-  const [craftV5, setCraftV5] = useState<CraftV5Usage | null>(null);
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState("free");
   const [maxDailyLimit, setMaxDailyLimit] = useState(0);
+  const [coderDailyLimit, setCoderDailyLimit] = useState(15_000);
   const [now, setNow] = useState(Date.now());
 
   const fetchUsage = useCallback(async () => {
@@ -63,26 +62,22 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
     try {
       const headers = new Headers({ "x-session-id": sessionId });
       if (userId) headers.set("x-user-id", userId);
-      const [usageRes, voiceRes, craftRes] = await Promise.all([
+      const [usageRes, voiceRes] = await Promise.all([
         authenticatedFetch("/api/usage", { headers, cache: "no-store" }),
         authenticatedFetch("/api/nexo/voice/usage", { cache: "no-store" }),
-        authenticatedFetch("/api/craft-v5/trial", { cache: "no-store" }),
       ]);
       if (usageRes.ok) {
         const data = await usageRes.json();
         setUsage(data.usage ?? null);
         setPlan(typeof data.plan === "string" && data.plan ? data.plan.toLowerCase() : "free");
         setMaxDailyLimit(Number(data.limits?.maxDailyTokens ?? 0));
+        setCoderDailyLimit(Number(data.limits?.coderDailyTokens ?? 15_000));
         setActivity(data.legacyActivity ?? { messageCount: 0, coderCount: 0, coderPausedUntil: null });
       }
       if (voiceRes.ok) {
         const data = await voiceRes.json();
         setVoice(data.usage ?? null);
       } else setVoice(null);
-      if (craftRes.ok) {
-        const data = await craftRes.json();
-        setCraftV5(data.tokenWindow ?? null);
-      } else setCraftV5(null);
     } finally {
       setLoading(false);
     }
@@ -105,7 +100,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
 
   const used = usage?.used ?? 0;
   const reserved = usage?.reserved ?? 0;
-  const limit = usage?.limit ?? 18_000;
+  const limit = usage?.limit ?? 120_000;
   const pct = percent(used + reserved, limit);
   const resetAt = usage?.resetAt ? new Date(usage.resetAt) : null;
   const resetSeconds = resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now) / 1000)) : 0;
@@ -163,7 +158,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">18,000 shared tokens</span></div>
+            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">120,000 shared tokens</span></div>
             {[{ name: "Low", value: (usage?.low ?? 0) + (usage?.lowReserved ?? 0), color: "cyan" as const }, { name: "Medium", value: (usage?.medium ?? 0) + (usage?.mediumReserved ?? 0), color: "violet" as const }].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
                 <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}{(mode.name === "Low" ? usage?.lowReserved : usage?.mediumReserved) ? ` (${number(mode.name === "Low" ? usage?.lowReserved ?? 0 : usage?.mediumReserved ?? 0)} reserved)` : ""}</span></div>
@@ -188,10 +183,10 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               <div className="mt-3"><Progress value={voice ? percent(voice.usedSeconds, voice.limitSeconds) : 0} tone="violet" /></div>
             </section>
             <section className="rounded-2xl border border-blue-400/15 bg-blue-400/[0.06] p-3.5">
-              <div className="flex items-center gap-2 text-blue-200"><Code2 className="h-4 w-4" /><span className="text-xs font-semibold">Craft V5</span></div>
-              <p className="mt-2 text-lg font-bold text-white">{craftV5 ? number(1000 - craftV5.remainingTokens) : "—"}</p>
-              <p className="text-[10px] text-slate-400">{craftV5 ? `${number(craftV5.remainingTokens)} remaining` : "Sign in to view usage"}</p>
-              <div className="mt-3"><Progress value={craftV5 ? percent(1000 - craftV5.remainingTokens, 1000) : 0} tone="blue" /></div>
+              <div className="flex items-center gap-2 text-blue-200"><Code2 className="h-4 w-4" /><span className="text-xs font-semibold">Coder + Craft V5</span></div>
+              <p className="mt-2 text-lg font-bold text-white">{number((usage?.coder ?? 0) + (usage?.coderReserved ?? 0))}</p>
+              <p className="text-[10px] text-slate-400">{number(usage?.coderRemaining ?? coderDailyLimit)} / {number(coderDailyLimit)} tokens remaining</p>
+              <div className="mt-3"><Progress value={percent((usage?.coder ?? 0) + (usage?.coderReserved ?? 0), coderDailyLimit)} tone="blue" /></div>
             </section>
           </div>
 
@@ -203,7 +198,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             </div>
             {coderPaused && <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/10 p-2 text-[10px] text-amber-200">Coder allowance paused until {new Date(activity.coderPausedUntil!).toLocaleString()}.</p>}
           </section>
-          <p className="text-center text-[10px] text-slate-500">Intelligence usage is recorded from provider-reported token totals. Active reservations are shown separately. Voice and Coder allowances remain separate.</p>
+          <p className="text-center text-[10px] text-slate-500">AI usage is recorded from provider-reported token totals. Low + Medium share 120,000 tokens; Coder + Craft V5 share a separate 15,000-token daily allowance. Voice usage is separate.</p>
         </div>
       </section>
     </div>
