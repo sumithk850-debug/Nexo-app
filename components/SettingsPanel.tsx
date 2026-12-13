@@ -282,11 +282,20 @@ export function SettingsPanel({
 
   async function handleSaveAppearance() {
     if (!userId || appearanceSaving) return;
-    setAppearanceSaving(true); setAppearanceMessage("");
-    const { error } = await supabase.auth.updateUser({ data: { theme_preference: theme, accent_color: accent } });
-    if (error) { setAppearanceMessage("Could not sync this appearance preference to your account. The preview remains active on this device."); }
-    else { setAppearanceMessage("Appearance saved to your account."); setSaved(true); setTimeout(() => setSaved(false), 1500); }
-    setAppearanceSaving(false);
+    setAppearanceSaving(true);
+    setAppearanceMessage("");
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { theme_preference: theme, accent_color: accent } });
+      if (error) throw error;
+      setAppearanceMessage("Appearance saved to your account.");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch (error) {
+      console.error("[settings] Could not sync appearance preferences:", error);
+      setAppearanceMessage("Could not sync this appearance preference to your account. The preview remains active on this device.");
+    } finally {
+      setAppearanceSaving(false);
+    }
   }
 
   function handleClearHistory() {
