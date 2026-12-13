@@ -729,7 +729,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         );
       }
 
-      const networkKey = !userId ? guestNetworkSessionKey(req) : null;
+      const networkKey = !userId && !isAutomaticContinuation ? guestNetworkSessionKey(req) : null;
       if (networkKey) {
         try {
           const network = await checkRateLimit(networkKey, DAILY_MESSAGE_LIMIT * GUEST_NETWORK_LIMIT_MULTIPLIER);
