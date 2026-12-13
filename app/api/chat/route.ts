@@ -1387,7 +1387,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       onProviderUsage: !isCoderMode ? (tokens) => { nativeToolActualTokens += tokens; } : undefined,
       sessionId,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
-      maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
+      maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
       systemPrompt,
       messages,
       userId,
