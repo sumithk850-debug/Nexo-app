@@ -34,7 +34,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const trial = await startCraftV5Trial(verified.user.id);
-    const tokenWindow = await getCraftV5TokenWindow(verified.user.id);
+    const usage = await getIntelligenceUsage(verified.user.id, "craft-v5-status");
+    const tokenWindow = { tokensUsed: usage.coder, remainingTokens: usage.coderRemaining, resetAt: usage.resetAt };
     return NextResponse.json({ trial, tokenWindow }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Craft V5 trial activation failed", error);
