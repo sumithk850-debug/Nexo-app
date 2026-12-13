@@ -5,8 +5,7 @@ import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import type { NexoModelId } from "./models";
-import { estimateTokens } from "./tokenAccounting";
-export { estimateTokens } from "./tokenAccounting";
+
 
 export interface TokenUsageResult {
   nexio: number;
@@ -44,6 +43,11 @@ export const DAILY_LIMITS: DailyLimits = {
 
 export const CRAFT_TOKEN_LIMIT = DAILY_LIMITS.craft.tokens;
 export const CODER_PAUSE_DURATION_MS = 24 * 60 * 60 * 1000;
+
+// Legacy-only estimate for Coder/Craft allowances. Low/Medium/Max never use this value.
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
 
 
 
