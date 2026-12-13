@@ -80,3 +80,8 @@ assert.match(usagePanel, /120,000 shared tokens/);
 assert.match(usagePanel, /Coder \+ Craft V5/);
 assert.match(usagePanel, /coderRemaining/);
 assert.doesNotMatch(usagePanel, /1,000/);
+
+const craftTrialServer = readFileSync("lib/craftV5Trial.server.ts", "utf8");
+assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens|getCraftV5TokenWindow/);
+const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
+assert.match(craftTrialRoute, /usage\.coderRemaining/);
