@@ -85,3 +85,11 @@ const craftTrialServer = readFileSync("lib/craftV5Trial.server.ts", "utf8");
 assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens|getCraftV5TokenWindow/);
 const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
 assert.match(craftTrialRoute, /usage\.coderRemaining/);
+// Coder quota exhaustion must display the server's current allowance message and reset time,
+// never the retired 3,000-token Craft V5 message or legacy pausedUntil field.
+const chatPage = readFileSync("app/page.tsx", "utf8");
+const coderLimitHandler = chatPage.slice(chatPage.indexOf('errData?.error === "coder_token_limit_reached"'), chatPage.indexOf("const limitMessage", chatPage.indexOf('errData?.error === "coder_token_limit_reached"')));
+assert.match(coderLimitHandler, /errData\?\.message/);
+assert.match(coderLimitHandler, /errData\?\.resetAt/);
+assert.match(coderLimitHandler, /setCraftV5TokenWindow\(\{ remainingTokens, resetAt \}\)/);
+assert.doesNotMatch(coderLimitHandler, /3,000|pausedUntil/);
