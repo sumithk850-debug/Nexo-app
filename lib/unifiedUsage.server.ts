@@ -28,14 +28,14 @@ export async function reserveIntelligenceTokens(input: {
   userId: string | null;
   sessionId: string;
   mode: IntelligenceMode;
-  estimatedTokens: number;
+  reservedTokens: number;
   dailyLimit?: number;
 }): Promise<{ allowed: boolean; reservation?: UsageReservation; remainingTokens: number; resetAt: string }> {
   const supabase = getSupabaseAdmin();
   const ownerKey = buildOwnerKey(input.userId, input.sessionId);
   const dailyLimit = input.mode === "max" ? input.dailyLimit : FREE_DAILY_TOKEN_LIMIT;
   if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
-  const reservedTokens = Math.max(1, Math.ceil(input.estimatedTokens));
+  const reservedTokens = Math.max(1, Math.ceil(input.reservedTokens));
   const { data, error } = await supabase.rpc("kyvorix_reserve_ai_tokens", {
     p_owner_key: ownerKey,
     p_user_id: input.userId,
