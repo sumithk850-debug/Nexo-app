@@ -1313,6 +1313,49 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "nexio-1.1" ? "low" :
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
 
+    // One atomic reservation covers every provider call in this user turn:
+    // native-tool rounds plus the final answer. No sub-reservations are created.
+    let intelligenceReservationId: string | null = null;
+    let requestTokenBudget = 0;
+    let nativeToolActualTokens = 0;
+    const dailyIntelligenceLimit = requestIntelligenceMode === "max"
+      ? getMaxDailyTokenLimit(verifiedPlan)
+      : FREE_DAILY_TOKEN_LIMIT;
+    if (!isCoderMode) {
+      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
+      requestTokenBudget = requestIntelligenceMode === "max"
+        ? Math.max(0, dailyIntelligenceLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
+        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
+      if (requestTokenBudget < 1) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: requestIntelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: requestTokenBudget,
+          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+        }, { status: 429 });
+      }
+      const requestReservation = await reserveIntelligenceTokens({
+        userId: userId ?? null,
+        sessionId,
+        mode: requestIntelligenceMode,
+        estimatedTokens: requestTokenBudget,
+        ...(requestIntelligenceMode === "max" ? { dailyLimit: dailyIntelligenceLimit } : {}),
+      });
+      if (!requestReservation.allowed || !requestReservation.reservation) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: requestIntelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: requestReservation.remainingTokens,
+          resetAt: requestReservation.resetAt,
+        }, { status: 429 });
+      }
+      intelligenceReservationId = requestReservation.reservation.id;
+    }
+
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified) progress.start("tools", { lazy: true });
@@ -1338,9 +1381,11 @@ Structure your review with clear sections and use code examples where helpful.`;
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
       geminiFallbackModels: config.geminiFallbackModels,
-      usageMode: isCoderMode ? undefined : requestIntelligenceMode,
+      usageMode: undefined,
+      usageReservationManagedExternally: !isCoderMode,
+      maxUsageTokens: !isCoderMode ? Math.floor(requestTokenBudget * 0.5) : undefined,
+      onProviderUsage: !isCoderMode ? (tokens) => { nativeToolActualTokens += tokens; } : undefined,
       sessionId,
-      dailyTokenLimit: requestIntelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
       maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
       systemPrompt,
@@ -1398,45 +1443,10 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
     const intelligenceMode = requestIntelligenceMode;
-    let intelligenceReservationId: string | null = null;
     let requestOutputTokenLimit = outputTokenLimit;
     if (!isCoderMode) {
-      const dailyLimit = intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT;
-      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
-      const remainingForMode = intelligenceMode === "max"
-        ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
-        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
-      // Provider-reported usage is finalized after the response. Reserve only the
-      // bounded output allowance here; never pre-charge an estimated prompt size.
-      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode));
-      if (requestOutputTokenLimit < 1) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: intelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: remainingForMode,
-          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
-        }, { status: 429 });
-      }
-      const reservation = await reserveIntelligenceTokens({
-        userId: userId ?? null,
-        sessionId,
-        mode: intelligenceMode,
-        estimatedTokens: requestOutputTokenLimit,
-        ...(intelligenceMode === "max" ? { dailyLimit } : {}),
-      });
-      if (!reservation.allowed || !reservation.reservation) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: intelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: reservation.remainingTokens,
-          resetAt: reservation.resetAt,
-        }, { status: 429 });
-      }
-      intelligenceReservationId = reservation.reservation.id;
+      // Keep at least half of the single request budget for the final answer.
+      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
     }
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
@@ -1806,7 +1816,7 @@ Structure your review with clear sections and use code examples where helpful.`;
               console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
               return;
             }
-            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens);
+            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
             intelligenceReservationId = null;
           } else if (usesCoderBudget) {
             await recordTokenUsage(sessionId, modelId, "", responseText);
