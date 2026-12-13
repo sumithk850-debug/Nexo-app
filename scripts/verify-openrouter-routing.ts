@@ -5,6 +5,8 @@ import {
   CODER_MODELS,
   PROVIDER_CONFIG,
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
+  providerForCandidate,
+  candidateModelsFor,
 } from "../lib/providers.server";
 import { getModelToolCapability } from "../lib/modelToolCapabilities";
 
@@ -35,7 +37,10 @@ for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
 for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
   const config = INTELLIGENCE_MODE_PROVIDER_CONFIG[id as keyof typeof INTELLIGENCE_MODE_PROVIDER_CONFIG];
   assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use the unified private chat engine`);
-  assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not silently fall back to a different provider or model`);
+  assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not use OpenRouter fallbacks`);
+  assert(JSON.stringify(config.geminiFallbackModels) === JSON.stringify(["gemini-3.1-flash-lite"]), `${id} must fall back to Gemini Flash-Lite when the primary engine fails`);
+  assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq" && providerForCandidate(config, "gemini-3.1-flash-lite") === "gemini", `${id} candidate providers are wrong`);
+  assert(JSON.stringify(candidateModelsFor(config)) === JSON.stringify(["openai/gpt-oss-120b", "gemini-3.1-flash-lite"]), `${id} candidate order must be primary then Gemini`);
 }
 const spadec = getModelToolCapability("spadec-3.5");
 assert(spadec.displayName === "Medium", "The second public mode must display Medium, not a provider model name");
@@ -83,3 +88,10 @@ assert(chatRouting.includes('coderModel === "craft-v3-lite"'), "Craft V3 Lite mu
 assert(chatRoute.includes('activeCoderModel === "craft-v5"'), "Craft V5 selection must remain explicit and server-side");
 assert(chatRoute.includes("Math.min(1_000, estimateTokens(lastUserMessage?.content ?? \"\") + 512)"), "Craft V5 reservation must fit the 1,000-token daily allowance");
 assert(chatPage.includes("proposalId: proposalData.proposalId"), "GitHub writes must continue through the server-approved proposal flow");
+
+{
+  const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
+  const toolLoop = readFileSync("lib/nativeTools.server.ts", "utf8");
+  assert(chatRoute.includes("providerForCandidate(config, candidateModel)") && chatRoute.includes("candidateModelsFor(config)"), "Chat route must pick the provider per candidate so a Gemini fallback really calls Gemini");
+  assert(toolLoop.includes("geminiFallbackModels") && readFileSync("app/api/native-tools/route.ts", "utf8").includes("geminiFallbackModels: config.geminiFallbackModels"), "The tool loop must receive the Gemini fallback too");
+}

@@ -75,6 +75,7 @@ export async function POST(request: NextRequest) {
             model: config.model,
             capabilityModelId,
             fallbackModels: config.fallbackModels,
+            geminiFallbackModels: config.geminiFallbackModels,
             systemPrompt: config.systemPrompt,
             messages,
             userId: verified.user.id,

@@ -115,6 +115,8 @@ export interface NativeToolLoopInput {
   /** App-level model id (e.g. "craft-v5"); the provider model id above is not what the capability table is keyed by. */
   capabilityModelId?: string;
   fallbackModels?: string[];
+  /** Gemini API models tried after the primary model and before the OpenRouter fallbacks. */
+  geminiFallbackModels?: string[];
   systemPrompt: string;
   messages: NativeToolMessage[];
   userId?: string;
@@ -887,15 +889,16 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   }
   const allowed = new Set(definitions.map((definition) => definition.name));
   const definitionByName = new Map(definitions.map((definition) => [definition.name, definition]));
-  const candidates = [input.model, ...(input.fallbackModels ?? [])];
+  const candidates = [...new Set([input.model, ...(input.geminiFallbackModels ?? []), ...(input.fallbackModels ?? [])])];
   const history = input.messages.slice(-10);
   const executed: Array<{ name: string; args?: unknown; result: unknown }> = [];
   let totalCalls = 0;
   let taskSummarySent = false;
 
   for (const candidate of candidates) {
-    const useGroq = input.provider === "groq" && candidate === input.model;
-    const useGemini = input.provider === "gemini" && candidate === input.model;
+    const candidateProvider = candidate === input.model ? input.provider : (input.geminiFallbackModels ?? []).includes(candidate) ? "gemini" : "openrouter";
+    const useGroq = candidateProvider === "groq";
+    const useGemini = candidateProvider === "gemini";
     const apiKey = useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
     if (!apiKey) continue;
     const openMessages: any[] = [{ role: "system", content: toolSystemPrompt }, ...history.map((message) => ({ role: message.role, content: message.content }))];

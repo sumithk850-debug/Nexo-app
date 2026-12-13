@@ -12,7 +12,20 @@ export interface ProviderConfig {
   provider: "openrouter" | "gemini" | "groq";
   model: string;
   fallbackModels?: string[];
+  /** Gemini API models tried right after the primary model fails (before the OpenRouter fallbacks). */
+  geminiFallbackModels?: string[];
   systemPrompt: string;
+}
+
+/** Which provider serves a candidate model of this config: primary -> config.provider, Gemini fallbacks -> gemini, rest -> OpenRouter. */
+export function providerForCandidate(config: Pick<ProviderConfig, "provider" | "model" | "geminiFallbackModels">, candidate: string): "openrouter" | "gemini" | "groq" {
+  if (candidate === config.model) return config.provider;
+  return config.geminiFallbackModels?.includes(candidate) ? "gemini" : "openrouter";
+}
+
+/** Primary model first, then Gemini fallbacks, then OpenRouter fallbacks (duplicates removed). */
+export function candidateModelsFor(config: Pick<ProviderConfig, "model" | "fallbackModels" | "geminiFallbackModels">): string[] {
+  return [...new Set([config.model, ...(config.geminiFallbackModels ?? []), ...(config.fallbackModels ?? [])])];
 }
 
 // Keep each route explicit so model identity is stable, then provide independent
@@ -37,6 +50,9 @@ const GALEX_FALLBACKS = [
   "nvidia/nemotron-3-super-120b-a12b:free",
 ];
 const BRAINEX_MODEL = "openai/gpt-oss-120b";
+// Intelligence modes run on Groq; when Groq is rate-limited or down they fall back to this Gemini model (fast,
+// tool-calling capable, free tier). No OpenRouter models are used for these modes.
+const INTELLIGENCE_GEMINI_FALLBACK = "gemini-3.1-flash-lite";
 const BRAINEX_FALLBACKS = [
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "openai/gpt-oss-20b:free",
@@ -257,6 +273,7 @@ function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
     ...config,
     provider: "groq",
     model: BRAINEX_MODEL,
+    geminiFallbackModels: [INTELLIGENCE_GEMINI_FALLBACK],
     fallbackModels: [],
     systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
   };

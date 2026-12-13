@@ -6,6 +6,8 @@ import {
   PROVIDER_CONFIG,
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
   CODER_PROMPT_OVERRIDES,
+  candidateModelsFor,
+  providerForCandidate,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
 import { buildGithubContext } from "@/lib/githubContext.server";
@@ -801,7 +803,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       config.provider === "gemini"
         ? Boolean(geminiApiKey || openRouterApiKey)
         : config.provider === "groq"
-          ? Boolean(groqApiKey || openRouterApiKey)
+          ? Boolean(groqApiKey || geminiApiKey || openRouterApiKey)
           : Boolean(openRouterApiKey);
 
     if (!hasConfiguredProviderKey) {
@@ -1306,6 +1308,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       model: config.model,
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
+      geminiFallbackModels: config.geminiFallbackModels,
       usageMode: isCoderMode ? undefined : requestIntelligenceMode,
       sessionId,
       dailyTokenLimit: requestIntelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
@@ -1418,19 +1421,13 @@ Structure your review with clear sections and use code examples where helpful.`;
       | "gemini"
       | "groq" = "openrouter";
 
-    const candidateModels = [
-      config.model,
-      ...(config.fallbackModels ?? []),
-    ];
+    const candidateModels = candidateModelsFor(config);
 
     providerAttempt:
     for (const candidateModel of candidateModels) {
-      const useGroq =
-        config.provider === "groq" &&
-        candidateModel === config.model;
-      const useGemini =
-        config.provider === "gemini" &&
-        candidateModel === config.model;
+      const candidateProvider = providerForCandidate(config, candidateModel);
+      const useGroq = candidateProvider === "groq";
+      const useGemini = candidateProvider === "gemini";
 
       const candidateApiKey = useGroq
         ? groqApiKey
