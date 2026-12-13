@@ -5,6 +5,9 @@ const sidebar = readFileSync("components/ChatSidebar.tsx", "utf8");
 const profile = readFileSync("components/ProfilePanel.tsx", "utf8");
 const page = readFileSync("app/page.tsx", "utf8");
 const auth = readFileSync("lib/auth.ts", "utf8");
+const settings = readFileSync("components/SettingsPanel.tsx", "utf8");
+const theme = readFileSync("lib/theme.ts", "utf8");
+const avatarRoute = readFileSync("app/api/profile/avatar/route.ts", "utf8");
 
 assert.ok(sidebar.includes('aria-controls="kyvorix-sidebar-more"'), "Sidebar More menu must be collapsible and accessible");
 assert.ok(sidebar.includes("onOpenProfile"), "Sidebar must expose the Profile entry");
@@ -31,4 +34,17 @@ assert.ok(profile.includes("item.message"), "Announcement descriptions must be d
 assert.ok(profile.includes('event.key === "Escape"'), "Profile dialog must close with Escape");
 assert.ok(profile.includes('document.body.style.overflow = "hidden"'), "Profile dialog must prevent background scrolling while open");
 assert.ok(profile.includes("autoFocus"), "Profile dialog must move keyboard focus into the dialog");
+assert.ok(profile.includes("Change profile photo"), "Profile must expose an accessible photo editing control");
+assert.ok(profile.includes("handleAvatarRemove"), "Profile must allow the user to remove their photo");
+assert.ok(auth.includes("avatarUrl"), "Authenticated user data must expose the saved avatar URL");
+assert.ok(avatarRoute.includes("requireVerifiedUser"), "Avatar uploads must require a verified signed-in user");
+assert.ok(avatarRoute.includes("profile-avatars/${auth.user.id}/"), "Avatar storage paths must be scoped to the authenticated user");
+assert.ok(avatarRoute.includes("5 * 1024 * 1024"), "Avatar uploads must enforce the 5 MB limit");
+assert.ok(settings.includes('aria-label="Settings categories"'), "Settings must expose accessible category navigation");
+for (const category of ["General", "AI Preferences", "Appearance", "Connected Accounts", "Privacy & Security", "Data & History"]) {
+  assert.ok(settings.includes(category), `Settings category must remain available: ${category}`);
+}
+assert.ok(settings.includes("handleSaveAppearance"), "Appearance preferences must have a save action");
+assert.ok(settings.includes("theme_preference") && settings.includes("accent_color"), "Appearance must sync to the signed-in account");
+assert.ok(theme.includes('"system"') && theme.includes("accent-"), "Theme engine must support system mode and accent palettes");
 console.log("Profile/sidebar/announcements checks passed.");
