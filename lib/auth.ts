@@ -86,6 +86,7 @@ export async function signOut() {
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
+  applySavedAppearance(data.user.user_metadata);
   return { 
     id: data.user.id, 
     email: data.user.email ?? "",
@@ -101,6 +102,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     if (session?.user) {
+      applySavedAppearance(session.user.user_metadata);
       callback({ 
         id: session.user.id, 
         email: session.user.email ?? "",
