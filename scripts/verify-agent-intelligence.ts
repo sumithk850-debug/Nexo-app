@@ -31,7 +31,7 @@ async function main() {
   const entitlementRoute = readFileSync("app/api/internal/entitlements/route.ts", "utf8");
   assert(entitlementRoute.includes("x-kyvorix-entitlement-signature") && entitlementRoute.includes("apply_kyvorix_plan_entitlement"), "Paid plan changes must use the signed trusted entitlement receiver");
   assert(!entitlementRoute.includes("user_metadata"), "Plan entitlement must never trust browser-editable user metadata");
-  const craftMigration = readFileSync("supabase/migrations/20261213090000_intelligence_entitlements_and_craft_rls.sql", "utf8");
+  const craftMigration = readFileSync("supabase/migrations/20261213031558_intelligence_entitlements_and_craft_v5_grants.sql", "utf8");
   assert(craftMigration.includes("revoke all on table public.craft_v5_trials from public, anon") && craftMigration.includes("grant select on table public.craft_v5_trials to authenticated"), "Craft V5 trial access must be read-only for authenticated clients");
   assert(craftMigration.includes("grant all on table public.craft_v5_trials to service_role") && craftMigration.includes("apply_kyvorix_plan_entitlement"), "Craft V5 server access and trusted entitlement RPC must remain available");
   const schema = { name:"lookup", description:"lookup", parameters:{type:"object" as const,additionalProperties:false,required:["url"],properties:{url:{type:"string",format:"url" as const,maxLength:200},count:{type:"integer",minimum:1,maximum:5},mode:{type:"string",enum:["a","b"]},tags:{type:"array",items:{type:"string"},maxItems:2}}}};
