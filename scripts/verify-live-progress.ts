@@ -595,19 +595,19 @@ async function main() {
     // Letter-spaced capitals break Sinhala/Latin text in tool cards.
     assert.match(bubble, /<ToolCallCard[\s\S]*event\.provider/, "Generic action events must use the shared tool card");
     assert.doesNotMatch(toolCard, /uppercase|tracking-(wide|wider|widest|\[)/, "Tool card labels must keep normal letter spacing");
-    for (const file of ["components/WebSearchCard.tsx", "components/ProgressSummary.tsx"]) {
+    for (const file of ["components/WebSearchCard.tsx", "components/ProgressSummary.tsx", "components/ActivityRows.tsx"]) {
       assert.doesNotMatch(read(file), /uppercase|tracking-(wide|wider|widest|\[)/, `${file} must keep normal letter spacing`);
     }
 
     // Step text must come from the application, never from model output.
-    const component = read("components/ProgressSummary.tsx");
+    const component = read("components/ProgressSummary.tsx") + "\n" + read("components/ActivityRows.tsx");
     assert.doesNotMatch(component, /dangerouslySetInnerHTML/, "Step text must be rendered as text");
     assert.match(component, /role="dialog"/);
     assert.match(component, /aria-modal="true"/);
     assert.match(component, /Escape/);
     assert.match(component, /event.key === "Tab"/, "The summary sheet must trap keyboard focus");
     assert.match(component, /motion-reduce:animate-none/, "Progress animations must respect reduced-motion preferences");
-    assert.match(component, /formatElapsedDuration\(step.startedAt, clock\)/, "Running steps must show live elapsed time");
+    assert.match(component, /formatElapsedDuration\(row.startedAt, clock\)/, "Running steps must show live elapsed time");
     assert.match(component, /summary.meta/, "The collapsed summary must retain step-count and duration metadata");
     assert.match(component, /aria-label=\{ui.thought\}/, "Thought heading must be localized");
   }

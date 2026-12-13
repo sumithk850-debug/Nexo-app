@@ -74,11 +74,31 @@ export function sanitizeActionEvent(raw: unknown): ActionEvent | null {
   const verification = typeof e.verification === "string" && LEVELS.has(e.verification) ? e.verification : "none";
   // A success must carry real verification; anything else is shown as unverified work in progress.
   const phase = e.phase === "succeeded" && verification === "none" ? "verifying" : e.phase;
+  const details = sanitizeEventDetails(e.details);
   return {
     id, actionId, provider: e.provider as ActionEvent["provider"], operation, phase: phase as ActionEvent["phase"],
     target, summary, verification: verification as ActionEvent["verification"],
     createdAt: typeof e.createdAt === "number" && Number.isFinite(e.createdAt) ? e.createdAt : 0,
+    ...(details ? { details } : {}),
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Only a few detail fields may cross the trust boundary, each in a strict shape: the repository link, a public
+ * https source URL, the command job id (so the chat can show its live output) and a numeric source count.
+ */
+export function sanitizeEventDetails(raw: unknown): ActionEvent["details"] | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const d = raw as Record<string, unknown>;
+  const out: Record<string, string | number> = {};
+  if (typeof d.repository === "string" && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(d.repository)) out.repository = d.repository;
+  if (typeof d.url === "string" && /^https:\/\/[^\s<>"']{1,400}$/.test(d.url)) out.url = d.url;
+  if (typeof d.jobId === "string" && UUID.test(d.jobId)) out.jobId = d.jobId.toLowerCase();
+  if (typeof d.tool === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(d.tool)) out.tool = d.tool;
+  if (typeof d.sourceCount === "number" && Number.isInteger(d.sourceCount) && d.sourceCount >= 0 && d.sourceCount < 1000) out.sourceCount = d.sourceCount;
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function sanitizeActionEvents(raw: unknown, max = 24): ActionEvent[] {

@@ -112,6 +112,22 @@ export const PROGRESS_UI_TEXT: Record<
     stepWaiting: string;
     stepsDone: (count: number, seconds: number | null) => string;
     open: string;
+    filterAll: string;
+    filterCommands: string;
+    filterIssues: string;
+    emptyFilter: string;
+    details: string;
+    hideDetails: string;
+    target: string;
+    result: string;
+    verified: string;
+    unverified: string;
+    liveOutput: string;
+    runnerLogs: string;
+    cancelRun: string;
+    copy: string;
+    copied: string;
+    running: string;
   }
 > = {
   en: {
@@ -126,6 +142,22 @@ export const PROGRESS_UI_TEXT: Record<
     stepWaiting: "Waiting",
     stepsDone: (count, seconds) => `${count} ${count === 1 ? "step" : "steps"}${seconds !== null ? ` · ${seconds}s` : ""}`,
     open: "Show the steps",
+    filterAll: "All",
+    filterCommands: "Commands",
+    filterIssues: "Issues",
+    emptyFilter: "Nothing here yet.",
+    details: "Show details",
+    hideDetails: "Hide details",
+    target: "Worked on",
+    result: "Result",
+    verified: "Result checked",
+    unverified: "Not verified",
+    liveOutput: "Live output",
+    runnerLogs: "Runner logs on GitHub",
+    cancelRun: "Cancel run",
+    copy: "Copy output",
+    copied: "Copied",
+    running: "running",
   },
   si: {
     title: "සාරාංශය",
@@ -139,6 +171,22 @@ export const PROGRESS_UI_TEXT: Record<
     stepWaiting: "බලාපොරොත්තුවෙන්",
     stepsDone: (count, seconds) => `පියවර ${count}ක්${seconds !== null ? ` · තත්පර ${seconds}` : ""}`,
     open: "පියවර බලන්න",
+    filterAll: "සියල්ල",
+    filterCommands: "විධාන",
+    filterIssues: "ගැටලු",
+    emptyFilter: "තාම මුකුත් නැහැ.",
+    details: "විස්තර බලන්න",
+    hideDetails: "විස්තර සඟවන්න",
+    target: "වැඩ කළ දේ",
+    result: "ප්‍රතිඵලය",
+    verified: "ප්‍රතිඵලය පරීක්ෂා කළා",
+    unverified: "තහවුරු කර නැහැ",
+    liveOutput: "සජීවී ප්‍රතිදානය",
+    runnerLogs: "GitHub හි runner logs",
+    cancelRun: "ධාවනය නවත්වන්න",
+    copy: "ප්‍රතිදානය පිටපත් කරන්න",
+    copied: "පිටපත් කළා",
+    running: "ධාවනය වෙමින්",
   },
 };
 

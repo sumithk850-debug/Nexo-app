@@ -717,7 +717,14 @@ function buildGithubToolActivities(executed: Array<{ name: string; result: unkno
 function cardDetails(result: unknown): Record<string, string> | undefined {
   const record = typeof result === "object" && result !== null && !Array.isArray(result) ? result as Record<string, unknown> : {};
   const repository = typeof record.repository === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(record.repository) ? record.repository : null;
-  return repository ? { repository, url: "https://github.com/" + repository } : undefined;
+  // A queued/inspected command job: its id lets the chat show the job's live steps and output.
+  const job = record.job && typeof record.job === "object" && !Array.isArray(record.job) ? record.job as Record<string, unknown> : null;
+  const jobId = job && typeof job.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.id) ? job.id.toLowerCase() : null;
+  const details: Record<string, string> = {
+    ...(repository ? { repository, url: "https://github.com/" + repository } : {}),
+    ...(jobId ? { jobId } : {}),
+  };
+  return Object.keys(details).length ? details : undefined;
 }
 function providerForTool(name: string): ActionProvider {
   if (name.startsWith("github_")) return "github";

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Ban, CheckCircle2, ChevronDown, Clock3, Copy, ExternalLink, Loader2, MinusCircle, RefreshCw, Terminal, XCircle } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 
-type JobStep = { name: string; status: string; conclusion: string | null; command?: string };
-type CommandJob = {
+export type JobStep = { name: string; status: string; conclusion: string | null; command?: string };
+export type CommandJob = {
   id: string;
   title: string;
   repo_full_name: string;
@@ -22,7 +22,7 @@ type CommandJob = {
   completed_at: string | null;
 };
 
-const TASK_LABELS: Record<string, string> = {
+export const TASK_LABELS: Record<string, string> = {
   clone: "Clone repository",
   install: "Install dependencies",
   build: "Build project",
@@ -37,9 +37,9 @@ const TASK_LABELS: Record<string, string> = {
   command: "Custom command",
   push: "Push changes",
 };
-const ACTIVE = new Set(["queued", "running"]);
+export const ACTIVE = new Set(["queued", "running"]);
 
-function statusText(status: CommandJob["status"]) {
+export function statusText(status: CommandJob["status"]) {
   switch (status) {
     case "queued": return "Queued";
     case "running": return "Running";
@@ -57,7 +57,7 @@ function statusIcon(status: CommandJob["status"]) {
   return <Clock3 className="h-5 w-5 shrink-0 text-ink-faint" />;
 }
 
-function stepIcon(step: JobStep) {
+export function stepIcon(step: JobStep) {
   if (step.conclusion === "success") return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />;
   if (step.conclusion === "failure") return <XCircle className="h-4 w-4 shrink-0 text-red-400" />;
   if (step.conclusion === "skipped" || step.conclusion === "cancelled") return <MinusCircle className="h-4 w-4 shrink-0 text-ink-faint" />;
@@ -71,7 +71,7 @@ function formatTime(value: string) {
 }
 
 /** Every command and its output, wrapped to the screen width so it never scrolls sideways on a phone. */
-function LiveOutput({ job, defaultOpen }: { job: CommandJob; defaultOpen: boolean }) {
+export function LiveOutput({ job, defaultOpen }: { job: CommandJob; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const [loadedText, setLoadedText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);

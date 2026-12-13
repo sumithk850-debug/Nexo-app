@@ -386,7 +386,7 @@ export function MessageBubble({
           </p>
         )}
         {message.progress && (message.progress.steps.length > 0 || message.progress.headline || message.progress.thoughtSummary) && (
-          <ProgressSummary progress={message.progress} streaming={isStreaming} />
+          <ProgressSummary progress={message.progress} streaming={isStreaming} actionEvents={message.actionEvents} />
         )}
         {message.webResearch && <WebSearchCard research={message.webResearch} />}
         {/* Repository operation markers and file bodies belong exclusively in
