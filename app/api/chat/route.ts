@@ -1590,7 +1590,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                               ? {}
                               : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
                           }
-                        : { max_tokens: outputTokenLimit, stream_options: { include_usage: true } }),
+                        : { max_tokens: requestOutputTokenLimit, stream_options: { include_usage: true } }),
                       messages: [
                         {
                           role: "system",
