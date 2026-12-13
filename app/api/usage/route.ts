@@ -3,6 +3,7 @@ import { getDailyUsage } from "@/lib/rateLimits.server";
 import { getIntelligenceUsage } from "@/lib/unifiedUsage.server";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { FREE_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
         coderPausedUntil: legacyUsage?.coderPausedUntil ?? null,
       },
       plan,
-      limits: { freeDailyTokens: 18_000 },
+      limits: { freeDailyTokens: FREE_DAILY_TOKEN_LIMIT, maxDailyTokens: getMaxDailyTokenLimit(plan) },
     }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Usage is temporarily unavailable." }, { status: 503 });
