@@ -934,11 +934,6 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         cache: "no-store",
       };
       let usageReservationId: string | null = null;
-      // OpenAI-compatible messages already contain the system prompt exactly once.
-      // Gemini keeps system_instruction separate from contents, so include each once here.
-      const toolInputText = useGemini
-        ? toolSystemPrompt + "\\n" + geminiContents.map((item) => JSON.stringify(item)).join("\\n")
-        : openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
 
       if (input.usageMode && input.sessionId) {
         const reservation = await reserveIntelligenceTokens({
@@ -972,15 +967,13 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         break;
       }
       logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
-      if (usageReservationId) {
-        const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
-        const usage = requireProviderUsage(payload, providerName);
-        if (input.usageReservationManagedExternally) {
-          accumulatedProviderTokens += usage.totalTokens;
-          input.onProviderUsage?.(usage.totalTokens);
-        } else {
-          await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
-        }
+      const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
+      const usage = requireProviderUsage(payload, providerName);
+      if (input.usageReservationManagedExternally) {
+        accumulatedProviderTokens += usage.totalTokens;
+        input.onProviderUsage?.(usage.totalTokens);
+      } else if (usageReservationId) {
+        await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
       }
 
       // The model's first planning response may include the summary alongside
