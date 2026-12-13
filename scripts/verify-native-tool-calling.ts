@@ -96,7 +96,7 @@ assert.ok(selector.includes("Craft V3 & V4 are locked"), "Paid Craft upgrade not
 assert.ok(page.includes("craftV5Available={Boolean(craftV5Trial)}"), "Craft V5 must remain visible after its launch window");
 assert.ok(page.includes("if (coderModel === \"craft-v5\" && !data.trial)"), "Only never-activated Craft V5 accounts should fall back to Lite");
 assert.ok(route.includes("requireCraftV5Access"), "Craft V5 must use the post-trial daily-token access gate");
-assert.ok(craftTrial.includes("CRAFT_V5_TOKEN_LIMIT = 1_000"), "Craft V5 must retain its 1,000-token daily allowance");
+assert.ok(craftTrial.includes("shared Coder quota") && !craftTrial.includes("CRAFT_V5_TOKEN_LIMIT"), "Craft V5 must use the shared Coder quota without a separate token limit");
 assert.ok(providers.includes('name: "Craft V3", badge: "PRO", locked: true'), "Craft V3 must remain locked");
 assert.ok(providers.includes('name: "Craft V4", badge: "PRO", locked: true'), "Craft V4 must remain locked");
 assert.ok(providers.includes('name: "Craft V3 Lite", badge: "LITE", locked: false'), "Craft V3 Lite must remain free");
