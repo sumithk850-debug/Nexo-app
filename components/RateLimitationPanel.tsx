@@ -168,11 +168,11 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[11px]">
               <span className="font-medium text-slate-200">Max <span className="text-[9px] text-slate-500">(Pro / Ultra)</span></span>
               <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} tokens` : "Upgrade required"}</span>
-              {maxDailyLimit > 0 && <>
-                <div className="mt-2"><Progress value={percent(maxUsed + maxReserved, maxDailyLimit)} tone="blue" /></div>
-                <p className="mt-1 text-[10px] text-slate-500">{number(maxRemaining)} Max tokens remaining today.</p>
-              </>}
             </div>
+            {maxDailyLimit > 0 && <>
+              <div className="mt-2"><Progress value={percent(maxUsed + maxReserved, maxDailyLimit)} tone="blue" /></div>
+              <p className="mt-1 text-[10px] text-slate-500">{number(maxRemaining)} Max tokens remaining today.</p>
+            </>}
           </section>
 
           <div className="grid grid-cols-2 gap-3">
