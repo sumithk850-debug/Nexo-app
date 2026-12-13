@@ -925,10 +925,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           contents: geminiContents,
           tools: toGeminiTools(definitions),
           toolConfig: { functionCallingConfig: { mode: forced ? "ANY" : "AUTO" } },
-          generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
+          generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)) },
         } : {
           model: candidate, stream: false, temperature: useGroq ? 0.6 : 0.2,
-          ...(useGroq ? { max_completion_tokens: input.maxCompletionTokens ?? 1200, reasoning_effort: input.reasoningEffort ?? "medium", include_reasoning: false } : { max_tokens: input.maxCompletionTokens ?? 1200 }),
+          ...(useGroq ? { max_completion_tokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)), reasoning_effort: input.reasoningEffort ?? "medium", include_reasoning: false } : { max_tokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)) }),
           messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: forced ? "required" : "auto",
         }),
         cache: "no-store",
