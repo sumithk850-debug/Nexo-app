@@ -19,7 +19,6 @@ import { resolveChatRouting } from "@/lib/chatRouting";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { deriveSupabaseReadIntent } from "@/lib/supabaseReadIntent";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
-import { incrementRateLimit, checkRateLimit, DAILY_MESSAGE_LIMIT } from "@/lib/rateLimits.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
