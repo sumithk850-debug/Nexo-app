@@ -104,7 +104,6 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const pct = percent(used + reserved, limit);
   const resetAt = usage?.resetAt ? new Date(usage.resetAt) : null;
   const resetSeconds = resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now) / 1000)) : 0;
-  const coderPaused = activity.coderPausedUntil && new Date(activity.coderPausedUntil).getTime() > now;
   const maxUsed = usage?.max ?? 0;
   const maxReserved = usage?.maxReserved ?? 0;
   const maxRemaining = Math.max(0, maxDailyLimit - maxUsed - maxReserved);
@@ -196,7 +195,6 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               <div className="flex items-center gap-2"><Zap className="h-4 w-4 text-amber-300" /><div><p className="text-lg font-bold text-white">{number(activity.messageCount)}</p><p className="text-[10px] text-slate-400">Messages today</p></div></div>
               <div className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-rose-300" /><div><p className="text-lg font-bold text-white">{number(activity.coderCount)}</p><p className="text-[10px] text-slate-400">Coder actions</p></div></div>
             </div>
-            {coderPaused && <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/10 p-2 text-[10px] text-amber-200">Coder allowance paused until {new Date(activity.coderPausedUntil!).toLocaleString()}.</p>}
           </section>
           <p className="text-center text-[10px] text-slate-500">AI usage is recorded from provider-reported token totals. Low + Medium share 120,000 tokens; Coder + Craft V5 share a separate 15,000-token daily allowance. Voice usage is separate.</p>
         </div>
