@@ -33,6 +33,15 @@ export async function reserveIntelligenceTokens(input: {
 }): Promise<{ allowed: boolean; reservation?: UsageReservation; remainingTokens: number; resetAt: string }> {
   const supabase = getSupabaseAdmin();
   const ownerKey = buildOwnerKey(input.userId, input.sessionId);
+  if (input.userId) {
+    const guestOwnerKey = buildOwnerKey(null, input.sessionId);
+    const { error: claimError } = await supabase.rpc("kyvorix_claim_guest_ai_usage", {
+      p_guest_owner_key: guestOwnerKey,
+      p_user_id: input.userId,
+      p_session_id: input.sessionId,
+    });
+    if (claimError) throw new Error(`Unable to transfer guest token usage: ${claimError.message}`);
+  }
   const dailyLimit = input.mode === "max" ? input.dailyLimit : FREE_DAILY_TOKEN_LIMIT;
   if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
   const reservedTokens = Math.max(1, Math.ceil(input.reservedTokens));
@@ -91,6 +100,15 @@ export async function finalizeIntelligenceTokens(
 export async function getIntelligenceUsage(userId: string | null, sessionId: string) {
   const supabase = getSupabaseAdmin();
   const ownerKey = buildOwnerKey(userId, sessionId);
+  if (userId) {
+    const guestOwnerKey = buildOwnerKey(null, sessionId);
+    const { error: claimError } = await supabase.rpc("kyvorix_claim_guest_ai_usage", {
+      p_guest_owner_key: guestOwnerKey,
+      p_user_id: userId,
+      p_session_id: sessionId,
+    });
+    if (claimError) throw new Error(`Unable to transfer guest token usage: ${claimError.message}`);
+  }
   const today = new Date().toISOString().slice(0, 10);
 
   // Expire abandoned reservations before presenting quota or allowing a new turn.
