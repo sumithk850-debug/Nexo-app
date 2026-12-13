@@ -1,4 +1,14 @@
 import { supabase } from "./supabase";
+import { applyTheme, type AccentColor, type Theme } from "./theme";
+
+
+function applySavedAppearance(metadata: Record<string, unknown> | null | undefined) {
+  const themeValues: Theme[] = ["system", "light", "dark", "nebula", "emerald", "matrix", "amethyst", "slate"];
+  const accentValues: AccentColor[] = ["cyan", "blue", "purple", "green", "gold", "pink"];
+  const theme = themeValues.includes(metadata?.theme_preference as Theme) ? metadata?.theme_preference as Theme : "dark";
+  const accent = accentValues.includes(metadata?.accent_color as AccentColor) ? metadata?.accent_color as AccentColor : "cyan";
+  applyTheme(theme, accent);
+}
 
 export interface AuthUser {
   id: string;
