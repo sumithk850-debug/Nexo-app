@@ -38,7 +38,7 @@ assert.match(nativeTools, /maxOutputTokens:\s*Math\.max\(1, Math\.min\(input\.ma
 assert.match(nativeTools, /max_completion_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
 assert.match(nativeTools, /max_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
 const route = readFileSync("app/api/chat/route.ts", "utf8");
-assert.match(route, /usageReservationManagedExternally: !isCoderMode/);
+assert.match(route, /usageReservationManagedExternally: true/);
 assert.match(route, /providerActualTokens \+ nativeToolActualTokens/);
 assert.doesNotMatch(route, /fallbackActual/);
 assert.match(route, /maxOutputTokens:\s*requestOutputTokenLimit/);
