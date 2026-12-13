@@ -40,6 +40,7 @@ import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
 import { verifyNativeToolContext } from "@/lib/nativeToolSignature.server";
+import { normalizeProviderUsage } from "@/lib/tokenAccounting";
 
 export const runtime = "nodejs";
 
@@ -1921,9 +1922,11 @@ Structure your review with clear sections and use code examples where helpful.`;
                 const json =
                   JSON.parse(data);
 
-                const providerTotalTokens = Number(json.usage?.total_tokens ?? 0);
-                if (Number.isFinite(providerTotalTokens) && providerTotalTokens > 0) {
-                  providerActualTokens = providerTotalTokens;
+                const normalizedUsage = normalizeProviderUsage(json, activeProvider);
+                if (normalizedUsage && normalizedUsage.totalTokens > 0) {
+                  // Gemini reports usageMetadata on the terminal stream chunk;
+                  // OpenAI-compatible providers report usage on their usage chunk.
+                  providerActualTokens = normalizedUsage.totalTokens;
                 }
 
                 const delta =
