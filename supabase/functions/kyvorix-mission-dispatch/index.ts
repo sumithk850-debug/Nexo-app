@@ -81,11 +81,15 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
+    const workerKey = await hmacHex(serviceRoleKey, "kyvorix-mission-worker-key-v1");
+    const workerSignature = await hmacHex(workerKey, `${timestamp}.${JSON.stringify({})}`);
     const workerResponse = await fetch(secrets.worker_url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${secrets.cron_secret}`,
+        "x-mission-timestamp": timestamp,
+        "x-mission-worker-signature": workerSignature,
         "x-vercel-protection-bypass": secrets.vercel_bypass_secret,
       },
       body: "{}",
