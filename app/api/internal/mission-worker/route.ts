@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
+import { verifyMissionWorkerSignature } from "@/lib/missionWorkerAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
 export const runtime = "nodejs";
@@ -286,6 +287,8 @@ async function handleWorker(req: NextRequest) {
   const suppliedBearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
   const timestamp = req.headers.get("x-mission-timestamp") ?? "";
   const suppliedSignature = req.headers.get("x-mission-signature") ?? "";
+  const suppliedWorkerSignature = req.headers.get("x-mission-worker-signature") ?? "";
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
   const parsedTimestamp = /^\d{10}$/.test(timestamp) ? Number(timestamp) : 0;
   const timestampFresh = parsedTimestamp > 0 && Math.abs(Math.floor(Date.now() / 1000) - parsedTimestamp) <= 120;
   const expectedSignature = expected && timestampFresh
@@ -293,8 +296,9 @@ async function handleWorker(req: NextRequest) {
     : "";
   const validBearer = Boolean(expected && suppliedBearer && safeEqual(suppliedBearer, expected));
   const validSignature = Boolean(expectedSignature && suppliedSignature && safeEqual(suppliedSignature, expectedSignature));
+  const validWorkerSignature = timestampFresh && verifyMissionWorkerSignature(timestamp, "{}", suppliedWorkerSignature, serviceRoleKey);
 
-  if (!expected || (!validBearer && !validSignature)) {
+  if (!validBearer && !validSignature && !validWorkerSignature) {
     return jsonError("Unauthorized worker request.", 401);
   }
 
