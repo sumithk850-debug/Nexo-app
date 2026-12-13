@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
-import { getCraftV5TokenWindow, getCraftV5Trial, startCraftV5Trial } from "@/lib/craftV5Trial.server";
+import { getCraftV5Trial, startCraftV5Trial } from "@/lib/craftV5Trial.server";
+import { getIntelligenceUsage } from "@/lib/unifiedUsage.server";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const trial = await getCraftV5Trial(verified.user.id);
-    const tokenWindow = await getCraftV5TokenWindow(verified.user.id);
+    const usage = await getIntelligenceUsage(verified.user.id, "craft-v5-status");
+    const tokenWindow = { tokensUsed: usage.coder, remainingTokens: usage.coderRemaining, resetAt: usage.resetAt };
     return NextResponse.json({ trial, tokenWindow }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Craft V5 trial status failed", error);
