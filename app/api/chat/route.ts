@@ -19,13 +19,8 @@ import { resolveChatRouting } from "@/lib/chatRouting";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { deriveSupabaseReadIntent } from "@/lib/supabaseReadIntent";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
-import {
-  checkCoderTokenAvailability,
-  estimateTokens,
-  recordTokenUsage,
-} from "@/lib/rateLimits.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
-import { getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
@@ -34,7 +29,7 @@ import { COMMAND_EXECUTION_CAPABILITY_PROTOCOL } from "@/lib/commandExecutionPol
 import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { buildCommandCapabilityContext } from "@/lib/commandCapability.server";
 import { getTodayNewsContext, isDailyNewsRequest } from "@/lib/news.server";
-import { consumeCraftV5Tokens, requireCraftV5Access } from "@/lib/craftV5Trial.server";
+import { requireCraftV5Access } from "@/lib/craftV5Trial.server";
 import { createToolCallStreamMarker, encodeHeaderJson, getToolDisplayLabel } from "@/lib/toolCallDisplay";
 import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@/lib/progressStream.server";
 import { detectProgressLanguage } from "@/lib/progressSteps";
@@ -665,7 +660,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
     const {
       isCoderMode, coderModel, requestedCraftV5, requestedLockedCoderModel,
-      activeCoderModel, usesCoderBudget,
+      activeCoderModel,
     } = routing;
     const activePersona = body.persona as string | undefined;
     if (requestedCraftV5) {
@@ -678,7 +673,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         // allowance, so only prior activation is required here.
         await requireCraftV5Access(userId);
       } catch {
-        return Response.json({ error: "craft_v5_activation_required", message: "Activate Craft V5 once to unlock its daily 1,000-token allowance." }, { status: 403 });
+        return Response.json({ error: "craft_v5_activation_required", message: "Activate Craft V5 once to unlock the shared daily Coder allowance." }, { status: 403 });
       }
     }
     if (requestedLockedCoderModel) {
@@ -719,74 +714,36 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         ? body.researchTopic.trim().slice(0, 1000)
         : "";
 
+    // Non-Coder chat keeps its message-rate guard. Coder and Craft V5 are
+    // protected by the unified, provider-actual 15,000-token reservation below.
     let coderRemainingTokens: number | undefined;
+    if (sessionId && !isCoderMode) {
+      const { allowed } = await checkRateLimit(sessionId);
+      if (!allowed) {
+        return new Response(
+          JSON.stringify({
+            error: "rate_limit_exceeded",
+            message: `You've reached today's limit of ${DAILY_MESSAGE_LIMIT} messages. Come back tomorrow, or upgrade for unlimited access.`,
+          }),
+          { status: 429 }
+        );
+      }
 
-    if (sessionId) {
-      if (usesCoderBudget) {
-        const coderAvailability =
-          await checkCoderTokenAvailability(
-            sessionId,
-            estimateTokens(lastUserMessage?.content ?? "")
-          );
-
-        if (!coderAvailability.allowed) {
-          return new Response(
-            JSON.stringify({
-              error: "coder_token_limit_reached",
-              message:
-                "KYVORIX Coder is paused because its 3,000-token budget has been used. Your current task and chat are saved and will be ready to continue after the 24-hour pause.",
-              pausedUntil: coderAvailability.pausedUntil,
-            }),
-            {
-              status: 429,
-            }
-          );
-        }
-
-        coderRemainingTokens =
-          coderAvailability.remainingTokens;
-      } else {
-        // Continuations are not counted, but they are still refused once the daily limit is used up:
-        // the flag comes from the client and must never be a way around the limit.
-        const {
-          allowed,
-          remaining,
-          limit,
-        } = await checkRateLimit(sessionId);
-
-        if (!allowed) {
-          return new Response(
-            JSON.stringify({
-              error: "rate_limit_exceeded",
-              message: `You've reached today's limit of ${DAILY_MESSAGE_LIMIT} messages. Come back tomorrow, or upgrade for unlimited access.`,
-            }),
-            {
-              status: 429,
-            }
-          );
-        }
-
-        void remaining;
-        void limit;
-
-        // Guests only: a second, shared counter per network so a fresh session id is not a fresh allowance.
-        // Failing open on a lookup error keeps real visitors chatting; the session limit above still applies.
-        const networkKey = !userId && !isAutomaticContinuation ? guestNetworkSessionKey(req) : null;
-        if (networkKey) {
-          try {
-            const network = await checkRateLimit(networkKey, DAILY_MESSAGE_LIMIT * GUEST_NETWORK_LIMIT_MULTIPLIER);
-            if (!network.allowed) {
-              return new Response(
-                JSON.stringify({
-                  error: "rate_limit_exceeded",
-                  message: `This network has reached today's guest limit. Sign in to keep chatting, or come back tomorrow.`,
-                }),
-                { status: 429 }
-              );
-            }
-          } catch (error) {
-            console.warn("[chat:guest-network-limit]", error instanceof Error ? error.message : "unknown error");
+      const networkKey = !userId && !isAutomaticContinuation ? guestNetworkSessionKey(req) : null;
+      if (networkKey) {
+        try {
+          const network = await checkRateLimit(networkKey, DAILY_MESSAGE_LIMIT * GUEST_NETWORK_LIMIT_MULTIPLIER);
+          if (!network.allowed) {
+            return new Response(
+              JSON.stringify({
+                error: "rate_limit_exceeded",
+                message: "This network has reached today's guest limit. Sign in to keep chatting, or come back tomorrow.",
+              }),
+              { status: 429 }
+            );
           }
+        } catch (error) {
+          console.warn("[chat:guest-network-limit]", error instanceof Error ? error.message : "unknown error");
         }
       }
     }
@@ -847,29 +804,8 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       );
     }
 
-    if (requestedCraftV5 && userId) {
-      // Reserve the input plus a bounded response allowance atomically before
-      // any provider work starts. This prevents concurrent requests from
-      // bypassing the 1,000-token / daily V5 window.
-      const reservation = await consumeCraftV5Tokens(
-        userId,
-        // Keep a modest response headroom, but never reserve more than the
-        // entire daily allowance. The old fixed +2,048 reserve rejected most
-        // requests before Craft V5 could run against its 1,000-token window.
-        Math.min(1_000, estimateTokens(lastUserMessage?.content ?? "") + 512)
-      );
-      if (!reservation.allowed) {
-        return Response.json(
-          {
-            error: "craft_v5_token_limit_reached",
-            message: "Craft V5 has reached its 1,000-token daily limit. Craft V3 Lite remains available.",
-            remainingTokens: reservation.remainingTokens,
-            resetAt: reservation.resetAt,
-          },
-          { status: 429 }
-        );
-      }
-    }
+    // Craft V5 shares the same Coder quota and reservation as every other
+    // Coder profile; no separate Craft V5 token window is consumed here.
 
     const messageHasLinks = /https?:\/\//i.test(lastUserMessage?.content ?? "");
     if (messageHasLinks) progress.start("links");
@@ -1313,48 +1249,57 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "nexio-1.1" ? "low" :
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
 
-    // One atomic reservation covers every provider call in this user turn:
-    // native-tool rounds plus the final answer. No sub-reservations are created.
+    // A single parent reservation covers native tool rounds and the final
+    // provider response for both Intelligence and Coder/Craft V5.
+    const quotaMode: IntelligenceMode = isCoderMode ? "coder" : requestIntelligenceMode;
     let intelligenceReservationId: string | null = null;
     let requestTokenBudget = 0;
     let nativeToolActualTokens = 0;
-    const dailyIntelligenceLimit = requestIntelligenceMode === "max"
-      ? getMaxDailyTokenLimit(verifiedPlan)
-      : FREE_DAILY_TOKEN_LIMIT;
-    if (!isCoderMode) {
-      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
-      requestTokenBudget = requestIntelligenceMode === "max"
+    const dailyIntelligenceLimit = isCoderMode
+      ? CODER_DAILY_TOKEN_LIMIT
+      : requestIntelligenceMode === "max"
+        ? getMaxDailyTokenLimit(verifiedPlan)
+        : FREE_DAILY_TOKEN_LIMIT;
+
+    const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
+    requestTokenBudget = isCoderMode
+      ? currentUsage?.coderRemaining ?? CODER_DAILY_TOKEN_LIMIT
+      : requestIntelligenceMode === "max"
         ? Math.max(0, dailyIntelligenceLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
         : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
-      if (requestTokenBudget < 1) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: requestIntelligenceMode === "max"
+    if (requestTokenBudget < 1) {
+      return Response.json({
+        error: isCoderMode ? "coder_token_limit_reached" : "daily_ai_token_limit_reached",
+        message: isCoderMode
+          ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. It resets at midnight UTC."
+          : requestIntelligenceMode === "max"
             ? "Your daily Max allowance has been reached."
             : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: requestTokenBudget,
-          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
-        }, { status: 429 });
-      }
-      const requestReservation = await reserveIntelligenceTokens({
-        userId: userId ?? null,
-        sessionId,
-        mode: requestIntelligenceMode,
-        reservedTokens: requestTokenBudget,
-        ...(requestIntelligenceMode === "max" ? { dailyLimit: dailyIntelligenceLimit } : {}),
-      });
-      if (!requestReservation.allowed || !requestReservation.reservation) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: requestIntelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: requestReservation.remainingTokens,
-          resetAt: requestReservation.resetAt,
-        }, { status: 429 });
-      }
-      intelligenceReservationId = requestReservation.reservation.id;
+        remainingTokens: requestTokenBudget,
+        resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+      }, { status: 429 });
     }
+    const requestReservation = await reserveIntelligenceTokens({
+      userId: userId ?? null,
+      sessionId,
+      mode: quotaMode,
+      reservedTokens: requestTokenBudget,
+      dailyLimit: dailyIntelligenceLimit,
+    });
+    if (!requestReservation.allowed || !requestReservation.reservation) {
+      return Response.json({
+        error: isCoderMode ? "coder_token_limit_reached" : "daily_ai_token_limit_reached",
+        message: isCoderMode
+          ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. It resets at midnight UTC."
+          : requestIntelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+        remainingTokens: requestReservation.remainingTokens,
+        resetAt: requestReservation.resetAt,
+      }, { status: 429 });
+    }
+    intelligenceReservationId = requestReservation.reservation.id;
+    if (isCoderMode) coderRemainingTokens = requestTokenBudget;
 
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     // Hidden unless the preflight runs long enough to matter.
@@ -1382,9 +1327,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       fallbackModels: config.fallbackModels,
       geminiFallbackModels: config.geminiFallbackModels,
       usageMode: undefined,
-      usageReservationManagedExternally: !isCoderMode,
-      maxUsageTokens: !isCoderMode ? Math.floor(requestTokenBudget * 0.5) : undefined,
-      onProviderUsage: !isCoderMode ? (tokens) => { nativeToolActualTokens += tokens; } : undefined,
+      usageReservationManagedExternally: true,
+      maxUsageTokens: Math.max(1, Math.floor(requestTokenBudget * 0.5)),
+      onProviderUsage: (tokens) => { nativeToolActualTokens += tokens; },
       sessionId,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
       maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
@@ -1426,7 +1371,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       isSupabaseQuestion ? 0.2 : 1.0;
 
     const outputTokenLimit =
-      usesCoderBudget &&
+      isCoderMode &&
       coderRemainingTokens !== undefined
         ? Math.max(
             1,
@@ -1444,10 +1389,9 @@ Structure your review with clear sections and use code examples where helpful.`;
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
     const intelligenceMode = requestIntelligenceMode;
     let requestOutputTokenLimit = outputTokenLimit;
-    if (!isCoderMode) {
-      // Keep at least half of the single request budget for the final answer.
-      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
-    }
+    // Keep native-tool usage inside the same reservation and cap the final
+    // provider response to whatever remains from this request's daily budget.
+    requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
     const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = 240_000;
@@ -1734,24 +1678,16 @@ Structure your review with clear sections and use code examples where helpful.`;
       if (!isAutomaticContinuation) {
         await incrementRateLimit(
           sessionId,
-          usesCoderBudget
+          isCoderMode
         );
         const networkKey = !userId ? guestNetworkSessionKey(req) : null;
         if (networkKey) {
-          await incrementRateLimit(networkKey, usesCoderBudget).catch((error) => {
+          await incrementRateLimit(networkKey, isCoderMode).catch((error) => {
             console.warn("[chat:guest-network-count]", error instanceof Error ? error.message : "unknown error");
           });
         }
       }
 
-      if (usesCoderBudget) {
-        await recordTokenUsage(
-          sessionId,
-          modelId,
-          lastUserMessage?.content ?? "",
-          ""
-        );
-      }
     }
 
     progress.done("connect");
@@ -1824,8 +1760,6 @@ Structure your review with clear sections and use code examples where helpful.`;
             }
             await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
             intelligenceReservationId = null;
-          } else if (usesCoderBudget) {
-            await recordTokenUsage(sessionId, modelId, "", responseText);
           }
           usageRecorded = true;
         };

@@ -253,7 +253,7 @@ export default function ChatPage() {
     return "craft-v3-lite";
   });
   const [craftV5Trial, setCraftV5Trial] = useState<CraftV5TrialView | null>(null);
-  const [craftV5TokenWindow, setCraftV5TokenWindow] = useState<{ remainingTokens: number; resetAt: string | null }>({ remainingTokens: 1000, resetAt: null });
+  const [craftV5TokenWindow, setCraftV5TokenWindow] = useState<{ remainingTokens: number; resetAt: string | null }>({ remainingTokens: 15_000, resetAt: null });
   const [craftV5LaunchOpen, setCraftV5LaunchOpen] = useState(false);
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -1444,10 +1444,11 @@ export default function ChatPage() {
           // It must never be silently retried with another model because that
           // would break the user's coding workflow and lose model continuity.
           if (effectiveCoder && errData?.error === "coder_token_limit_reached") {
-            const resumeAt = errData?.pausedUntil
-              ? new Date(errData.pausedUntil).toLocaleString()
-              : "exactly 24 hours after the limit was reached";
-            const pausedMessage = `## KYVORIX Coder is paused\n\nඔබගේ Craft V3 **3,000-token** budget එක අවසන් වී ඇත. ඔබගේ වත්මන් task එක සහ chat context එක ආරක්ෂිතව save කර ඇත.\n\n**නැවත ආරම්භ කළ හැකි වේලාව:** ${resumeAt}\n\nඑම වේලාවෙන් පසු මෙම chat එකේම message එකක් යවා task එක නතර වූ තැනින් ඉදිරියට කරගෙන යා හැක.`;
+            const resetAt = typeof errData?.resetAt === "string" ? errData.resetAt : null;
+            const resumeAt = resetAt ? new Date(resetAt).toLocaleString() : "midnight UTC";
+            const remainingTokens = typeof errData?.remainingTokens === "number" ? errData.remainingTokens : 0;
+            setCraftV5TokenWindow({ remainingTokens, resetAt });
+            const pausedMessage = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික token 15,000 සීමාව අවසන් වී ඇත."}\n\n**නැවත ලබාගත හැකි වේලාව:** ${resumeAt}`;
 
             setMessages((prev) =>
               prev.map((m) =>

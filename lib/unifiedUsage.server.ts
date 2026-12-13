@@ -3,9 +3,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
-import { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
-export type IntelligenceMode = "low" | "medium" | "max";
+export type IntelligenceMode = "low" | "medium" | "max" | "coder";
 export { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
 export interface UsageReservation {
@@ -42,7 +42,7 @@ export async function reserveIntelligenceTokens(input: {
     });
     if (claimError) throw new Error(`Unable to transfer guest token usage: ${claimError.message}`);
   }
-  const dailyLimit = input.mode === "max" ? input.dailyLimit : FREE_DAILY_TOKEN_LIMIT;
+  const dailyLimit = input.mode === "max" ? input.dailyLimit : input.mode === "coder" ? CODER_DAILY_TOKEN_LIMIT : FREE_DAILY_TOKEN_LIMIT;
   if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
   const reservedTokens = Math.max(1, Math.ceil(input.reservedTokens));
   const { data, error } = await supabase.rpc("kyvorix_reserve_ai_tokens", {
@@ -121,7 +121,7 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const [{ data, error }, { data: activeReservations, error: reservationError }] = await Promise.all([
     supabase
       .from("kyvorix_daily_ai_usage")
-      .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,request_count,usage_date")
+      .select("low_tokens,medium_tokens,max_tokens,coder_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,reserved_coder_tokens,request_count,usage_date")
       .eq("owner_key", ownerKey)
       .eq("usage_date", today)
       .maybeSingle(),
@@ -143,9 +143,11 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const low = Number(data?.low_tokens ?? 0);
   const medium = Number(data?.medium_tokens ?? 0);
   const max = Number(data?.max_tokens ?? 0);
+  const coder = Number(data?.coder_tokens ?? 0);
   const lowReserved = (activeReservations ?? []).filter((row) => row.mode === "low").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const mediumReserved = (activeReservations ?? []).filter((row) => row.mode === "medium").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const maxReserved = (activeReservations ?? []).filter((row) => row.mode === "max").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
+  const coderReserved = (activeReservations ?? []).filter((row) => row.mode === "coder").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const reserved = lowReserved + mediumReserved;
   const used = low + medium;
   return {
@@ -156,6 +158,9 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
     lowReserved,
     mediumReserved,
     maxReserved,
+    coder,
+    coderReserved,
+    coderRemaining: Math.max(0, CODER_DAILY_TOKEN_LIMIT - coder - coderReserved),
     used,
     reserved,
     remaining: Math.max(0, FREE_DAILY_TOKEN_LIMIT - used - reserved),

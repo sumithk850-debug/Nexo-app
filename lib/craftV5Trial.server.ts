@@ -3,21 +3,12 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
 export const CRAFT_V5_TRIAL_DURATION_MS = 48 * 60 * 60 * 1000;
-export const CRAFT_V5_TOKEN_LIMIT = 1_000;
-export const CRAFT_V5_TOKEN_WINDOW_MS = 24 * 60 * 60 * 1000;
-
 export interface CraftV5Trial {
   userId: string;
   startedAt: string;
   expiresAt: string;
   active: boolean;
   remainingMs: number;
-}
-
-export interface CraftV5TokenWindow {
-  tokensUsed: number;
-  remainingTokens: number;
-  resetAt: string | null;
 }
 
 function mapTrial(row: { user_id: string; started_at: string; expires_at: string }): CraftV5Trial {
@@ -67,48 +58,12 @@ export async function requireActiveCraftV5Trial(userId: string): Promise<CraftV5
 }
 
 /**
- * Craft V5 remains available after the launch window through its separate
- * daily token allowance. A user must have activated the experience once, but
- * the 48-hour launch window must not hide or disable the model afterwards.
+ * Craft V5 remains available after the launch window once activated.
+ * All Craft V5 and Coder token usage is enforced by the shared Coder quota
+ * in the unified provider-usage ledger.
  */
 export async function requireCraftV5Access(userId: string): Promise<CraftV5Trial> {
   const trial = await getCraftV5Trial(userId);
   if (!trial) throw new Error("Craft V5 has not been activated for this account.");
   return trial;
-}
-
-/** Atomically reserves a bounded estimate for one V5 request. */
-export async function consumeCraftV5Tokens(userId: string, requestedTokens: number): Promise<CraftV5TokenWindow & { allowed: boolean }> {
-  const bounded = Math.max(1, Math.ceil(requestedTokens));
-  const { data, error } = await getSupabaseAdmin().rpc("consume_craft_v5_tokens", {
-    p_user_id: userId,
-    p_tokens: bounded,
-    p_limit: CRAFT_V5_TOKEN_LIMIT,
-  });
-  if (error) throw new Error(`Could not reserve Craft V5 tokens: ${error.message}`);
-  const row = Array.isArray(data) ? data[0] : data;
-  return {
-    allowed: Boolean(row?.allowed),
-    tokensUsed: Number(row?.tokens_used ?? 0),
-    remainingTokens: Number(row?.remaining_tokens ?? 0),
-    resetAt: typeof row?.reset_at === "string" ? row.reset_at : null,
-  };
-}
-
-export async function getCraftV5TokenWindow(userId: string): Promise<CraftV5TokenWindow> {
-  const { data, error } = await getSupabaseAdmin()
-    .from("craft_v5_token_windows")
-    .select("window_started_at, tokens_used")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) throw new Error(`Could not read Craft V5 token window: ${error.message}`);
-  if (!data || new Date(data.window_started_at).getTime() + CRAFT_V5_TOKEN_WINDOW_MS <= Date.now()) {
-    return { tokensUsed: 0, remainingTokens: CRAFT_V5_TOKEN_LIMIT, resetAt: null };
-  }
-  const tokensUsed = Number(data.tokens_used ?? 0);
-  return {
-    tokensUsed,
-    remainingTokens: Math.max(0, CRAFT_V5_TOKEN_LIMIT - tokensUsed),
-    resetAt: new Date(new Date(data.window_started_at).getTime() + CRAFT_V5_TOKEN_WINDOW_MS).toISOString(),
-  };
 }

@@ -83,7 +83,7 @@ assert.ok(route.includes("await runNativeToolLoop("), "Chat route must run the n
 assert.ok(route.includes("signal: req.signal"), "Chat route must propagate request cancellation into native tools.");
 assert.ok(!route.includes("maxRounds: 3"), "Chat route must defer to the shared per-model round budget.");
 assert.ok(route.includes("groqApiKey,"), "Chat route must pass the server-side Groq key into the native tool loop");
-assert.ok(route.includes("usageReservationManagedExternally: !isCoderMode") && route.includes("onProviderUsage: !isCoderMode") && route.includes("nativeToolActualTokens"), "Public chat tool calls must reconcile into the single request-scoped Intelligence Mode reservation");
+assert.ok(route.includes("usageReservationManagedExternally: true") && route.includes("onProviderUsage: (tokens)") && route.includes("nativeToolActualTokens"), "Public chat tool calls must reconcile into the single request-scoped Intelligence Mode reservation");
 assert.ok(route.includes("systemPrompt += nativeToolResult.contextBlock"), "Verified tool results must be supplied to final generation");
 assert.ok(route.includes("createToolCallStreamMarker"), "Validated tool calls must emit a live stream marker");
 assert.ok(page.includes("consumeToolCallStreamMarkers"), "The client must consume live tool-call markers");
@@ -96,7 +96,7 @@ assert.ok(selector.includes("Craft V3 & V4 are locked"), "Paid Craft upgrade not
 assert.ok(page.includes("craftV5Available={Boolean(craftV5Trial)}"), "Craft V5 must remain visible after its launch window");
 assert.ok(page.includes("if (coderModel === \"craft-v5\" && !data.trial)"), "Only never-activated Craft V5 accounts should fall back to Lite");
 assert.ok(route.includes("requireCraftV5Access"), "Craft V5 must use the post-trial daily-token access gate");
-assert.ok(craftTrial.includes("CRAFT_V5_TOKEN_LIMIT = 1_000"), "Craft V5 must retain its 1,000-token daily allowance");
+assert.ok(craftTrial.includes("shared Coder quota") && !craftTrial.includes("CRAFT_V5_TOKEN_LIMIT"), "Craft V5 must use the shared Coder quota without a separate token limit");
 assert.ok(providers.includes('name: "Craft V3", badge: "PRO", locked: true'), "Craft V3 must remain locked");
 assert.ok(providers.includes('name: "Craft V4", badge: "PRO", locked: true'), "Craft V4 must remain locked");
 assert.ok(providers.includes('name: "Craft V3 Lite", badge: "LITE", locked: false'), "Craft V3 Lite must remain free");

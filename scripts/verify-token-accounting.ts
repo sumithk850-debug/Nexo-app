@@ -38,10 +38,58 @@ assert.match(nativeTools, /maxOutputTokens:\s*Math\.max\(1, Math\.min\(input\.ma
 assert.match(nativeTools, /max_completion_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
 assert.match(nativeTools, /max_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
 const route = readFileSync("app/api/chat/route.ts", "utf8");
-assert.match(route, /usageReservationManagedExternally: !isCoderMode/);
+assert.match(route, /usageReservationManagedExternally: true/);
 assert.match(route, /providerActualTokens \+ nativeToolActualTokens/);
 assert.doesNotMatch(route, /fallbackActual/);
 assert.match(route, /maxOutputTokens:\s*requestOutputTokenLimit/);
 assert.match(route, /max_tokens:\s*requestOutputTokenLimit/);
 assert.ok(route.indexOf("requestReservation") < route.indexOf("await runNativeToolLoop("), "One parent reservation must be created before native tool rounds.");
 console.log("Provider token accounting and lifecycle source checks passed.");
+
+
+// Free quota and shared Coder/Craft V5 accounting regression checks.
+const quotaConfig = readFileSync("lib/intelligenceQuota.ts", "utf8");
+assert.match(quotaConfig, /FREE_DAILY_TOKEN_LIMIT = 120_000/);
+assert.match(quotaConfig, /CODER_DAILY_TOKEN_LIMIT = 15_000/);
+
+const unifiedUsage = readFileSync("lib/unifiedUsage.server.ts", "utf8");
+assert.match(unifiedUsage, /"low" \| "medium" \| "max" \| "coder"/);
+assert.match(unifiedUsage, /input\.mode === "coder" \? CODER_DAILY_TOKEN_LIMIT/);
+assert.match(unifiedUsage, /coderRemaining:/);
+assert.match(unifiedUsage, /reserved_coder_tokens/);
+
+const quotaRoute = readFileSync("app/api/chat/route.ts", "utf8");
+assert.match(quotaRoute, /const quotaMode: IntelligenceMode = isCoderMode \? "coder"/);
+assert.match(quotaRoute, /mode: quotaMode/);
+assert.match(quotaRoute, /requestTokenBudget - nativeToolActualTokens/);
+assert.match(quotaRoute, /usageReservationManagedExternally: true/);
+assert.match(quotaRoute, /providerActualTokens \+ nativeToolActualTokens/);
+assert.doesNotMatch(quotaRoute, /checkCoderTokenAvailability|estimateTokens|recordTokenUsage|consumeCraftV5Tokens/);
+
+const quotaMigration = readFileSync("supabase/migrations/20261213120000_unify_coder_and_craft_v5_token_quota.sql", "utf8");
+assert.match(quotaMigration, /add column if not exists coder_tokens/);
+assert.match(quotaMigration, /add column if not exists reserved_coder_tokens/);
+assert.match(quotaMigration, /mode in \('low','medium','max','coder'\)/);
+assert.match(quotaMigration, /reserved_coder_tokens=u\.reserved_coder_tokens/);
+assert.match(quotaMigration, /coder_tokens=u\.coder_tokens/);
+assert.match(quotaMigration, /p_mode='coder'/);
+assert.match(quotaMigration, /v_reservation\.mode='coder'/);
+
+const usagePanel = readFileSync("components/RateLimitationPanel.tsx", "utf8");
+assert.match(usagePanel, /120,000 shared tokens/);
+assert.match(usagePanel, /Coder \+ Craft V5/);
+assert.match(usagePanel, /coderRemaining/);
+assert.doesNotMatch(usagePanel, /1,000/);
+
+const craftTrialServer = readFileSync("lib/craftV5Trial.server.ts", "utf8");
+assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens|getCraftV5TokenWindow/);
+const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
+assert.match(craftTrialRoute, /usage\.coderRemaining/);
+// Coder quota exhaustion must display the server's current allowance message and reset time,
+// never the retired 3,000-token Craft V5 message or legacy pausedUntil field.
+const chatPage = readFileSync("app/page.tsx", "utf8");
+const coderLimitHandler = chatPage.slice(chatPage.indexOf('errData?.error === "coder_token_limit_reached"'), chatPage.indexOf("const limitMessage", chatPage.indexOf('errData?.error === "coder_token_limit_reached"')));
+assert.match(coderLimitHandler, /errData\?\.message/);
+assert.match(coderLimitHandler, /errData\?\.resetAt/);
+assert.match(coderLimitHandler, /setCraftV5TokenWindow\(\{ remainingTokens, resetAt \}\)/);
+assert.doesNotMatch(coderLimitHandler, /3,000|pausedUntil/);

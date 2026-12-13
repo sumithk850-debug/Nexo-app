@@ -1,4 +1,7 @@
-export const FREE_DAILY_TOKEN_LIMIT = 18_000;
+export const FREE_DAILY_TOKEN_LIMIT = 120_000;
+
+/** Shared daily allowance for Coder Mode, including Craft V5. */
+export const CODER_DAILY_TOKEN_LIMIT = 15_000;
 
 export const MAX_DAILY_TOKEN_LIMITS = {
   pro: 100_000,

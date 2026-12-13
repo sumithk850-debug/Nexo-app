@@ -18,5 +18,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:agent-intelligence
+      - run: npm run test:token-accounting
       - run: npm run lint
       - run: npm run build
