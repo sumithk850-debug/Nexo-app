@@ -250,7 +250,7 @@ begin
   end if;
 
   if v_reservation.status<>'reserved' then
-    select u.low_tokens+u.medium_tokens+u.max_tokens,u.reserved_tokens
+    select u.low_tokens+u.medium_tokens+u.max_tokens+u.coder_tokens,u.reserved_tokens
     into v_used,v_reserved
     from public.kyvorix_daily_ai_usage u
     where u.owner_key=v_reservation.owner_key and u.usage_date=v_reservation.usage_date;
