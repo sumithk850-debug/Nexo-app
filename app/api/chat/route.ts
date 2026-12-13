@@ -1590,7 +1590,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                               ? {}
                               : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
                           }
-                        : { max_tokens: outputTokenLimit }),
+                        : { max_tokens: outputTokenLimit, stream_options: { include_usage: true } }),
                       messages: [
                         {
                           role: "system",
@@ -1666,7 +1666,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       !upstreamRes.body
     ) {
       if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, 0, true).catch((error) => {
+        await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch((error) => {
           console.error("[usage] Failed to release reservation after provider failure:", error instanceof Error ? error.message : "unknown");
         });
         intelligenceReservationId = null;
@@ -1943,7 +1943,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                   JSON.parse(data);
 
                 const normalizedUsage = normalizeProviderUsage(json, activeProvider);
-                if (normalizedUsage && normalizedUsage.totalTokens > 0) {
+                if (normalizedUsage) {
                   // Gemini reports usageMetadata on the terminal stream chunk;
                   // OpenAI-compatible providers report usage on their usage chunk.
                   providerActualTokens = normalizedUsage.totalTokens;
