@@ -70,12 +70,22 @@ export async function finalizeIntelligenceTokens(
   release = false,
 ): Promise<void> {
   const supabase = getSupabaseAdmin();
+  const normalizedActual = Math.max(0, Math.ceil(actualTokens));
+  if (!release) {
+    const { data: staged, error: stageError } = await supabase.rpc("kyvorix_stage_ai_token_usage", {
+      p_reservation_id: reservationId,
+      p_actual_tokens: normalizedActual,
+    });
+    if (stageError || staged !== true) {
+      throw new Error(`Unable to durably stage provider token usage: ${stageError?.message ?? "reservation was not stageable"}`);
+    }
+  }
   const { error } = await supabase.rpc("kyvorix_finalize_ai_tokens", {
     p_reservation_id: reservationId,
-    p_actual_tokens: Math.max(0, Math.ceil(actualTokens)),
+    p_actual_tokens: normalizedActual,
     p_release: release,
   });
-  if (error) throw new Error(`Unable to finalize daily AI token usage: ${error.message}`);
+  if (error) throw new Error(`Unable to finalize daily AI token usage; staged usage will be recovered: ${error.message}`);
 }
 
 export async function getIntelligenceUsage(userId: string | null, sessionId: string) {
