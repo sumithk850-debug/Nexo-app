@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Bell, CalendarDays, ChevronRight, Clock3, Mail, Settings, ShieldCheck, User, X, Loader2, LogOut, Camera, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { AuthUser } from "@/lib/auth";
@@ -39,7 +39,7 @@ export function ProfilePanel({
 
   useEffect(() => { setAvatarUrl(user?.avatarUrl ?? ""); }, [user?.id, user?.avatarUrl]);
 
-  async function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -127,7 +127,7 @@ export function ProfilePanel({
       >
         <header className="flex items-center justify-between border-b border-edge px-5 py-4 sm:px-7">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan/25 bg-cyan/10 text-cyan"><User className="h-5 w-5" /></div>
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-cyan/25 bg-cyan/10 text-cyan">{avatarUrl ? <img src={avatarUrl} alt="" className="h-full w-full object-cover" /> : <User className="h-5 w-5" />}</div>
             <div>
               <h2 id="kyvorix-profile-title" className="font-display text-lg font-bold text-ink">Your Profile</h2>
               <p className="text-xs text-ink-muted">Account details and KYVORIX updates</p>
