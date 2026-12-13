@@ -673,7 +673,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         // allowance, so only prior activation is required here.
         await requireCraftV5Access(userId);
       } catch {
-        return Response.json({ error: "craft_v5_activation_required", message: "Activate Craft V5 once to unlock its daily 1,000-token allowance." }, { status: 403 });
+        return Response.json({ error: "craft_v5_activation_required", message: "Activate Craft V5 once to unlock the shared daily Coder allowance." }, { status: 403 });
       }
     }
     if (requestedLockedCoderModel) {
