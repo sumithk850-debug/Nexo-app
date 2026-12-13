@@ -7,7 +7,8 @@ import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { RepoSelector } from "./RepoSelector";
-import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";\nimport { applyTheme, getStoredAccent, getStoredTheme, type AccentColor, type Theme } from "@/lib/theme";
+import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";
+import { applyTheme, getStoredAccent, getStoredTheme, type AccentColor, type Theme } from "@/lib/theme";
 
 interface UserSettings {
   custom_persona: string;
@@ -61,7 +62,12 @@ export function SettingsPanel({
   const [identityLinking, setIdentityLinking] = useState(false);
   const [identityLinkMessage, setIdentityLinkMessage] = useState("");
   const [environmentAccessSaving, setEnvironmentAccessSaving] = useState(false);
-  const [environmentAccessError, setEnvironmentAccessError] = useState("");\n  const [activeCategory, setActiveCategory] = useState<"general" | "ai" | "appearance" | "accounts" | "privacy" | "data">("general");\n  const [theme, setTheme] = useState<Theme>("dark");\n  const [accent, setAccent] = useState<AccentColor>("cyan");\n  const [appearanceSaving, setAppearanceSaving] = useState(false);\n  const [appearanceMessage, setAppearanceMessage] = useState("");
+  const [environmentAccessError, setEnvironmentAccessError] = useState("");
+  const [activeCategory, setActiveCategory] = useState<"general" | "ai" | "appearance" | "accounts" | "privacy" | "data">("general");
+  const [theme, setTheme] = useState<Theme>("dark");
+  const [accent, setAccent] = useState<AccentColor>("cyan");
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
+  const [appearanceMessage, setAppearanceMessage] = useState("");
 
   const loadGithubConnection = useCallback(async () => {
     if (!userId) return;
@@ -104,6 +110,14 @@ export function SettingsPanel({
     if (error) {
       console.error("[settings] Could not load user settings:", error.message);
     }
+
+    const { data: authData } = await supabase.auth.getUser();
+    const metadata = authData.user?.user_metadata ?? {};
+    const savedTheme = ["system", "light", "dark", "nebula", "emerald", "matrix", "amethyst", "slate"].includes(metadata.theme_preference) ? metadata.theme_preference as Theme : getStoredTheme();
+    const savedAccent = ["cyan", "blue", "purple", "green", "gold", "pink"].includes(metadata.accent_color) ? metadata.accent_color as AccentColor : getStoredAccent();
+    setTheme(savedTheme);
+    setAccent(savedAccent);
+    applyTheme(savedTheme, savedAccent);
 
     if (data) {
       const loaded = {
@@ -261,7 +275,21 @@ export function SettingsPanel({
     }
   }
 
-  function handleAppearancePreview(nextTheme: Theme, nextAccent: AccentColor) {\n    setTheme(nextTheme); setAccent(nextAccent); setAppearanceMessage("");\n    applyTheme(nextTheme, nextAccent);\n  }\n\n  async function handleSaveAppearance() {\n    if (!userId || appearanceSaving) return;\n    setAppearanceSaving(true); setAppearanceMessage("");\n    const { error } = await supabase.auth.updateUser({ data: { theme_preference: theme, accent_color: accent } });\n    if (error) { setAppearanceMessage("Could not sync this appearance preference to your account. The preview remains active on this device."); }\n    else { setAppearanceMessage("Appearance saved to your account."); setSaved(true); setTimeout(() => setSaved(false), 1500); }\n    setAppearanceSaving(false);\n  }\n\n  function handleClearHistory() {
+  function handleAppearancePreview(nextTheme: Theme, nextAccent: AccentColor) {
+    setTheme(nextTheme); setAccent(nextAccent); setAppearanceMessage("");
+    applyTheme(nextTheme, nextAccent);
+  }
+
+  async function handleSaveAppearance() {
+    if (!userId || appearanceSaving) return;
+    setAppearanceSaving(true); setAppearanceMessage("");
+    const { error } = await supabase.auth.updateUser({ data: { theme_preference: theme, accent_color: accent } });
+    if (error) { setAppearanceMessage("Could not sync this appearance preference to your account. The preview remains active on this device."); }
+    else { setAppearanceMessage("Appearance saved to your account."); setSaved(true); setTimeout(() => setSaved(false), 1500); }
+    setAppearanceSaving(false);
+  }
+
+  function handleClearHistory() {
     if (!confirmClear) {
       setConfirmClear(true);
       return;
@@ -309,7 +337,8 @@ export function SettingsPanel({
             </button>
           ))}
         </nav>
-\n        {loading ? (
+
+        {loading ? (
           <div className="p-5 text-sm text-ink-muted">Loading…</div>
         ) : (
           <div className="space-y-6 p-5">
