@@ -103,6 +103,7 @@ import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
 import { mapWithConcurrency, selectToolCatalog } from "@/lib/agentIntelligence";
 import { estimateTokens } from "@/lib/rateLimits.server";
+import { resolveTokenUsage } from "@/lib/tokenAccounting";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
@@ -928,9 +929,11 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         cache: "no-store",
       };
       let usageReservationId: string | null = null;
+      // OpenAI-compatible messages already contain the system prompt exactly once.
+      // Gemini keeps system_instruction separate from contents, so include each once here.
       const toolInputText = useGemini
         ? toolSystemPrompt + "\\n" + geminiContents.map((item) => JSON.stringify(item)).join("\\n")
-        : toolSystemPrompt + "\\n" + openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
+        : openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
       const toolInputEstimate = estimateTokens(toolInputText);
       if (input.usageMode && input.sessionId) {
         const reservation = await reserveIntelligenceTokens({
@@ -965,11 +968,9 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       }
       logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
       if (usageReservationId) {
-        const providerTokens = Number(payload.usage?.total_tokens ?? 0);
-        const outputText = typeof payload.choices?.[0]?.message?.content === "string" ? payload.choices[0].message.content : "";
-        const actualTokens = Number.isFinite(providerTokens) && providerTokens > 0
-          ? providerTokens
-          : toolInputEstimate + estimateTokens(outputText);
+        const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
+        const usage = resolveTokenUsage(payload, providerName, toolInputText);
+        const actualTokens = usage.usage?.totalTokens ?? usage.fallbackTokens;
         await finalizeIntelligenceTokens(usageReservationId, actualTokens);
       }
 
