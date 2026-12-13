@@ -7,6 +7,8 @@ import { authenticatedFetch } from "@/lib/authFetch";
 interface UnifiedUsage {
   low: number;
   medium: number;
+  lowReserved?: number;
+  mediumReserved?: number;
   max: number;
   maxReserved?: number;
   used: number;
@@ -87,7 +89,10 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   }, [sessionId, userId]);
 
   useEffect(() => {
-    if (open) void fetchUsage();
+    if (!open) return;
+    void fetchUsage();
+    const refresh = window.setInterval(() => void fetchUsage(), 15_000);
+    return () => window.clearInterval(refresh);
   }, [open, fetchUsage]);
 
   useEffect(() => {
@@ -159,15 +164,15 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">18,000 shared tokens</span></div>
-            {[{ name: "Low", value: usage?.low ?? 0, color: "cyan" as const }, { name: "Medium", value: usage?.medium ?? 0, color: "violet" as const }].map((mode) => (
+            {[{ name: "Low", value: (usage?.low ?? 0) + (usage?.lowReserved ?? 0), color: "cyan" as const }, { name: "Medium", value: (usage?.medium ?? 0) + (usage?.mediumReserved ?? 0), color: "violet" as const }].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}</span></div>
+                <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}{(mode.name === "Low" ? usage?.lowReserved : usage?.mediumReserved) ? ` (${number(mode.name === "Low" ? usage?.lowReserved ?? 0 : usage?.mediumReserved ?? 0)} reserved)` : ""}</span></div>
                 <Progress value={percent(mode.value, limit)} tone={mode.color} />
               </div>
             ))}
             <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[11px]">
               <span className="font-medium text-slate-200">Max <span className="text-[9px] text-slate-500">(Pro / Ultra)</span></span>
-              <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} tokens` : "Upgrade required"}</span>
+              <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} tokens${maxReserved > 0 ? ` · ${number(maxReserved)} reserved` : ""}` : "Upgrade required"}</span>
             </div>
             {maxDailyLimit > 0 && <>
               <div className="mt-2"><Progress value={percent(maxUsed + maxReserved, maxDailyLimit)} tone="blue" /></div>
@@ -198,7 +203,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             </div>
             {coderPaused && <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/10 p-2 text-[10px] text-amber-200">Coder allowance paused until {new Date(activity.coderPausedUntil!).toLocaleString()}.</p>}
           </section>
-          <p className="text-center text-[10px] text-slate-500">Provider-reported token totals are used when available; fallback estimates may be approximate. Voice and Coder allowances remain separate.</p>
+          <p className="text-center text-[10px] text-slate-500">Intelligence usage is recorded from provider-reported token totals. Active reservations are shown separately. Voice and Coder allowances remain separate.</p>
         </div>
       </section>
     </div>

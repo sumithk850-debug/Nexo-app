@@ -6,6 +6,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import type { NexoModelId } from "./models";
 
+
 export interface TokenUsageResult {
   nexio: number;
   spadec: number;
@@ -43,10 +44,12 @@ export const DAILY_LIMITS: DailyLimits = {
 export const CRAFT_TOKEN_LIMIT = DAILY_LIMITS.craft.tokens;
 export const CODER_PAUSE_DURATION_MS = 24 * 60 * 60 * 1000;
 
-// Estimate tokens from text length (rough approximation: ~4 chars per token)
+// Legacy-only estimate for Coder/Craft allowances. Low/Medium/Max never use this value.
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
+
+
 
 // Cost multiplier per model — bigger models consume more "credits" per token.
 // This means Craft V3 usage drains credits faster than Nexio.

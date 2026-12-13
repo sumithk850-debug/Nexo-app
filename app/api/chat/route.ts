@@ -40,6 +40,7 @@ import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
 import { verifyNativeToolContext } from "@/lib/nativeToolSignature.server";
+import { normalizeProviderUsage } from "@/lib/tokenAccounting";
 
 export const runtime = "nodejs";
 
@@ -1312,6 +1313,49 @@ Structure your review with clear sections and use code examples where helpful.`;
       modelId === "nexio-1.1" ? "low" :
       modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
 
+    // One atomic reservation covers every provider call in this user turn:
+    // native-tool rounds plus the final answer. No sub-reservations are created.
+    let intelligenceReservationId: string | null = null;
+    let requestTokenBudget = 0;
+    let nativeToolActualTokens = 0;
+    const dailyIntelligenceLimit = requestIntelligenceMode === "max"
+      ? getMaxDailyTokenLimit(verifiedPlan)
+      : FREE_DAILY_TOKEN_LIMIT;
+    if (!isCoderMode) {
+      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
+      requestTokenBudget = requestIntelligenceMode === "max"
+        ? Math.max(0, dailyIntelligenceLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
+        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
+      if (requestTokenBudget < 1) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: requestIntelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: requestTokenBudget,
+          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+        }, { status: 429 });
+      }
+      const requestReservation = await reserveIntelligenceTokens({
+        userId: userId ?? null,
+        sessionId,
+        mode: requestIntelligenceMode,
+        reservedTokens: requestTokenBudget,
+        ...(requestIntelligenceMode === "max" ? { dailyLimit: dailyIntelligenceLimit } : {}),
+      });
+      if (!requestReservation.allowed || !requestReservation.reservation) {
+        return Response.json({
+          error: "daily_ai_token_limit_reached",
+          message: requestIntelligenceMode === "max"
+            ? "Your daily Max allowance has been reached."
+            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
+          remainingTokens: requestReservation.remainingTokens,
+          resetAt: requestReservation.resetAt,
+        }, { status: 429 });
+      }
+      intelligenceReservationId = requestReservation.reservation.id;
+    }
+
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified) progress.start("tools", { lazy: true });
@@ -1337,11 +1381,13 @@ Structure your review with clear sections and use code examples where helpful.`;
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
       geminiFallbackModels: config.geminiFallbackModels,
-      usageMode: isCoderMode ? undefined : requestIntelligenceMode,
+      usageMode: undefined,
+      usageReservationManagedExternally: !isCoderMode,
+      maxUsageTokens: !isCoderMode ? Math.floor(requestTokenBudget * 0.5) : undefined,
+      onProviderUsage: !isCoderMode ? (tokens) => { nativeToolActualTokens += tokens; } : undefined,
       sessionId,
-      dailyTokenLimit: requestIntelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
-      maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
+      maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
       systemPrompt,
       messages,
       userId,
@@ -1397,44 +1443,10 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
     const intelligenceMode = requestIntelligenceMode;
-    let intelligenceReservationId: string | null = null;
     let requestOutputTokenLimit = outputTokenLimit;
     if (!isCoderMode) {
-      const dailyLimit = intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT;
-      const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
-      const remainingForMode = intelligenceMode === "max"
-        ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
-        : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
-      const inputEstimate = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`);
-      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode - inputEstimate));
-      if (requestOutputTokenLimit < 1) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: intelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: remainingForMode,
-          resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
-        }, { status: 429 });
-      }
-      const reservation = await reserveIntelligenceTokens({
-        userId: userId ?? null,
-        sessionId,
-        mode: intelligenceMode,
-        estimatedTokens: inputEstimate + requestOutputTokenLimit,
-        ...(intelligenceMode === "max" ? { dailyLimit } : {}),
-      });
-      if (!reservation.allowed || !reservation.reservation) {
-        return Response.json({
-          error: "daily_ai_token_limit_reached",
-          message: intelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-          remainingTokens: reservation.remainingTokens,
-          resetAt: reservation.resetAt,
-        }, { status: 429 });
-      }
-      intelligenceReservationId = reservation.reservation.id;
+      // Keep at least half of the single request budget for the final answer.
+      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
     }
     const MAX_RETRIES_PER_MODEL = 0;
     const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
@@ -1551,7 +1563,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             responseTemperature,
                           topP: 1.0,
                           maxOutputTokens:
-                            outputTokenLimit,
+                            requestOutputTokenLimit,
                           // Gemini 2.5 "thinking" tokens are taken from maxOutputTokens; unbounded, they can use all of it
                           // and return an empty answer. Only models that support the setting receive it.
                           ...(/gemini-2\.5/.test(candidateModel)
@@ -1578,7 +1590,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                               ? {}
                               : { tools: [{ type: "browser_search" }, { type: "code_interpreter" }] }),
                           }
-                        : { max_tokens: outputTokenLimit }),
+                        : { max_tokens: requestOutputTokenLimit, stream_options: { include_usage: true } }),
                       messages: [
                         {
                           role: "system",
@@ -1653,6 +1665,12 @@ Structure your review with clear sections and use code examples where helpful.`;
       !upstreamRes.ok ||
       !upstreamRes.body
     ) {
+      if (intelligenceReservationId) {
+        await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch((error) => {
+          console.error("[usage] Failed to release reservation after provider failure:", error instanceof Error ? error.message : "unknown");
+        });
+        intelligenceReservationId = null;
+      }
       const status =
         upstreamRes?.status ?? 0;
 
@@ -1800,8 +1818,11 @@ Structure your review with clear sections and use code examples where helpful.`;
           }
 
           if (intelligenceReservationId) {
-            const fallbackActual = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`) + estimateTokens(responseText);
-            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
+            if (providerActualTokens === null) {
+              console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
+              return;
+            }
+            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
             intelligenceReservationId = null;
           } else if (usesCoderBudget) {
             await recordTokenUsage(sessionId, modelId, "", responseText);
@@ -1921,9 +1942,11 @@ Structure your review with clear sections and use code examples where helpful.`;
                 const json =
                   JSON.parse(data);
 
-                const providerTotalTokens = Number(json.usage?.total_tokens ?? 0);
-                if (Number.isFinite(providerTotalTokens) && providerTotalTokens > 0) {
-                  providerActualTokens = providerTotalTokens;
+                const normalizedUsage = normalizeProviderUsage(json, activeProvider);
+                if (normalizedUsage) {
+                  // Gemini reports usageMetadata on the terminal stream chunk;
+                  // OpenAI-compatible providers report usage on their usage chunk.
+                  providerActualTokens = normalizedUsage.totalTokens;
                 }
 
                 const delta =

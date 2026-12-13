@@ -102,7 +102,7 @@ import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
 import { mapWithConcurrency, selectToolCatalog } from "@/lib/agentIntelligence";
-import { estimateTokens } from "@/lib/rateLimits.server";
+import { requireProviderUsage } from "@/lib/tokenAccounting";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
@@ -130,6 +130,10 @@ export interface NativeToolLoopInput {
   usageMode?: IntelligenceMode;
   sessionId?: string;
   dailyTokenLimit?: number;
+  /** Parent chat request owns the reservation; tool rounds only report actual usage. */
+  usageReservationManagedExternally?: boolean;
+  maxUsageTokens?: number;
+  onProviderUsage?: (tokens: number) => void;
   webResearchAlreadyDone?: boolean;
   onActionEvent?: (event: ActionEvent) => void;
   onTaskSummary?: (summary: string) => void;
@@ -893,6 +897,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   const history = input.messages.slice(-10);
   const executed: Array<{ name: string; args?: unknown; result: unknown }> = [];
   let totalCalls = 0;
+  let accumulatedProviderTokens = 0;
   let taskSummarySent = false;
 
   for (const candidate of candidates) {
@@ -908,6 +913,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       // Out of time for another model round: answer from what was already verified.
       if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
       if (executed.length > 0 && Date.now() > turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS) break;
+      if (input.usageReservationManagedExternally && input.maxUsageTokens !== undefined && accumulatedProviderTokens >= input.maxUsageTokens) break;
       const providerUrl = useGemini
         ? GEMINI_API_BASE + "/" + encodeURIComponent(candidate) + ":generateContent?key=" + encodeURIComponent(apiKey)
         : useGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT;
@@ -919,25 +925,22 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           contents: geminiContents,
           tools: toGeminiTools(definitions),
           toolConfig: { functionCallingConfig: { mode: forced ? "ANY" : "AUTO" } },
-          generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
+          generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)) },
         } : {
           model: candidate, stream: false, temperature: useGroq ? 0.6 : 0.2,
-          ...(useGroq ? { max_completion_tokens: input.maxCompletionTokens ?? 1200, reasoning_effort: input.reasoningEffort ?? "medium", include_reasoning: false } : { max_tokens: input.maxCompletionTokens ?? 1200 }),
+          ...(useGroq ? { max_completion_tokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)), reasoning_effort: input.reasoningEffort ?? "medium", include_reasoning: false } : { max_tokens: Math.max(1, Math.min(input.maxCompletionTokens ?? 1200, input.maxUsageTokens ?? 1200)) }),
           messages: openMessages, tools: toOpenRouterTools(definitions), tool_choice: forced ? "required" : "auto",
         }),
         cache: "no-store",
       };
       let usageReservationId: string | null = null;
-      const toolInputText = useGemini
-        ? toolSystemPrompt + "\\n" + geminiContents.map((item) => JSON.stringify(item)).join("\\n")
-        : toolSystemPrompt + "\\n" + openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
-      const toolInputEstimate = estimateTokens(toolInputText);
+
       if (input.usageMode && input.sessionId) {
         const reservation = await reserveIntelligenceTokens({
           userId: input.userId ?? null,
           sessionId: input.sessionId,
           mode: input.usageMode,
-          estimatedTokens: toolInputEstimate + (input.maxCompletionTokens ?? 1200),
+          reservedTokens: input.maxCompletionTokens ?? 1200,
           ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
         });
         if (!reservation.allowed || !reservation.reservation) {
@@ -964,13 +967,15 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         break;
       }
       logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
-      if (usageReservationId) {
-        const providerTokens = Number(payload.usage?.total_tokens ?? 0);
-        const outputText = typeof payload.choices?.[0]?.message?.content === "string" ? payload.choices[0].message.content : "";
-        const actualTokens = Number.isFinite(providerTokens) && providerTokens > 0
-          ? providerTokens
-          : toolInputEstimate + estimateTokens(outputText);
-        await finalizeIntelligenceTokens(usageReservationId, actualTokens);
+      if (input.usageReservationManagedExternally || usageReservationId) {
+        const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
+        const usage = requireProviderUsage(payload, providerName);
+        if (input.usageReservationManagedExternally) {
+          accumulatedProviderTokens += usage.totalTokens;
+          input.onProviderUsage?.(usage.totalTokens);
+        } else if (usageReservationId) {
+          await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
+        }
       }
 
       // The model's first planning response may include the summary alongside
