@@ -1406,8 +1406,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       const remainingForMode = intelligenceMode === "max"
         ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
         : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
-      const inputEstimate = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`);
-      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode - inputEstimate));
+      // Provider-reported usage is finalized after the response. Reserve only the
+      // bounded output allowance here; never pre-charge an estimated prompt size.
+      requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(0, remainingForMode));
       if (requestOutputTokenLimit < 1) {
         return Response.json({
           error: "daily_ai_token_limit_reached",
@@ -1422,7 +1423,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         userId: userId ?? null,
         sessionId,
         mode: intelligenceMode,
-        estimatedTokens: inputEstimate + requestOutputTokenLimit,
+        estimatedTokens: requestOutputTokenLimit,
         ...(intelligenceMode === "max" ? { dailyLimit } : {}),
       });
       if (!reservation.allowed || !reservation.reservation) {
@@ -1801,8 +1802,11 @@ Structure your review with clear sections and use code examples where helpful.`;
           }
 
           if (intelligenceReservationId) {
-            const fallbackActual = estimateTokens(`${systemPrompt}\n${messages.map((message) => message.content).join("\n")}\n${nativeToolResult.contextBlock ?? ""}`) + estimateTokens(responseText);
-            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens ?? fallbackActual);
+            if (providerActualTokens === null) {
+              console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
+              return;
+            }
+            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens);
             intelligenceReservationId = null;
           } else if (usesCoderBudget) {
             await recordTokenUsage(sessionId, modelId, "", responseText);
