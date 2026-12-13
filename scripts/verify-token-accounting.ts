@@ -25,6 +25,13 @@ assert.match(migration, /kyvorix_stage_ai_token_usage/);
 assert.match(migration, /status<>'reserved'/i);
 assert.match(migration, /overage_tokens/);
 assert.match(migration, /for update skip locked/i);
+assert.match(migration, /pg_advisory_xact_lock\(hashtextextended\(p_owner_key \|\| ':' \|\| v_date::text, 0\)\)/);
+assert.match(migration, /if p_guest_owner_key < v_user_owner_key then[\s\S]*?pg_advisory_xact_lock[\s\S]*?else[\s\S]*?pg_advisory_xact_lock/i);
+const expiryFunction = migration.slice(migration.indexOf("create or replace function public.kyvorix_expire_ai_token_reservations"), migration.indexOf("create or replace function public.kyvorix_reserve_ai_tokens"));
+assert.ok(expiryFunction.indexOf("pg_advisory_xact_lock") < expiryFunction.indexOf("for update skip locked"), "Expiry must acquire owner/day lock before reservation row locks.");
+const finalizeFunction = migration.slice(migration.indexOf("create or replace function public.kyvorix_finalize_ai_tokens"));
+assert.ok(finalizeFunction.indexOf("pg_advisory_xact_lock") < finalizeFunction.indexOf("for update"), "Finalization must acquire owner/day lock before reservation row locks.");
+
 assert.match(migration, /p_actual_tokens-v_reservation\.reserved_tokens/);
 const nativeTools = readFileSync("lib/nativeTools.server.ts", "utf8");
 assert.match(nativeTools, /maxOutputTokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
