@@ -1,4 +1,6 @@
 import { verifyMission, stepEvidence, type MissionStepEvidence } from "@/lib/missionVerification";
+import { runMissionToolStep, ProviderQuotaError } from "@/lib/agentSdk.server";
+import { MISSION_MODEL_TIMEOUT_MS, MISSION_TOOL_STEP_BUDGET_MS, MISSION_MIN_FALLBACK_MS, MISSION_LEASE_SECONDS, remainingBudgetMs } from "@/lib/missionRuntimeContract";
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
 import { verifyMissionWorkerSignature } from "@/lib/missionWorkerAuth";
@@ -8,9 +10,11 @@ export const runtime = "nodejs";
 export const maxDuration = 55;
 
 type MissionStep = { title: string; instruction: string };
-type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence };
+type StoredToolRun = { name: string; failed: boolean; status: string; summary: string };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[] };
 type MissionJob = {
   id: string;
+  user_id: string;
   title: string;
   prompt: string;
   status: string;
@@ -55,12 +59,24 @@ function extractMessageContent(payload: unknown): string {
   return "";
 }
 
-async function callModel(system: string, user: string, maxTokens = 1400): Promise<string> {
+function retryAfterSeconds(response: Response): number {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3_600) : 120;
+}
+
+/** Plain model call (no tools). `startedAt` keeps every attempt inside the function's time budget. */
+async function callModel(system: string, user: string, maxTokens = 1400, startedAt = Date.now()): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error("The server-side AI provider is not configured.");
 
   let lastFailure = "No configured model returned a response.";
+  let attempts = 0;
+  let quotaHits = 0;
+  let quotaWait = 120;
   for (const model of MODEL_CANDIDATES) {
+    const remaining = remainingBudgetMs(startedAt);
+    if (remaining < MISSION_MIN_FALLBACK_MS) break;
+    attempts += 1;
     try {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -79,11 +95,12 @@ async function callModel(system: string, user: string, maxTokens = 1400): Promis
             { role: "user", content: user },
           ],
         }),
-        signal: AbortSignal.timeout(16_000),
+        signal: AbortSignal.timeout(Math.min(MISSION_MODEL_TIMEOUT_MS, remaining)),
         cache: "no-store",
       });
 
       if (!response.ok) {
+        if (response.status === 429) { quotaHits += 1; quotaWait = Math.max(quotaWait, retryAfterSeconds(response)); }
         lastFailure = `AI provider returned HTTP ${response.status} for model ${model}.`;
         continue;
       }
@@ -97,7 +114,20 @@ async function callModel(system: string, user: string, maxTokens = 1400): Promis
         : `AI model ${model} could not be reached.`;
     }
   }
+  // Every model that answered said "rate limited": pause and resume later instead of burning retry attempts.
+  if (attempts > 0 && quotaHits === attempts) throw new ProviderQuotaError(quotaWait);
   throw new Error(lastFailure);
+}
+
+type MissionEventKind = "planned" | "step_started" | "tool_run" | "step_saved" | "steering_applied" | "quota_paused" | "verified" | "completed" | "failed" | "cancelled";
+
+/** Best-effort timeline write: a missing table or a transient error must never break the mission itself. */
+async function logEvent(job: { id: string; user_id: string }, kind: MissionEventKind, stepIndex: number | null, detail: Record<string, unknown> = {}) {
+  try {
+    await getSupabaseAdmin().from("mission_events").insert({ mission_id: job.id, user_id: job.user_id, step_index: stepIndex, kind, detail });
+  } catch (error) {
+    console.warn("[mission-worker:event]", error instanceof Error ? error.message : "unknown error");
+  }
 }
 
 function parsePlan(raw: string): MissionStep[] {
@@ -133,14 +163,49 @@ function compileResult(results: StepResult[]): string {
   return joined.length > 48_000 ? `${joined.slice(0, 47_500)}\n\n[Output shortened to fit the mission result limit.]` : joined;
 }
 
-async function processClaimedJob(job: MissionJob) {
+type Admin = ReturnType<typeof getSupabaseAdmin>;
+
+async function loadPendingSteering(admin: Admin, missionId: string): Promise<Array<{ id: number; message: string }>> {
+  try {
+    const { data } = await admin.from("mission_steering").select("id,message").eq("mission_id", missionId).is("applied_at", null).order("id", { ascending: true }).limit(5);
+    return Array.isArray(data) ? data.map((row) => ({ id: Number(row.id), message: String(row.message).slice(0, 1500) })) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function markSteeringApplied(admin: Admin, ids: number[], step: number) {
+  if (ids.length === 0) return;
+  try {
+    await admin.from("mission_steering").update({ applied_at: new Date().toISOString(), applied_step: step }).in("id", ids).is("applied_at", null);
+  } catch (error) {
+    console.warn("[mission-worker:steering]", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
+async function persistToolRuns(job: MissionJob, stepIndex: number, runs: Array<{ name: string; argsHash: string; status: string; failed: boolean; summary: string; durationMs: number }>) {
+  if (runs.length === 0) return;
+  try {
+    await getSupabaseAdmin().from("mission_tool_runs").insert(runs.map((run) => ({
+      mission_id: job.id, user_id: job.user_id, step_index: stepIndex, tool_name: run.name.slice(0, 80),
+      args_hash: run.argsHash.slice(0, 64), status: run.status, failed: run.failed,
+      summary: run.summary.slice(0, 400), duration_ms: Math.max(0, Math.round(run.durationMs)),
+    })));
+    await logEvent(job, "tool_run", stepIndex, { tools: runs.map((run) => ({ name: run.name, failed: run.failed })) });
+  } catch (error) {
+    console.warn("[mission-worker:tool-ledger]", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
+async function processClaimedJob(job: MissionJob, startedAt: number) {
   const admin = getSupabaseAdmin();
 
   if (!Array.isArray(job.plan) || job.plan.length === 0) {
     const rawPlan = await callModel(
-      "You are KYVORIX Mission Planner. Convert the user's request into a safe, practical, self-contained work plan. You do not have live browsing, repository access, shell access, or external write tools in this worker. Never plan steps that pretend those tools exist. The plan must include a final quality review step. Return only a JSON array of 3 to 5 objects, each with string keys title and instruction. Keep instructions concise and make each step produce a useful deliverable.",
+      "You are KYVORIX Mission Planner. Convert the user's request into a safe, practical, self-contained work plan. During execution each step may use read-only tools (the user\'s connected GitHub repositories, web search and page reading, public docs) when they are available; there is no shell, no test runner, no deployment and no write access. Plan research and reading steps only when they help, and never plan steps that run code, run tests, deploy or modify anything. The plan must include a final quality review step. Return only a JSON array of 3 to 5 objects, each with string keys title and instruction. Keep instructions concise and make each step produce a useful deliverable.",
       `Mission title: ${job.title}\n\nUser request:\n${job.prompt}\n\nReturn only the JSON array.`,
-      1000
+      1000,
+      startedAt
     );
     const plan = parsePlan(rawPlan);
     const { data, error } = await admin
@@ -175,6 +240,7 @@ async function processClaimedJob(job: MissionJob) {
       }).eq("id", job.id).eq("lease_token", job.lease_token).eq("cancel_requested", true);
       return { processed: true, outcome: "cancelled" };
     }
+    await logEvent(job, "planned", null, { steps: plan.map((item) => item.title) });
     return { processed: true, outcome: "planned", stepCount: plan.length };
   }
 
@@ -192,6 +258,7 @@ async function processClaimedJob(job: MissionJob) {
       updated_at: new Date().toISOString(),
     }).eq("id", job.id).eq("lease_token", job.lease_token).eq("status", "running");
     if (error) throw new Error("Could not finalize the mission.");
+    await logEvent(job, "completed", null, { evidenceLevel: verification.evidenceLevel, status: verification.status });
     return { processed: true, outcome: "completed" };
   }
 
@@ -202,11 +269,38 @@ async function processClaimedJob(job: MissionJob) {
     .join("\n\n")
     .slice(-11_000);
 
-  const output = await callModel(
-    "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. Work only from the user request, plan, and supplied prior results. Be useful, specific, and honest about uncertainty. Do not claim to browse the live web, inspect a repository, run code/tests, modify files, deploy software, or take other external actions. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions.",
-    `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}\n\nReturn the deliverable for this step only; do not repeat the full previous output.`,
-    1800
-  );
+  // Steering: instructions the user added while the mission runs are applied here, at a safe step boundary.
+  const steering = await loadPendingSteering(admin, job.id);
+  const steeringText = steering.length > 0
+    ? `\n\nUser steering received during this mission (follow it for this and later steps, it overrides conflicting plan details):\n${steering.map((item) => `- ${item.message}`).join("\n")}`
+    : "";
+
+  const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions.";
+  const prompt = `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}${steeringText}\n\nReturn the deliverable for this step only; do not repeat the full previous output.`;
+  await logEvent(job, "step_started", job.current_step, { title: step.title, steering: steering.length });
+
+  let output = "";
+  let toolRuns: StoredToolRun[] = [];
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new Error("The server-side AI provider is not configured.");
+  try {
+    const budget = Math.min(MISSION_TOOL_STEP_BUDGET_MS, remainingBudgetMs(startedAt));
+    const toolStep = await runMissionToolStep({
+      apiKey, modelId: MODEL_CANDIDATES[0], system, prompt, userId: job.user_id, maxSteps: 4, totalMs: budget,
+    });
+    output = toolStep.text;
+    toolRuns = toolStep.runs.map((run) => ({ name: run.name, failed: run.failed, status: run.status, summary: run.summary.slice(0, 300) }));
+    await persistToolRuns(job, job.current_step, toolStep.runs);
+  } catch (error) {
+    if (error instanceof ProviderQuotaError) throw error;
+    console.warn("[mission-worker:tool-step]", error instanceof Error ? error.message : "unknown error");
+  }
+  if (output.trim().length < 40) {
+    // The tool-using attempt produced nothing usable (timeout, model without tool support): fall back to a plain
+    // model call inside the remaining budget. The step is then honestly recorded with zero tool runs.
+    toolRuns = [];
+    output = await callModel(system, prompt, 1800, startedAt);
+  }
 
   if (output.trim().length < 40) throw new Error("The AI response was too short to save as a useful step result.");
   const previous = Array.isArray(job.step_results) ? job.step_results : [];
@@ -214,7 +308,8 @@ async function processClaimedJob(job: MissionJob) {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
     completedAt: new Date().toISOString(),
-    evidence: stepEvidence(previous.length + 1, { title: step.title, output }),
+    evidence: stepEvidence(previous.length + 1, { title: step.title, output, toolRuns }),
+    toolRuns,
   }];
   const isFinal = job.current_step + 1 >= job.plan.length;
   const finalResult = isFinal ? compileResult(nextResults) : null;
@@ -256,6 +351,10 @@ async function processClaimedJob(job: MissionJob) {
     }).eq("id", job.id).eq("lease_token", job.lease_token).eq("cancel_requested", true);
     return { processed: true, outcome: "cancelled" };
   }
+  await markSteeringApplied(admin, steering.map((item) => item.id), job.current_step);
+  if (steering.length > 0) await logEvent(job, "steering_applied", job.current_step, { count: steering.length });
+  await logEvent(job, "step_saved", job.current_step, { title: step.title, chars: output.length, toolCalls: toolRuns.length, toolFailures: toolRuns.filter((run) => run.failed).length });
+  if (isFinal) await logEvent(job, "completed", null, { evidenceLevel: verification.evidenceLevel, status: verification.status });
   return { processed: true, outcome: isFinal ? "completed" : "step_saved", step: job.current_step + 1 };
 }
 
@@ -282,7 +381,7 @@ async function handleWorker(req: NextRequest) {
 
   try {
     const admin = getSupabaseAdmin();
-    const { data, error } = await admin.rpc("claim_mission_job", { p_lease_seconds: 90 });
+    const { data, error } = await admin.rpc("claim_mission_job", { p_lease_seconds: MISSION_LEASE_SECONDS });
     if (error) {
       console.error("[mission-worker:claim]", error.message);
       return jsonError("The durable mission queue is not ready.", 503);
@@ -291,10 +390,19 @@ async function handleWorker(req: NextRequest) {
     const job = (Array.isArray(data) ? data[0] : data) as MissionJob | null;
     if (!job) return NextResponse.json({ ok: true, claimed: false }, { headers: { "Cache-Control": "no-store" } });
 
+    const startedAt = Date.now();
     try {
-      const outcome = await processClaimedJob(job);
+      const outcome = await processClaimedJob(job, startedAt);
       return NextResponse.json({ ok: true, claimed: true, jobId: job.id, ...outcome }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
+      if (error instanceof ProviderQuotaError) {
+        const { data: paused, error: pauseError } = await admin.rpc("pause_mission_for_quota", {
+          p_job_id: job.id, p_lease_token: job.lease_token, p_retry_seconds: error.retryAfterSeconds,
+        });
+        if (pauseError) console.error("[mission-worker:quota-pause]", pauseError.message);
+        if (paused) await logEvent(job, "quota_paused", job.current_step, { retryAfterSeconds: error.retryAfterSeconds });
+        return NextResponse.json({ ok: true, claimed: true, jobId: job.id, outcome: paused ? "waiting_for_quota" : "lease_lost" }, { headers: { "Cache-Control": "no-store" } });
+      }
       const message = error instanceof Error ? error.message : "Mission step failed unexpectedly.";
       const { data: recorded, error: recordError } = await admin.rpc("record_mission_failure", {
         p_job_id: job.id,

@@ -36,7 +36,19 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       return jsonError("Mission details are temporarily unavailable.", 503);
     }
     if (!data) return jsonError("Mission not found.", 404);
-    return NextResponse.json({ mission: data }, { headers: { "Cache-Control": "no-store" } });
+    // Durable timeline + tool ledger (owner-scoped). Missing tables (migration 022 not applied yet) just yield empty lists.
+    const admin = getSupabaseAdmin();
+    const [events, toolRuns, steering] = await Promise.all([
+      admin.from("mission_events").select("id,step_index,kind,detail,created_at").eq("mission_id", id).eq("user_id", auth.user.id).order("id", { ascending: false }).limit(60),
+      admin.from("mission_tool_runs").select("id,step_index,tool_name,status,failed,summary,duration_ms,created_at").eq("mission_id", id).eq("user_id", auth.user.id).order("id", { ascending: false }).limit(60),
+      admin.from("mission_steering").select("id,mode,message,applied_at,applied_step,created_at").eq("mission_id", id).eq("user_id", auth.user.id).order("id", { ascending: false }).limit(20),
+    ]);
+    return NextResponse.json({
+      mission: data,
+      events: events.error ? [] : (events.data ?? []).reverse(),
+      toolRuns: toolRuns.error ? [] : (toolRuns.data ?? []).reverse(),
+      steering: steering.error ? [] : (steering.data ?? []).reverse(),
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[missions:read]", error instanceof Error ? error.message : "unknown error");
     return jsonError("Mission service is not configured yet.", 503);
@@ -49,12 +61,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const id = await getMissionId(context);
   if (!id) return jsonError("Mission not found.", 404);
 
-  let body: { action?: unknown };
+  let body: { action?: unknown; message?: unknown };
   try {
     body = await req.json();
   } catch {
     return jsonError("Invalid mission action.", 400);
   }
+  if (body.action === "steer" || body.action === "follow_up") return queueSteering(auth.user.id, id, body.action, body.message);
   if (body.action !== "cancel") return jsonError("Unsupported mission action.", 400);
 
   try {
@@ -76,7 +89,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ status: mission.status }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const queued = mission.status === "queued" || mission.status === "retry_wait";
+    const queued = mission.status === "queued" || mission.status === "retry_wait" || mission.status === "waiting_for_quota";
     const { data, error } = await admin
       .from("mission_jobs")
       .update({
@@ -87,7 +100,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       })
       .eq("id", id)
       .eq("user_id", auth.user.id)
-      .in("status", ["queued", "running", "retry_wait"])
+      .in("status", ["queued", "running", "retry_wait", "waiting_for_quota"])
       .select("id,status,cancel_requested")
       .maybeSingle();
 
@@ -100,6 +113,38 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ status: data.status, cancelRequested: data.cancel_requested }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[missions:cancel]", error instanceof Error ? error.message : "unknown error");
+    return jsonError("Mission service is not configured yet.", 503);
+  }
+}
+
+const MAX_PENDING_STEERING = 5;
+
+/** Adds a steering / follow-up instruction. It is applied by the worker at the next step boundary, never mid-call. */
+async function queueSteering(userId: string, missionId: string, mode: "steer" | "follow_up", rawMessage: unknown) {
+  const message = typeof rawMessage === "string" ? rawMessage.replace(/\u0000/g, "").trim() : "";
+  if (message.length < 1 || message.length > 1500) return jsonError("Write between 1 and 1500 characters.", 400);
+  try {
+    const admin = getSupabaseAdmin();
+    const { data: mission, error: readError } = await admin
+      .from("mission_jobs").select("id,status,cancel_requested").eq("id", missionId).eq("user_id", userId).maybeSingle();
+    if (readError) return jsonError("Could not read this mission.", 503);
+    if (!mission) return jsonError("Mission not found.", 404);
+    if (mission.cancel_requested || !["queued", "running", "retry_wait", "waiting_for_quota"].includes(mission.status)) {
+      return jsonError("This mission is no longer running, so it cannot be steered.", 409);
+    }
+    const { count, error: countError } = await admin
+      .from("mission_steering").select("id", { count: "exact", head: true }).eq("mission_id", missionId).is("applied_at", null);
+    if (countError) return jsonError("Steering is not available yet.", 503);
+    if ((count ?? 0) >= MAX_PENDING_STEERING) return jsonError("Too many pending instructions. Wait for the next step to apply them.", 429);
+    const { data, error } = await admin
+      .from("mission_steering").insert({ mission_id: missionId, user_id: userId, mode, message }).select("id,mode,created_at").single();
+    if (error) {
+      console.error("[missions:steer]", error.message);
+      return jsonError("Could not save this instruction.", 503);
+    }
+    return NextResponse.json({ steering: data, appliesAt: "next step boundary" }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("[missions:steer]", error instanceof Error ? error.message : "unknown error");
     return jsonError("Mission service is not configured yet.", 503);
   }
 }
