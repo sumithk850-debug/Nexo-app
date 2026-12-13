@@ -1760,6 +1760,7 @@ Structure your review with clear sections and use code examples where helpful.`;
             }
             await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
             intelligenceReservationId = null;
+          }
           usageRecorded = true;
         };
         finalizeCancelledUsage = persistTokenUsage;
