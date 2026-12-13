@@ -15,6 +15,33 @@ create index if not exists kyvorix_ai_usage_reservations_expiry_idx
   on public.kyvorix_ai_usage_reservations (expires_at)
   where status = 'reserved';
 
+create or replace function public.kyvorix_claim_guest_ai_usage(p_guest_owner_key text,p_user_id uuid,p_session_id text)
+returns boolean language plpgsql security definer set search_path=public,pg_temp as $claim$
+declare v_user_owner_key text; v_date date := (timezone('utc',now()))::date; v_guest public.kyvorix_daily_ai_usage%rowtype;
+begin
+  if p_guest_owner_key is null or p_user_id is null or p_session_id is null or p_guest_owner_key not like 'guest:%' then raise exception 'Invalid guest usage claim'; end if;
+  v_user_owner_key := 'user:' || p_user_id::text;
+  select * into v_guest from public.kyvorix_daily_ai_usage where owner_key=p_guest_owner_key and usage_date=v_date for update;
+  if not found then return false; end if;
+  insert into public.kyvorix_daily_ai_usage(owner_key,user_id,session_id,usage_date)
+  values(v_user_owner_key,p_user_id,p_session_id,v_date) on conflict(owner_key,usage_date) do nothing;
+  update public.kyvorix_daily_ai_usage u set
+    low_tokens=u.low_tokens+v_guest.low_tokens,
+    medium_tokens=u.medium_tokens+v_guest.medium_tokens,
+    max_tokens=u.max_tokens+v_guest.max_tokens,
+    reserved_tokens=u.reserved_tokens+v_guest.reserved_tokens,
+    reserved_low_medium_tokens=u.reserved_low_medium_tokens+v_guest.reserved_low_medium_tokens,
+    reserved_max_tokens=u.reserved_max_tokens+v_guest.reserved_max_tokens,
+    request_count=u.request_count+v_guest.request_count,
+    user_id=p_user_id,session_id=p_session_id,updated_at=now()
+  where u.owner_key=v_user_owner_key and u.usage_date=v_date;
+  update public.kyvorix_ai_usage_reservations r set owner_key=v_user_owner_key
+  where r.owner_key=p_guest_owner_key and r.usage_date=v_date and r.status='reserved';
+  delete from public.kyvorix_daily_ai_usage where owner_key=p_guest_owner_key and usage_date=v_date;
+  return true;
+end; $claim$;
+revoke all on function public.kyvorix_claim_guest_ai_usage(text,uuid,text) from public,anon,authenticated;
+grant execute on function public.kyvorix_claim_guest_ai_usage(text,uuid,text) to service_role;
 create or replace function public.kyvorix_stage_ai_token_usage(p_reservation_id uuid,p_actual_tokens bigint)
 returns boolean language plpgsql security definer set search_path=public,pg_temp as $stage$
 declare v_status text; v_actual bigint;
