@@ -83,7 +83,7 @@ const migration = readFileSync("migrations/023_mission_task_graph.sql", "utf8");
 for (const needle of ["mission_tasks", "mission_checkpoints", "primary key (mission_id, step_index)", "enable row level security"]) assert.ok(migration.includes(needle), `migration 023 must define ${needle}`);
 assert.ok(!/grant (insert|update|delete)[^;]*to authenticated/i.test(migration));
 const chat = readFileSync("app/api/chat/route.ts", "utf8");
-assert.ok(chat.includes("guestNetworkSessionKey(req)") && chat.includes("GUEST_NETWORK_LIMIT_MULTIPLIER") && chat.includes("fails open") || chat.includes("Failing open"), "chat route must apply the guest network limit");
+assert.ok(chat.includes("guestNetworkSessionKey(req)") && chat.includes("GUEST_NETWORK_LIMIT_MULTIPLIER") && chat.includes('console.warn("[chat:guest-network-limit]"'), "chat route must apply the guest network limit and fail open safely");
 const sdk = readFileSync("lib/agentSdk.server.ts", "utf8");
 assert.ok(sdk.includes("shouldDeferTools") && sdk.includes("toolSearch") && sdk.includes('KYVORIX_SDK_TOOL_SEARCH === "1"'));
 const ui = readFileSync("components/MissionCenter.tsx", "utf8");
