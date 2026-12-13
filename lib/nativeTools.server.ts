@@ -103,7 +103,7 @@ import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
 import { mapWithConcurrency, selectToolCatalog } from "@/lib/agentIntelligence";
 import { estimateTokens } from "@/lib/rateLimits.server";
-import { resolveTokenUsage } from "@/lib/tokenAccounting";
+import { requireProviderUsage } from "@/lib/tokenAccounting";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
 export type NativeToolProvider = "openrouter" | "gemini" | "groq";
@@ -934,13 +934,13 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const toolInputText = useGemini
         ? toolSystemPrompt + "\\n" + geminiContents.map((item) => JSON.stringify(item)).join("\\n")
         : openMessages.map((item) => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\\n");
-      const toolInputEstimate = estimateTokens(toolInputText);
+
       if (input.usageMode && input.sessionId) {
         const reservation = await reserveIntelligenceTokens({
           userId: input.userId ?? null,
           sessionId: input.sessionId,
           mode: input.usageMode,
-          estimatedTokens: toolInputEstimate + (input.maxCompletionTokens ?? 1200),
+          estimatedTokens: input.maxCompletionTokens ?? 1200,
           ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
         });
         if (!reservation.allowed || !reservation.reservation) {
@@ -969,9 +969,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
       if (usageReservationId) {
         const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
-        const usage = resolveTokenUsage(payload, providerName, toolInputText);
-        const actualTokens = usage.usage?.totalTokens ?? usage.fallbackTokens;
-        await finalizeIntelligenceTokens(usageReservationId, actualTokens);
+        const usage = requireProviderUsage(payload, providerName);
+        await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
       }
 
       // The model's first planning response may include the summary alongside
