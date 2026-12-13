@@ -22,6 +22,7 @@ import {
   recordTokenUsage,
 } from "@/lib/rateLimits.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
+import { getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
@@ -1307,7 +1308,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       fallbackModels: config.fallbackModels,
       usageMode: isCoderMode ? undefined : requestIntelligenceMode,
       sessionId,
-      dailyTokenLimit: requestIntelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT,
+      dailyTokenLimit: requestIntelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
       maxCompletionTokens: isCoderMode ? 1200 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000,
       systemPrompt,
@@ -1368,7 +1369,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     let intelligenceReservationId: string | null = null;
     let requestOutputTokenLimit = outputTokenLimit;
     if (!isCoderMode) {
-      const dailyLimit = intelligenceMode === "max" ? 1_000_000_000 : FREE_DAILY_TOKEN_LIMIT;
+      const dailyLimit = intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT;
       const currentUsage = await getIntelligenceUsage(userId ?? null, sessionId);
       const remainingForMode = intelligenceMode === "max"
         ? Math.max(0, dailyLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
