@@ -1340,7 +1340,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         userId: userId ?? null,
         sessionId,
         mode: requestIntelligenceMode,
-        estimatedTokens: requestTokenBudget,
+        reservedTokens: requestTokenBudget,
         ...(requestIntelligenceMode === "max" ? { dailyLimit: dailyIntelligenceLimit } : {}),
       });
       if (!requestReservation.allowed || !requestReservation.reservation) {
