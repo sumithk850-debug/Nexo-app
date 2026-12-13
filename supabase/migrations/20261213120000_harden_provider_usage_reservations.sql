@@ -36,7 +36,7 @@ begin
     user_id=p_user_id,session_id=p_session_id,updated_at=now()
   where u.owner_key=v_user_owner_key and u.usage_date=v_date;
   update public.kyvorix_ai_usage_reservations r set owner_key=v_user_owner_key
-  where r.owner_key=p_guest_owner_key and r.usage_date=v_date and r.status='reserved';
+  where r.owner_key=p_guest_owner_key and r.usage_date=v_date;
   delete from public.kyvorix_daily_ai_usage where owner_key=p_guest_owner_key and usage_date=v_date;
   return true;
 end; $claim$;
