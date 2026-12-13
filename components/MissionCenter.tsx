@@ -280,7 +280,7 @@ export function MissionCenter() {
               <div className="mt-1 text-right text-xs text-ink-muted">{prompt.length.toLocaleString()} / 12,000</div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-xs leading-5 text-ink-muted">This worker currently produces AI deliverables from the supplied context. It does not browse live websites, run repository tests, or deploy changes.</p>
+              <p className="max-w-xl text-xs leading-5 text-ink-muted">Each step can use read-only tools (your connected GitHub repositories, web search and page reading). It cannot run commands or tests, change files, or deploy.</p>
               <button
                 type="submit"
                 disabled={!prompt.trim() || submitting}
