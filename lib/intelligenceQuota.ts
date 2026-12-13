@@ -9,7 +9,7 @@ export type PaidIntelligencePlan = keyof typeof MAX_DAILY_TOKEN_LIMITS;
 
 export function getMaxDailyTokenLimit(plan: string | null | undefined): number {
   const normalized = (plan ?? "").trim().toLowerCase();
-  return normalized in MAX_DAILY_TOKEN_LIMITS
+  return Object.prototype.hasOwnProperty.call(MAX_DAILY_TOKEN_LIMITS, normalized)
     ? MAX_DAILY_TOKEN_LIMITS[normalized as PaidIntelligencePlan]
     : 0;
 }
