@@ -967,13 +967,15 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         break;
       }
       logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
-      const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
-      const usage = requireProviderUsage(payload, providerName);
-      if (input.usageReservationManagedExternally) {
-        accumulatedProviderTokens += usage.totalTokens;
-        input.onProviderUsage?.(usage.totalTokens);
-      } else if (usageReservationId) {
-        await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
+      if (input.usageReservationManagedExternally || usageReservationId) {
+        const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
+        const usage = requireProviderUsage(payload, providerName);
+        if (input.usageReservationManagedExternally) {
+          accumulatedProviderTokens += usage.totalTokens;
+          input.onProviderUsage?.(usage.totalTokens);
+        } else if (usageReservationId) {
+          await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
+        }
       }
 
       // The model's first planning response may include the summary alongside
