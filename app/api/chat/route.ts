@@ -660,7 +660,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
     const {
       isCoderMode, coderModel, requestedCraftV5, requestedLockedCoderModel,
-      activeCoderModel, usesCoderBudget,
+      activeCoderModel,
     } = routing;
     const activePersona = body.persona as string | undefined;
     if (requestedCraftV5) {
@@ -717,7 +717,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // Non-Coder chat keeps its message-rate guard. Coder and Craft V5 are
     // protected by the unified, provider-actual 15,000-token reservation below.
     let coderRemainingTokens: number | undefined;
-    if (sessionId && !usesCoderBudget) {
+    if (sessionId && !isCoderMode) {
       const { allowed } = await checkRateLimit(sessionId);
       if (!allowed) {
         return new Response(
@@ -1371,7 +1371,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       isSupabaseQuestion ? 0.2 : 1.0;
 
     const outputTokenLimit =
-      usesCoderBudget &&
+      isCoderMode &&
       coderRemainingTokens !== undefined
         ? Math.max(
             1,
@@ -1678,11 +1678,11 @@ Structure your review with clear sections and use code examples where helpful.`;
       if (!isAutomaticContinuation) {
         await incrementRateLimit(
           sessionId,
-          usesCoderBudget
+          isCoderMode
         );
         const networkKey = !userId ? guestNetworkSessionKey(req) : null;
         if (networkKey) {
-          await incrementRateLimit(networkKey, usesCoderBudget).catch((error) => {
+          await incrementRateLimit(networkKey, isCoderMode).catch((error) => {
             console.warn("[chat:guest-network-count]", error instanceof Error ? error.message : "unknown error");
           });
         }
