@@ -86,7 +86,7 @@ assert(chatRouting.includes('!isCoderMode && input.modelId === "craft-v3"'), "Th
 assert(chatRoute.includes("This Craft model is locked until the Kyvorix Pro plan is available."), "Paid-model response must explain the Pro requirement");
 assert(chatRouting.includes('coderModel === "craft-v3-lite"'), "Craft V3 Lite must use its dedicated Coder Agent route");
 assert(chatRoute.includes('activeCoderModel === "craft-v5"'), "Craft V5 selection must remain explicit and server-side");
-assert(chatRoute.includes("Math.min(1_000, estimateTokens(lastUserMessage?.content ?? \"\") + 512)"), "Craft V5 reservation must fit the 1,000-token daily allowance");
+assert(chatRoute.includes('const quotaMode: IntelligenceMode = isCoderMode ? "coder"') && chatRoute.includes("CODER_DAILY_TOKEN_LIMIT"), "Craft V5 must use the shared 15,000-token Coder reservation");
 assert(chatPage.includes("proposalId: proposalData.proposalId"), "GitHub writes must continue through the server-approved proposal flow");
 
 {
