@@ -15,6 +15,20 @@ create index if not exists kyvorix_ai_usage_reservations_expiry_idx
   on public.kyvorix_ai_usage_reservations (expires_at)
   where status = 'reserved';
 
+create or replace function public.kyvorix_stage_ai_token_usage(p_reservation_id uuid,p_actual_tokens bigint)
+returns boolean language plpgsql security definer set search_path=public,pg_temp as $
+declare v_status text; v_actual bigint;
+begin
+  if p_reservation_id is null or p_actual_tokens is null or p_actual_tokens < 0 then raise exception 'Invalid staged token usage'; end if;
+  select r.status,r.actual_tokens into v_status,v_actual from public.kyvorix_ai_usage_reservations r where r.id=p_reservation_id for update;
+  if not found then return false; end if;
+  if v_status <> 'reserved' then return v_status='completed' and v_actual=p_actual_tokens; end if;
+  if v_actual is not null and v_actual <> p_actual_tokens then raise exception 'Conflicting token usage already staged for reservation'; end if;
+  update public.kyvorix_ai_usage_reservations set actual_tokens=p_actual_tokens where id=p_reservation_id and status='reserved';
+  return true;
+end; $;
+revoke all on function public.kyvorix_stage_ai_token_usage(uuid,bigint) from public,anon,authenticated;
+grant execute on function public.kyvorix_stage_ai_token_usage(uuid,bigint) to service_role;
 create or replace function public.kyvorix_expire_ai_token_reservations(
   p_owner_key text default null,
   p_batch_size integer default 500
@@ -29,28 +43,40 @@ declare
   v_count integer := 0;
 begin
   for v_row in
-    select r.id,r.owner_key,r.usage_date,r.mode,r.reserved_tokens
+    select r.id,r.owner_key,r.usage_date,r.mode,r.reserved_tokens,r.actual_tokens
     from public.kyvorix_ai_usage_reservations r
     where r.status='reserved'
-      and r.expires_at <= now()
+      and (r.expires_at <= now() or r.actual_tokens is not null)
       and (p_owner_key is null or r.owner_key=p_owner_key)
     order by r.expires_at
     limit least(greatest(coalesce(p_batch_size,500),1),5000)
     for update skip locked
   loop
-    update public.kyvorix_ai_usage_reservations
+    if v_row.actual_tokens is not null then
+      update public.kyvorix_daily_ai_usage u
+      set reserved_tokens=greatest(0,u.reserved_tokens-v_row.reserved_tokens),
+          reserved_low_medium_tokens=greatest(0,u.reserved_low_medium_tokens-case when v_row.mode in ('low','medium') then v_row.reserved_tokens else 0 end),
+          reserved_max_tokens=greatest(0,u.reserved_max_tokens-case when v_row.mode='max' then v_row.reserved_tokens else 0 end),
+          low_tokens=u.low_tokens+case when v_row.mode='low' then v_row.actual_tokens else 0 end,
+          medium_tokens=u.medium_tokens+case when v_row.mode='medium' then v_row.actual_tokens else 0 end,
+          max_tokens=u.max_tokens+case when v_row.mode='max' then v_row.actual_tokens else 0 end,
+          updated_at=now()
+      where u.owner_key=v_row.owner_key and u.usage_date=v_row.usage_date;
+      update public.kyvorix_ai_usage_reservations
+      set status='completed',overage_tokens=greatest(0,v_row.actual_tokens-v_row.reserved_tokens),finalized_at=now()
+      where id=v_row.id and status='reserved';
+    else
+      update public.kyvorix_ai_usage_reservations
       set status='released',actual_tokens=null,finalized_at=now()
       where id=v_row.id and status='reserved';
-
-    if found then
       update public.kyvorix_daily_ai_usage u
       set reserved_tokens=greatest(0,u.reserved_tokens-v_row.reserved_tokens),
           reserved_low_medium_tokens=greatest(0,u.reserved_low_medium_tokens-case when v_row.mode in ('low','medium') then v_row.reserved_tokens else 0 end),
           reserved_max_tokens=greatest(0,u.reserved_max_tokens-case when v_row.mode='max' then v_row.reserved_tokens else 0 end),
           updated_at=now()
       where u.owner_key=v_row.owner_key and u.usage_date=v_row.usage_date;
-      v_count := v_count + 1;
     end if;
+    v_count := v_count + 1;
   end loop;
   return v_count;
 end;
