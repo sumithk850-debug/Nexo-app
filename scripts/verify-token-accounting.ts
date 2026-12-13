@@ -30,5 +30,7 @@ const route = readFileSync("app/api/chat/route.ts", "utf8");
 assert.match(route, /usageReservationManagedExternally: !isCoderMode/);
 assert.match(route, /providerActualTokens \+ nativeToolActualTokens/);
 assert.doesNotMatch(route, /fallbackActual/);
+assert.match(route, /maxOutputTokens: requestOutputTokenLimit/);
+assert.match(route, /max_tokens: requestOutputTokenLimit/);
 assert.ok(route.indexOf("requestReservation") < route.indexOf("await runNativeToolLoop("), "One parent reservation must be created before native tool rounds.");
 console.log("Provider token accounting and lifecycle source checks passed.");
