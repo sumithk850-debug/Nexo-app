@@ -82,13 +82,31 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const supabase = getSupabaseAdmin();
   const ownerKey = buildOwnerKey(userId, sessionId);
   const today = new Date().toISOString().slice(0, 10);
-  const { data, error } = await supabase
-    .from("kyvorix_daily_ai_usage")
-    .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,request_count,usage_date")
-    .eq("owner_key", ownerKey)
-    .eq("usage_date", today)
-    .maybeSingle();
+
+  // Expire abandoned reservations before presenting quota or allowing a new turn.
+  const { error: expiryError } = await supabase.rpc("kyvorix_expire_ai_token_reservations", {
+    p_owner_key: ownerKey,
+    p_batch_size: 500,
+  });
+  if (expiryError) throw new Error(`Unable to recover expired token reservations: ${expiryError.message}`);
+
+  const [{ data, error }, { data: activeReservations, error: reservationError }] = await Promise.all([
+    supabase
+      .from("kyvorix_daily_ai_usage")
+      .select("low_tokens,medium_tokens,max_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,request_count,usage_date")
+      .eq("owner_key", ownerKey)
+      .eq("usage_date", today)
+      .maybeSingle(),
+    supabase
+      .from("kyvorix_ai_usage_reservations")
+      .select("mode,reserved_tokens")
+      .eq("owner_key", ownerKey)
+      .eq("usage_date", today)
+      .eq("status", "reserved"),
+  ]);
   if (error) throw new Error(`Unable to read daily AI usage: ${error.message}`);
+  if (reservationError) throw new Error(`Unable to read active token reservations: ${reservationError.message}`);
+
   const resetAt = new Date(Date.UTC(
     Number(today.slice(0, 4)),
     Number(today.slice(5, 7)) - 1,
@@ -97,14 +115,18 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const low = Number(data?.low_tokens ?? 0);
   const medium = Number(data?.medium_tokens ?? 0);
   const max = Number(data?.max_tokens ?? 0);
-  const reserved = Number(data?.reserved_low_medium_tokens ?? 0);
-  const maxReserved = Number(data?.reserved_max_tokens ?? 0);
+  const lowReserved = (activeReservations ?? []).filter((row) => row.mode === "low").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
+  const mediumReserved = (activeReservations ?? []).filter((row) => row.mode === "medium").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
+  const maxReserved = (activeReservations ?? []).filter((row) => row.mode === "max").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
+  const reserved = lowReserved + mediumReserved;
   const used = low + medium;
   return {
     date: today,
     low,
     medium,
     max,
+    lowReserved,
+    mediumReserved,
     maxReserved,
     used,
     reserved,
