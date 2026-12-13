@@ -17,7 +17,7 @@ assert.equal(normalizeProviderUsage(geminiToolOnly, "gemini"), null);
 assert.throws(() => requireProviderUsage(geminiToolOnly, "gemini"), /usage metadata missing/i);
 assert.equal(requireProviderUsage({ usage: { total_tokens: 12 } }, "groq").totalTokens, 12);
 
-const migration = readFileSync("supabase/migrations/20261213120000_harden_provider_usage_reservations.sql", "utf8");
+const migration = readFileSync("supabase/migrations/20261213061349_harden_provider_usage_reservations.sql", "utf8");
 assert.match(migration, /expires_at/);
 assert.match(migration, /kyvorix_expire_ai_token_reservations/);
 assert.match(migration, /kyvorix_claim_guest_ai_usage/);
