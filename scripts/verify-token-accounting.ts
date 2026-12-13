@@ -20,6 +20,9 @@ assert.equal(requireProviderUsage({ usage: { total_tokens: 12 } }, "groq").total
 const migration = readFileSync("supabase/migrations/20261213120000_harden_provider_usage_reservations.sql", "utf8");
 assert.match(migration, /expires_at/);
 assert.match(migration, /kyvorix_expire_ai_token_reservations/);
+assert.match(migration, /kyvorix_claim_guest_ai_usage/);
+assert.match(migration, /kyvorix_stage_ai_token_usage/);
+assert.match(migration, /status<>'reserved'/i);
 assert.match(migration, /overage_tokens/);
 assert.match(migration, /for update skip locked/i);
 assert.match(migration, /p_actual_tokens-v_reservation\.reserved_tokens/);
@@ -27,4 +30,5 @@ const route = readFileSync("app/api/chat/route.ts", "utf8");
 assert.match(route, /usageReservationManagedExternally: !isCoderMode/);
 assert.match(route, /providerActualTokens \+ nativeToolActualTokens/);
 assert.doesNotMatch(route, /fallbackActual/);
+assert.ok(route.indexOf("requestReservation") < route.indexOf("await runNativeToolLoop("), "One parent reservation must be created before native tool rounds.");
 console.log("Provider token accounting and lifecycle source checks passed.");
