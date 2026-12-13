@@ -940,7 +940,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           userId: input.userId ?? null,
           sessionId: input.sessionId,
           mode: input.usageMode,
-          estimatedTokens: input.maxCompletionTokens ?? 1200,
+          reservedTokens: input.maxCompletionTokens ?? 1200,
           ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
         });
         if (!reservation.allowed || !reservation.reservation) {
