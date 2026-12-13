@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
 export type IntelligenceMode = "low" | "medium" | "max";
-export const FREE_DAILY_TOKEN_LIMIT = 18_000;
+import { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
+export { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
 export interface UsageReservation {
   id: string;
