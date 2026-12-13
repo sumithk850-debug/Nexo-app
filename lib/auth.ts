@@ -4,6 +4,7 @@ export interface AuthUser {
   id: string;
   email: string;
   fullName?: string;
+  avatarUrl?: string;
   birthday?: string;
   profilePrompted?: boolean;
   createdAt?: string;
@@ -79,6 +80,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     id: data.user.id, 
     email: data.user.email ?? "",
     fullName: data.user.user_metadata?.full_name ?? data.user.user_metadata?.name,
+    avatarUrl: typeof data.user.user_metadata?.avatar_url === "string" ? data.user.user_metadata.avatar_url : undefined,
     birthday: data.user.user_metadata?.birthday,
     profilePrompted: data.user.user_metadata?.profile_prompted === true,
     createdAt: data.user.created_at,
@@ -93,6 +95,7 @@ export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
         id: session.user.id, 
         email: session.user.email ?? "",
         fullName: session.user.user_metadata?.full_name ?? session.user.user_metadata?.name,
+        avatarUrl: typeof session.user.user_metadata?.avatar_url === "string" ? session.user.user_metadata.avatar_url : undefined,
         birthday: session.user.user_metadata?.birthday,
         profilePrompted: session.user.user_metadata?.profile_prompted === true,
         createdAt: session.user.created_at,
