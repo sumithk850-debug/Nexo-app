@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { X, Brain, ScreenShare, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2, Terminal } from "lucide-react";
+import { X, Brain, ScreenShare, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2, Terminal, Palette, SlidersHorizontal } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { RepoSelector } from "./RepoSelector";
-import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";
+import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";\nimport { applyTheme, getStoredAccent, getStoredTheme, type AccentColor, type Theme } from "@/lib/theme";
 
 interface UserSettings {
   custom_persona: string;
@@ -61,7 +61,7 @@ export function SettingsPanel({
   const [identityLinking, setIdentityLinking] = useState(false);
   const [identityLinkMessage, setIdentityLinkMessage] = useState("");
   const [environmentAccessSaving, setEnvironmentAccessSaving] = useState(false);
-  const [environmentAccessError, setEnvironmentAccessError] = useState("");
+  const [environmentAccessError, setEnvironmentAccessError] = useState("");\n  const [activeCategory, setActiveCategory] = useState<"general" | "ai" | "appearance" | "accounts" | "privacy" | "data">("general");\n  const [theme, setTheme] = useState<Theme>("dark");\n  const [accent, setAccent] = useState<AccentColor>("cyan");\n  const [appearanceSaving, setAppearanceSaving] = useState(false);\n  const [appearanceMessage, setAppearanceMessage] = useState("");
 
   const loadGithubConnection = useCallback(async () => {
     if (!userId) return;
@@ -261,7 +261,7 @@ export function SettingsPanel({
     }
   }
 
-  function handleClearHistory() {
+  function handleAppearancePreview(nextTheme: Theme, nextAccent: AccentColor) {\n    setTheme(nextTheme); setAccent(nextAccent); setAppearanceMessage("");\n    applyTheme(nextTheme, nextAccent);\n  }\n\n  async function handleSaveAppearance() {\n    if (!userId || appearanceSaving) return;\n    setAppearanceSaving(true); setAppearanceMessage("");\n    const { error } = await supabase.auth.updateUser({ data: { theme_preference: theme, accent_color: accent } });\n    if (error) { setAppearanceMessage("Could not sync this appearance preference to your account. The preview remains active on this device."); }\n    else { setAppearanceMessage("Appearance saved to your account."); setSaved(true); setTimeout(() => setSaved(false), 1500); }\n    setAppearanceSaving(false);\n  }\n\n  function handleClearHistory() {
     if (!confirmClear) {
       setConfirmClear(true);
       return;
@@ -283,7 +283,7 @@ export function SettingsPanel({
       onClick={onClose}
     >
       <div
-        className="h-full w-full max-w-sm overflow-y-auto border-l border-edge bg-panel shadow-2xl"
+        className="h-full w-full max-w-3xl overflow-y-auto border-l border-edge bg-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 flex items-center justify-between border-b border-edge bg-panel px-5 py-4">
@@ -293,12 +293,28 @@ export function SettingsPanel({
           </button>
         </div>
 
-        {loading ? (
+        <nav aria-label="Settings categories" className="sticky top-[57px] z-10 grid grid-cols-2 gap-2 border-b border-edge bg-panel/95 px-4 py-3 backdrop-blur sm:grid-cols-3">
+          {([
+            ["general", "General", "Language and response style"],
+            ["ai", "AI Preferences", "Models and intelligent tools"],
+            ["appearance", "Appearance", "Theme and accent colours"],
+            ["accounts", "Connected Accounts", "GitHub and environment access"],
+            ["privacy", "Privacy & Security", "Permissions and privacy"],
+            ["data", "Data & History", "Memory and chat history"],
+          ] as const).map(([id, label, description]) => (
+            <button key={id} type="button" onClick={() => setActiveCategory(id)} aria-pressed={activeCategory === id}
+              className={`rounded-xl border px-3 py-2 text-left transition ${activeCategory === id ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_20px_rgba(0,229,255,0.07)]" : "border-edge bg-void/30 text-ink-muted hover:border-cyan/30 hover:text-ink"}`}>
+              <span className="block text-xs font-semibold">{label}</span>
+              <span className="mt-0.5 hidden text-[10px] opacity-70 sm:block">{description}</span>
+            </button>
+          ))}
+        </nav>
+\n        {loading ? (
           <div className="p-5 text-sm text-ink-muted">Loading…</div>
         ) : (
           <div className="space-y-6 p-5">
             {/* GitHub identity sign-in is separate from repository access. */}
-            <section>
+            <section hidden={activeCategory !== "accounts"}>
               <div className="flex items-center gap-2 text-ink">
                 <Github className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">GitHub Sign-in</h3>
@@ -311,7 +327,7 @@ export function SettingsPanel({
             </section>
 
             {/* GitHub Repository Connection */}
-            <section>
+            <section hidden={activeCategory !== "accounts"}>
               <div className="flex items-center gap-2 text-ink">
                 <Github className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">GitHub</h3>
@@ -351,7 +367,7 @@ export function SettingsPanel({
             </section>
 
             {/* Long-term Memory */}
-            <section className="border-t border-edge pt-5">
+            <section hidden={activeCategory !== "data"} className="border-t border-edge pt-5">
               <div className="flex items-center gap-2 text-ink">
                 <Brain className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">Long-term Memory</h3>
@@ -386,7 +402,7 @@ export function SettingsPanel({
             </section>
 
             {/* Command execution is denied by default and must also be checked server-side. */}
-            <section className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">
+            <section hidden={activeCategory !== "accounts"} className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-2">
                   <Terminal className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
@@ -419,7 +435,7 @@ export function SettingsPanel({
             </section>
 
             {/* Web Search Grounding */}
-            <section className="flex items-center justify-between">
+            <section hidden={activeCategory !== "ai"} className="flex items-center justify-between">
               <div className="flex items-start gap-2">
                 <Globe className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
                 <div>
@@ -443,7 +459,7 @@ export function SettingsPanel({
             </section>
 
             {/* Code Review Mode */}
-            <section className="flex items-center justify-between">
+            <section hidden={activeCategory !== "ai"} className="flex items-center justify-between">
               <div className="flex items-start gap-2">
                 <Code2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
                 <div>
@@ -467,7 +483,7 @@ export function SettingsPanel({
             </section>
 
             {/* Screen Share */}
-            <section className="flex items-center justify-between">
+            <section hidden={activeCategory !== "privacy"} className="flex items-center justify-between">
               <div className="flex items-start gap-2">
                 <ScreenShare className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
                 <div>
@@ -491,7 +507,7 @@ export function SettingsPanel({
             </section>
 
             {/* Response Length */}
-            <section>
+            <section hidden={activeCategory !== "general"}>
               <div className="flex items-center gap-2 text-ink">
                 <MessageSquareText className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">Response Length</h3>
@@ -514,7 +530,7 @@ export function SettingsPanel({
             </section>
 
             {/* Language Preference */}
-            <section>
+            <section hidden={activeCategory !== "general"}>
               <div className="flex items-center gap-2 text-ink">
                 <Languages className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">Language</h3>
@@ -537,7 +553,7 @@ export function SettingsPanel({
             </section>
 
             {/* Default Model */}
-            <section>
+            <section hidden={activeCategory !== "ai"}>
               <div className="flex items-center gap-2 text-ink">
                 <Cpu className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">Default Model</h3>
@@ -555,8 +571,68 @@ export function SettingsPanel({
               </select>
             </section>
 
+            {activeCategory === "appearance" && (
+              <section className="space-y-5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan/25 bg-cyan/10 text-cyan"><Palette className="h-5 w-5" /></span>
+                  <div><h3 className="font-display text-base font-bold text-ink">Appearance</h3><p className="text-xs text-ink-muted">Shape your KYVORIX workspace with a theme and a signature accent.</p></div>
+                </div>
+                <div>
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><SlidersHorizontal className="h-4 w-4 text-cyan" />Workspace theme</div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {([
+                      ["system", "System", "Match your device"],
+                      ["dark", "Dark", "Deep space"],
+                      ["light", "Light", "Clear and bright"],
+                      ["nebula", "Nebula", "Cosmic violet"],
+                      ["emerald", "Emerald", "Fresh green"],
+                      ["matrix", "Matrix", "Classic terminal"],
+                      ["amethyst", "Amethyst", "Rich purple"],
+                      ["slate", "Slate", "Cool blue-grey"],
+                    ] as const).map(([value, label, hint]) => (
+                      <button key={value} type="button" onClick={() => handleAppearancePreview(value, accent)} aria-pressed={theme === value}
+                        className={`rounded-xl border p-3 text-left transition ${theme === value ? "border-cyan bg-cyan/10 shadow-[0_0_18px_rgba(0,229,255,0.08)]" : "border-edge bg-void/30 hover:border-cyan/30"}`}>
+                        <span className="block text-xs font-semibold text-ink">{label}</span><span className="mt-1 block text-[10px] text-ink-muted">{hint}</span>
+                        <span className={`mt-3 block h-1.5 rounded-full ${value === "light" ? "bg-slate-300" : value === "nebula" || value === "amethyst" ? "bg-violet-500" : value === "emerald" ? "bg-emerald-500" : value === "matrix" ? "bg-green-500" : value === "slate" ? "bg-sky-500" : "bg-cyan"}`} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-3 text-sm font-semibold text-ink">Accent colour</div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                    {([
+                      ["cyan", "Cyan", "#00e5ff"],
+                      ["blue", "Blue", "#3b82f6"],
+                      ["purple", "Purple", "#a855f7"],
+                      ["green", "Green", "#10b981"],
+                      ["gold", "Gold", "#eab308"],
+                      ["pink", "Pink", "#ec4899"],
+                    ] as const).map(([value, label, swatch]) => (
+                      <button key={value} type="button" onClick={() => handleAppearancePreview(theme, value)} aria-label={`${label} accent`} aria-pressed={accent === value}
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition ${accent === value ? "border-cyan bg-cyan/10 text-ink" : "border-edge text-ink-muted hover:border-cyan/30"}`}>
+                        <span className="h-4 w-4 rounded-full ring-2 ring-white/10" style={{ backgroundColor: swatch }} />{label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-edge bg-void/40 p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-faint">Live preview</p>
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    <div><p className="text-sm font-bold text-ink">KYVORIX AI</p><p className="text-xs text-ink-muted">Your workspace, your signal.</p></div>
+                    <span className="rounded-lg bg-cyan px-3 py-2 text-xs font-bold text-white">Accent preview</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" onClick={() => handleAppearancePreview("dark", "cyan")} className="rounded-lg border border-edge px-3 py-2 text-xs font-semibold text-ink-muted hover:border-cyan/40">Reset defaults</button>
+                  <button type="button" onClick={handleSaveAppearance} disabled={!userId || appearanceSaving} className="rounded-lg bg-cyan px-4 py-2.5 text-xs font-bold text-white shadow-[0_6px_22px_rgba(0,229,255,0.16)] transition hover:bg-cyan-dim disabled:opacity-50">{appearanceSaving ? "Saving…" : "Save appearance"}</button>
+                </div>
+                {appearanceMessage && <p role="status" className="text-xs text-ink-muted">{appearanceMessage}</p>}
+              </section>
+            )}
+
             {/* Clear History */}
-            <section className="border-t border-edge pt-5">
+            <section hidden={activeCategory !== "data"} className="border-t border-edge pt-5">
               <button
                 onClick={handleClearHistory}
                 className={`flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition ${
