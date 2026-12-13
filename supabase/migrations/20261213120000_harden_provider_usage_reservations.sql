@@ -16,7 +16,7 @@ create index if not exists kyvorix_ai_usage_reservations_expiry_idx
   where status = 'reserved';
 
 create or replace function public.kyvorix_stage_ai_token_usage(p_reservation_id uuid,p_actual_tokens bigint)
-returns boolean language plpgsql security definer set search_path=public,pg_temp as $
+returns boolean language plpgsql security definer set search_path=public,pg_temp as $stage$
 declare v_status text; v_actual bigint;
 begin
   if p_reservation_id is null or p_actual_tokens is null or p_actual_tokens < 0 then raise exception 'Invalid staged token usage'; end if;
@@ -26,7 +26,7 @@ begin
   if v_actual is not null and v_actual <> p_actual_tokens then raise exception 'Conflicting token usage already staged for reservation'; end if;
   update public.kyvorix_ai_usage_reservations set actual_tokens=p_actual_tokens where id=p_reservation_id and status='reserved';
   return true;
-end; $;
+end; $stage$;
 revoke all on function public.kyvorix_stage_ai_token_usage(uuid,bigint) from public,anon,authenticated;
 grant execute on function public.kyvorix_stage_ai_token_usage(uuid,bigint) to service_role;
 create or replace function public.kyvorix_expire_ai_token_reservations(
