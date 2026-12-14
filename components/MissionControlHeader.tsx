@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Activity, AlertCircle, CheckCircle2, Clock3, FileSearch, LoaderCircle, Search, ShieldCheck, Sparkles } from "lucide-react";
 import type { FileAction, SearchingAction } from "@/lib/craftParser";
+import type { ActionEvent } from "@/lib/actionEngine";
+import { getToolDisplayLabel } from "@/lib/toolCallDisplay";
 
 type ApprovalState = "pending" | "approving" | "approved" | "rejected" | "error";
 type AttachmentState = "preparing" | "error" | null;
@@ -16,8 +18,12 @@ export function MissionControlHeader({
   selectedModel,
   activeModelLabel,
   isCoderMode,
+  toolEvents = [],
+  headline = null,
 }: {
   streaming: boolean;
+  toolEvents?: ActionEvent[];
+  headline?: string | null;
   actions: FileAction[];
   searching?: SearchingAction | null;
   attachmentState?: AttachmentState;
@@ -37,6 +43,11 @@ export function MissionControlHeader({
   let StatusIcon = CheckCircle2;
   let statusTone = "text-emerald-300";
   let statusDot = "bg-emerald-400";
+
+  const LIVE_PHASES = new Set(["queued", "running", "verifying"]);
+  const latestTool = toolEvents[toolEvents.length - 1];
+  const runningTool = [...toolEvents].reverse().find((e) => LIVE_PHASES.has(e.phase));
+  const toolLabel = latestTool ? getToolDisplayLabel(latestTool.operation) : "";
 
   if (needsAttention) {
     status = "Needs attention";
@@ -62,6 +73,30 @@ export function MissionControlHeader({
     StatusIcon = LoaderCircle;
     statusTone = "text-cyan";
     statusDot = "bg-cyan";
+  } else if (runningTool) {
+    status = `Running · ${getToolDisplayLabel(runningTool.operation)}`;
+    detail = runningTool.summary || runningTool.target || "Tool is running.";
+    StatusIcon = LoaderCircle;
+    statusTone = "text-cyan";
+    statusDot = "bg-cyan";
+  } else if (streaming && headline) {
+    status = "Working";
+    detail = headline;
+    StatusIcon = LoaderCircle;
+    statusTone = "text-cyan";
+    statusDot = "bg-cyan";
+  } else if (latestTool?.phase === "failed") {
+    status = `Failed · ${toolLabel}`;
+    detail = latestTool.summary || "The last tool call failed.";
+    StatusIcon = AlertCircle;
+    statusTone = "text-rose-300";
+    statusDot = "bg-rose-400";
+  } else if (latestTool?.phase === "succeeded" && !streaming) {
+    status = `Done · ${toolLabel}`;
+    detail = latestTool.summary || "Tool call finished and was verified.";
+    StatusIcon = CheckCircle2;
+    statusTone = "text-emerald-300";
+    statusDot = "bg-emerald-400";
   } else if (streaming && searching) {
     status = "Research in progress";
     detail = searching.queries.slice(0, 2).join(" · ") || "Search activity reported by the app.";
@@ -123,7 +158,7 @@ export function MissionControlHeader({
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[9px] text-ink-muted">
               <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" || applyingApprovedChange ? " animate-pulse" : "")} />
-              <span>{streaming ? "WORKING" : needsAttention ? "ATTENTION" : waitingForApproval ? "APPROVAL" : "STANDBY"}</span>
+              <span>{streaming || runningTool ? "WORKING" : needsAttention ? "ATTENTION" : waitingForApproval ? "APPROVAL" : "STANDBY"}</span>
               <span className="text-ink-faint">·</span><span className="truncate max-w-[112px]">{displayedModel}</span>
             </span>
           </span>

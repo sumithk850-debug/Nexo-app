@@ -2766,6 +2766,8 @@ export default function ChatPage() {
           streaming={isStreaming}
           actions={githubIntegrationEnabled ? activityActions : []}
           searching={activitySearching?.action ?? null}
+          toolEvents={activityEvents}
+          headline={currentTaskSummary}
           attachmentState={attachmentPreparation?.state ?? null}
           approvalState={pendingApproval?.status ?? null}
           selectedModel={selectedModel}
@@ -2813,9 +2815,9 @@ export default function ChatPage() {
                   </div>
                 )}
                 {messages.length === 0 && !attachmentPreparation ? (
-                  <div className="flex min-h-[60vh] flex-col items-center justify-center text-center animate-fade-up">
+                  <div className="flex min-h-[44vh] flex-col items-center justify-center px-1 pt-4 text-center animate-fade-up sm:min-h-[60vh] sm:pt-0">
                     <Signal size="lg" className="mb-8" />
-                    <h1 className="font-display text-4xl font-black tracking-tight text-ink md:text-5xl">
+                    <h1 className="font-display text-[1.9rem] leading-tight font-black tracking-tight text-ink sm:text-4xl md:text-5xl">
                       {isCoderMode ? "What will you build next," : "How can I help you,"} <span className="text-cyan">{firstName}?</span>
                     </h1>
                     <p className="mt-4 max-w-md text-sm font-medium leading-relaxed text-ink-muted">
@@ -2851,22 +2853,22 @@ export default function ChatPage() {
                       </div>
                     )}
                     {!isCoderMode && (
-                      <div aria-label="Quick start prompts" className="mt-8 grid w-full max-w-xl grid-cols-1 gap-3 sm:grid-cols-2">
-                        <button type="button" onClick={() => setInput("Explain this topic clearly and summarize the key takeaways: ")} className="group flex min-h-20 items-center gap-3 rounded-2xl border border-edge bg-panel/60 p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan"><FileText className="h-5 w-5" /></span>
-                          <span><span className="block text-sm font-bold text-ink">Summarize</span><span className="mt-1 block text-xs leading-relaxed text-ink-muted">Get the key points, clearly explained</span></span>
+                      <div aria-label="Quick start prompts" className="mt-6 grid w-full max-w-xl grid-cols-2 gap-2 sm:mt-8 sm:gap-3">
+                        <button type="button" onClick={() => setInput("Explain this topic clearly and summarize the key takeaways: ")} className="group flex min-h-16 items-center gap-2 rounded-2xl border border-edge bg-panel/60 p-3 text-left sm:min-h-20 sm:gap-3 sm:p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan sm:h-10 sm:w-10"><FileText className="h-5 w-5" /></span>
+                          <span><span className="block text-sm font-bold text-ink">Summarize</span><span className="mt-0.5 hidden text-xs leading-relaxed text-ink-muted sm:block">Get the key points, clearly explained</span></span>
                         </button>
-                        <button type="button" onClick={() => setInput("Help me write a clear, polished draft about: ")} className="group flex min-h-20 items-center gap-3 rounded-2xl border border-edge bg-panel/60 p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan"><PenTool className="h-5 w-5" /></span>
-                          <span><span className="block text-sm font-bold text-ink">Write</span><span className="mt-1 block text-xs leading-relaxed text-ink-muted">Draft, rewrite, or polish your ideas</span></span>
+                        <button type="button" onClick={() => setInput("Help me write a clear, polished draft about: ")} className="group flex min-h-16 items-center gap-2 rounded-2xl border border-edge bg-panel/60 p-3 text-left sm:min-h-20 sm:gap-3 sm:p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan sm:h-10 sm:w-10"><PenTool className="h-5 w-5" /></span>
+                          <span><span className="block text-sm font-bold text-ink">Write</span><span className="mt-0.5 hidden text-xs leading-relaxed text-ink-muted sm:block">Draft, rewrite, or polish your ideas</span></span>
                         </button>
-                        <button type="button" onClick={() => setInput("Teach me this concept step by step with simple examples: ")} className="group flex min-h-20 items-center gap-3 rounded-2xl border border-edge bg-panel/60 p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan"><Brain className="h-5 w-5" /></span>
-                          <span><span className="block text-sm font-bold text-ink">Learn</span><span className="mt-1 block text-xs leading-relaxed text-ink-muted">Understand a concept step by step</span></span>
+                        <button type="button" onClick={() => setInput("Teach me this concept step by step with simple examples: ")} className="group flex min-h-16 items-center gap-2 rounded-2xl border border-edge bg-panel/60 p-3 text-left sm:min-h-20 sm:gap-3 sm:p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan sm:h-10 sm:w-10"><Brain className="h-5 w-5" /></span>
+                          <span><span className="block text-sm font-bold text-ink">Learn</span><span className="mt-0.5 hidden text-xs leading-relaxed text-ink-muted sm:block">Understand a concept step by step</span></span>
                         </button>
-                        <button type="button" onClick={() => setInput("Brainstorm creative ideas for: ")} className="group flex min-h-20 items-center gap-3 rounded-2xl border border-edge bg-panel/60 p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan"><Sparkles className="h-5 w-5" /></span>
-                          <span><span className="block text-sm font-bold text-ink">Brainstorm</span><span className="mt-1 block text-xs leading-relaxed text-ink-muted">Explore ideas and creative directions</span></span>
+                        <button type="button" onClick={() => setInput("Brainstorm creative ideas for: ")} className="group flex min-h-16 items-center gap-2 rounded-2xl border border-edge bg-panel/60 p-3 text-left sm:min-h-20 sm:gap-3 sm:p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:bg-panel hover:shadow-[0_8px_24px_rgba(0,229,255,0.07)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/70">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan/20 bg-cyan/10 text-cyan sm:h-10 sm:w-10"><Sparkles className="h-5 w-5" /></span>
+                          <span><span className="block text-sm font-bold text-ink">Brainstorm</span><span className="mt-0.5 hidden text-xs leading-relaxed text-ink-muted sm:block">Explore ideas and creative directions</span></span>
                         </button>
                       </div>
                     )}
