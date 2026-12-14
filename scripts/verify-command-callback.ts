@@ -106,7 +106,7 @@ async function main() {
   assert.equal((await call(JSON.stringify({ jobId: JOB, events: [{ type: "log", text: "x" }] }))).status, 401);
   assert.equal((await call("not json", `Bearer ${TOKEN}`)).status, 400);
   assert.equal((await call("{}", `Bearer ${TOKEN}`, "999999")).status, 413);
-  assert.equal((await call("x".repeat(250_000), `Bearer ${TOKEN}`)).status, 413);
+  assert.equal((await call("x".repeat(750_000), `Bearer ${TOKEN}`)).status, 413);
 
   console.log("Runner callback checks passed: token auth, bounded storage, masking, no probing.");
 }

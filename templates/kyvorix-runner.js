@@ -14,6 +14,8 @@ const userCommand = env.KYVORIX_COMMAND || "";
 const callbackUrl = env.KYVORIX_CALLBACK_URL || "";
 const callbackToken = env.KYVORIX_CALLBACK_TOKEN || "";
 const patchPath = env.KYVORIX_PATCH_PATH || "";
+// Without a custom command, the workflow's "command" input carries the pages for the screenshot task.
+const screenshotPathText = tasks.includes("command") ? "" : userCommand;
 
 // Commands never see the callback credentials or the runner's internal tokens.
 const childEnv = Object.assign({}, env);
@@ -89,7 +91,10 @@ function flush() {
   if (!callbackUrl) return Promise.resolve();
   sending = sending.then(async () => {
     while (queue.length > 0) {
-      const batch = queue.splice(0, 40);
+      // A picture is large, so it is sent alone; everything else is batched as before.
+      let take = 1;
+      if (queue[0].type !== "image") { while (take < 40 && take < queue.length && queue[take].type !== "image") take += 1; }
+      const batch = queue.splice(0, take);
       try {
         const response = await fetch(callbackUrl, {
           method: "POST",
@@ -271,6 +276,160 @@ async function preparePush() {
   return 0;
 }
 
+// ---- screenshots ------------------------------------------------------------------------
+// Starts the app, opens each page in the runner's own Chrome and reports mobile + desktop pictures. Playwright is
+// installed outside the repository, so nothing extra can end up in a push.
+const SHOT_PATH = /^\/(?!\/)[A-Za-z0-9._~\-\/%]{0,120}(\?[A-Za-z0-9._~\-=&%]{0,100})?$/;
+const SHOT_PORTS = [3100, 3000, 5173, 4173, 8080, 8000, 4321];
+const SHOT_VIEWPORTS = [
+  { name: "mobile", width: 412, height: 915, mobile: true },
+  { name: "desktop", width: 1366, height: 820, mobile: false },
+];
+const SHOT_MAX_IMAGES = 6;
+const SHOT_MAX_BYTES = 330000;
+
+function screenshotPaths() {
+  const wanted = screenshotPathText.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+  const valid = wanted.filter((item) => SHOT_PATH.test(item) && !item.includes("..")).slice(0, 3);
+  return valid.length > 0 ? valid : ["/"];
+}
+
+let serverChild = null;
+function stopServer() {
+  const child = serverChild;
+  serverChild = null;
+  if (!child || child.exitCode !== null) return;
+  const signalGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (error) { try { child.kill(signal); } catch (inner) { /* already gone */ } } };
+  signalGroup("SIGTERM");
+  setTimeout(() => { if (child.exitCode === null) signalGroup("SIGKILL"); }, 4000).unref();
+}
+
+async function waitForServer(child, limitMs) {
+  const started = Date.now();
+  while (Date.now() - started < limitMs) {
+    if (child.exitCode !== null) return { error: "The app stopped before it was ready (exit code " + child.exitCode + ")." };
+    if (cancelledByServer) return { error: "Cancelled." };
+    for (const port of SHOT_PORTS) {
+      try {
+        // Any HTTP answer (even 404 or 500) proves a web server is listening.
+        const response = await fetch("http://127.0.0.1:" + port + "/", { signal: AbortSignal.timeout(2500), redirect: "manual" });
+        if (response) return { port };
+      } catch (error) { /* not listening yet */ }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  return { error: "The app did not answer on any of the usual ports within " + Math.round(limitMs / 1000) + " seconds." };
+}
+
+function startScript() {
+  const scripts = pkg.scripts || {};
+  if (scripts.dev) return "dev";
+  if (scripts.start) return "start";
+  return null;
+}
+
+async function loadPlaywright() {
+  const dir = env.KYVORIX_PLAYWRIGHT_DIR || path.join(env.RUNNER_TEMP || os.tmpdir(), "kyvorix-playwright");
+  const modulePath = path.join(dir, "node_modules", "playwright-core");
+  if (!has(modulePath)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "kyvorix-playwright", private: true }));
+    const installed = await exec("npm", ["install", "--prefix", dir, "--no-audit", "--no-fund", "--ignore-scripts", "playwright-core@1.49.1"], "npm install playwright-core (outside the repository)");
+    if (installed !== 0) return null;
+  }
+  try { return require(modulePath); } catch (error) { log("Could not load playwright-core: " + error.message + "\n"); return null; }
+}
+
+function chromePath() {
+  if (env.KYVORIX_CHROME_PATH && has(env.KYVORIX_CHROME_PATH)) return env.KYVORIX_CHROME_PATH;
+  for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"]) if (has(candidate)) return candidate;
+  return null;
+}
+
+async function takePicture(page, viewport) {
+  const height = await page.evaluate(() => (document.body && document.body.scrollHeight > 0 ? document.body.scrollHeight : document.documentElement.scrollHeight)).catch(() => viewport.height);
+  const tall = Math.max(viewport.height, Math.min(height, 2200));
+  for (const quality of [65, 45, 30]) {
+    const buffer = await page.screenshot({ type: "jpeg", quality, fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height: tall } }).catch(() => null);
+    if (buffer && buffer.length <= SHOT_MAX_BYTES) return { buffer, height: tall };
+  }
+  const buffer = await page.screenshot({ type: "jpeg", quality: 40, fullPage: false }).catch(() => null);
+  return buffer && buffer.length <= SHOT_MAX_BYTES ? { buffer, height: viewport.height } : null;
+}
+
+async function screenshots() {
+  if (ecosystem() !== "node") { log("Screenshots currently support Node web projects (a package.json with a dev or start script).\n"); return NOT_APPLICABLE; }
+  const script = startScript();
+  if (!script) { log("package.json has no dev or start script, so there is no app to open.\n"); return NOT_APPLICABLE; }
+  if (!has("node_modules")) { log("Dependencies are not installed. Run the install task before the screenshot task.\n"); return 1; }
+  const executable = chromePath();
+  if (!executable) { log("No Chrome was found on this runner.\n"); return 1; }
+  const playwright = await loadPlaywright();
+  if (!playwright) { log("Could not set up the screenshot driver.\n"); return 1; }
+
+  const manager = nodeManager();
+  const pages = screenshotPaths();
+  log("$ " + manager + " run " + script + "   (PORT=3100)\n");
+  const serverEnv = Object.assign({}, childEnv, { PORT: "3100", BROWSER: "none", CI: "true", NEXT_TELEMETRY_DISABLED: "1" });
+  const child = spawn(manager, ["run", script], { env: serverEnv, cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+  serverChild = child;
+  const out = lineLogger();
+  const err = lineLogger();
+  child.stdout.setEncoding("utf8"); child.stdout.on("data", (chunk) => out.write(chunk));
+  child.stderr.setEncoding("utf8"); child.stderr.on("data", (chunk) => err.write(chunk));
+  child.on("error", (error) => log("Could not start the app: " + error.message + "\n"));
+
+  let browser = null;
+  let code = 0;
+  try {
+    const ready = await waitForServer(child, Number(env.KYVORIX_SERVER_WAIT_MS) || 150000);
+    if (ready.error) { log(ready.error + "\n"); return 1; }
+    const base = "http://127.0.0.1:" + ready.port;
+    log("The app is answering on port " + ready.port + ".\n");
+    browser = await playwright.chromium.launch({ executablePath: executable, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+    let sent = 0;
+    let reached = 0;
+    for (const pagePath of pages) {
+      for (const viewport of SHOT_VIEWPORTS) {
+        if (cancelledByServer) return 1;
+        const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, deviceScaleFactor: 1, isMobile: viewport.mobile, hasTouch: viewport.mobile });
+        const page = await context.newPage();
+        const problems = [];
+        page.on("console", (message) => { if (message.type() === "error") problems.push(String(message.text()).slice(0, 200)); });
+        page.on("pageerror", (error) => problems.push("Uncaught: " + String(error && error.message ? error.message : error).slice(0, 200)));
+        try {
+          const response = await page.goto(base + pagePath, { waitUntil: "load", timeout: 60000 });
+          await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => {});
+          await page.waitForTimeout(700);
+          const title = await page.title().catch(() => "");
+          const status = response ? response.status() : 0;
+          const picture = sent < SHOT_MAX_IMAGES ? await takePicture(page, viewport) : null;
+          log("[screenshot] " + viewport.name + " " + pagePath + ": HTTP " + status + (title ? ", title \"" + title.slice(0, 80) + "\"" : "") + ", " + problems.length + " console error(s)" + (picture ? "" : ", picture not captured") + "\n");
+          for (const problem of problems.slice(0, 3)) log("  - " + problem + "\n");
+          if (picture) {
+            reached += 1;
+            sent += 1;
+            if (callbackUrl) queue.push({ type: "image", name: viewport.name + " " + pagePath, path: pagePath, viewport: viewport.name, mime: "image/jpeg", width: viewport.width, height: picture.height, data: picture.buffer.toString("base64") });
+            else log("  (no live channel to KYVORIX, so the picture cannot be shown)\n");
+          }
+        } catch (error) {
+          log("[screenshot] " + viewport.name + " " + pagePath + " failed: " + (error && error.message ? String(error.message).split("\n")[0] : "unknown error") + "\n");
+        } finally {
+          await context.close().catch(() => {});
+        }
+        await flush();
+      }
+    }
+    if (reached === 0) { log("No screenshot could be captured.\n"); code = 1; }
+    else log("Captured " + reached + " screenshot(s).\n");
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    stopServer();
+    out.end(); err.end();
+  }
+  return code;
+}
+
 const definitions = {
   clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
   install: { name: "Install dependencies", display: "detected install command", run: install },
@@ -287,6 +446,7 @@ const definitions = {
   "live-progress": { name: "Verify KYVORIX live progress", display: "pnpm test:live-progress", run: () => exec("pnpm", ["test:live-progress"]) },
   "action-engine": { name: "Verify KYVORIX Action Engine", display: "pnpm test:action-engine", run: () => exec("pnpm", ["test:action-engine"]) },
   "durable-missions": { name: "Verify KYVORIX durable missions", display: "pnpm test:durable-missions", run: () => exec("pnpm", ["test:durable-missions"]) },
+  screenshot: { name: "Capture app screenshots", display: "start the app, open pages in Chrome, save mobile + desktop screenshots", run: screenshots },
   command: { name: "Run command", display: userCommand.split("\n")[0], run: () => exec("bash", ["-e", "-o", "pipefail", "-c", userCommand], userCommand) },
   push: { name: "Prepare changes to push", display: "git add -A && git diff --cached --binary", run: preparePush },
 };

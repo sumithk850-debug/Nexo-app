@@ -10,6 +10,8 @@ import {
   sanitizeCommandOutput, type ActivityKind, type ActivityRow, type ActivityStatus,
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, formatElapsedDuration, type ProgressLanguage } from "@/lib/progressSteps";
+import type { JobImageInfo } from "@/lib/commandImages";
+import { ScreenshotGallery } from "./ScreenshotGallery";
 import { ACTIVE, LiveOutput, TASK_LABELS, statusText, stepIcon, type CommandJob } from "./CommandExecutionPanel";
 
 const KIND_ICON: Record<ActivityKind, typeof Circle> = {
@@ -42,6 +44,7 @@ function StatusMark({ status, streaming }: { status: ActivityStatus; streaming: 
 function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: ProgressLanguage; streaming: boolean }) {
   const ui = PROGRESS_UI_TEXT[lang];
   const [job, setJob] = useState<CommandJob | null>(null);
+  const [images, setImages] = useState<JobImageInfo[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -52,6 +55,7 @@ function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: Pro
       if (response.ok && payload?.job) {
         const next = payload.job as CommandJob;
         setJob({ ...next, log_tail: typeof next.log_tail === "string" ? sanitizeCommandOutput(next.log_tail) : next.log_tail });
+        if (Array.isArray(payload.images)) setImages(payload.images as JobImageInfo[]);
         setFailed(false);
       } else setFailed(true);
     } catch { setFailed(true); }
@@ -94,6 +98,7 @@ function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: Pro
           ))}
         </ol>
       )}
+      {images.length > 0 && <ScreenshotGallery jobId={job.id} images={images} lang={lang} />}
       <LiveOutput job={job} defaultOpen={ACTIVE.has(job.status)} />
       {job.last_error && <p className="mt-2 break-words text-xs leading-5 text-rose-300">{job.last_error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">

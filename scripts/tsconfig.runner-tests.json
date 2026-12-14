@@ -27,7 +27,15 @@
     "../lib/siteUrl.server.ts",
     "../lib/commandCallback.server.ts",
     "verify-command-callback.ts",
-    "../app/api/command-execution/callback/route.ts"
+    "../app/api/command-execution/callback/route.ts",
+    "verify-screenshot-task.ts",
+    "../app/api/command-execution/images/route.ts",
+    "../lib/commandImages.server.ts",
+    "../lib/screenshotVision.server.ts",
+    "../lib/toolCallGuard.ts",
+    "../lib/toolCatalog.ts",
+    "../lib/toolDocumentation.ts",
+    "../lib/commandExecutionIntent.ts"
   ],
   "exclude": [
     "../node_modules"

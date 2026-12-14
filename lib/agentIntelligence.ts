@@ -29,7 +29,7 @@ export function isToolCatalogModelSupported(provider: string, modelId: string, r
 }
 
 export function selectToolCatalog<T extends { name: string }>(definitions: readonly T[], query: string, commandIntent = false): T[] {
-  if (commandIntent) return definitions.filter((item) => item.name === "kyvorix_run_development_tasks" || item.name === "kyvorix_get_development_task_status");
+  if (commandIntent) return definitions.filter((item) => item.name === "kyvorix_run_development_tasks" || item.name === "kyvorix_get_development_task_status" || item.name === "kyvorix_view_screenshot");
   const q = query.toLowerCase();
   const families: string[] = [];
   if (/github|repository|repo|git hub/.test(q)) families.push("github_");

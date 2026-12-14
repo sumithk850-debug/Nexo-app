@@ -12,13 +12,14 @@ export const WEB_FETCH_TOOL: NativeToolDefinition = {
 };
 export const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
   name: "kyvorix_run_development_tasks",
-  description: "Clone any GitHub repository and run tasks in an isolated GitHub Actions runner: install, build, lint, test, inspect, git-status, diff-check, any shell command (task \"command\"), and a git push of the resulting changes (task \"push\"). KYVORIX installs and enables its runner workflow automatically - never ask the user to set it up. Python, Go, Rust and Node projects are detected automatically. Works for the user's own repositories and any other repository (public ones directly; private ones need a short-lived read-only token entered in a secure panel - if the result says a token is required, tell the user to use that panel, never to paste it in chat). Built-in tasks start immediately. A custom command or a push first needs the user's permission in the chat: call this tool with the command (and push_branch) and the result will say approval is required with an exact summary; show that summary to the user, ask whether they give permission, and only after a clear yes call this tool again with just approval_id. Never pass an approval_id you were not given. Environment Access must be ON. A queued task has no result yet: call kyvorix_get_development_task_status with wait_seconds to wait for the outcome.",
+  description: "Clone any GitHub repository and run tasks in an isolated GitHub Actions runner: install, build, lint, test, inspect, git-status, diff-check, screenshot (starts the app and captures mobile + desktop pictures of its pages), any shell command (task \"command\"), and a git push of the resulting changes (task \"push\"). KYVORIX installs and enables its runner workflow automatically - never ask the user to set it up. Python, Go, Rust and Node projects are detected automatically. Works for the user's own repositories and any other repository (public ones directly; private ones need a short-lived read-only token entered in a secure panel - if the result says a token is required, tell the user to use that panel, never to paste it in chat). Built-in tasks start immediately. A custom command or a push first needs the user's permission in the chat: call this tool with the command (and push_branch) and the result will say approval is required with an exact summary; show that summary to the user, ask whether they give permission, and only after a clear yes call this tool again with just approval_id. Never pass an approval_id you were not given. Environment Access must be ON. A queued task has no result yet: call kyvorix_get_development_task_status with wait_seconds to wait for the outcome.",
   parameters: {
     type: "object",
     properties: {
-      tasks: { type: "array", items: { type: "string" }, description: "Task IDs in order: clone, install, build, lint, test, inspect, git-status, diff-check, command, push. Use \"command\" together with the command text; \"push\" must be last and needs push_branch. Not needed when approval_id is given." },
+      tasks: { type: "array", items: { type: "string" }, description: "Task IDs in order: clone, install, build, lint, test, inspect, git-status, diff-check, screenshot, command, push (screenshot needs clone and install before it). Use \"command\" together with the command text; \"push\" must be last and needs push_branch. Not needed when approval_id is given." },
       repository: { type: "string", description: "Optional target GitHub repository in owner/name format (any repository, not only the user's own). Defaults to the user's selected repository." },
       ref: { type: "string", description: "Optional branch or tag to check out. Defaults to the repository default branch." },
+      screenshot_paths: { type: "array", items: { type: "string" }, description: "Pages for the \"screenshot\" task: up to 3 same-site paths such as \"/\", \"/login\". Defaults to \"/\". Ignored when a custom command is part of the same run." },
       command: { type: "string", description: "Shell command for the \"command\" task, maximum 4000 characters. It runs in the repository root on Linux (bash)." },
       push_branch: { type: "string", description: "Branch to push every resulting change to (task \"push\"). Only possible for a repository the user can write to." },
       push_message: { type: "string", description: "Commit message for the push, maximum 200 characters." },
@@ -37,6 +38,19 @@ export const COMMAND_STATUS_TOOL: NativeToolDefinition = {
     properties: {
       job_id: { type: "string", description: "Optional task ID returned by kyvorix_run_development_tasks." },
       wait_seconds: { type: "number", description: "How long to wait for the task to finish, 0 to 45 seconds." }
+    },
+    additionalProperties: false
+  },
+};
+export const SCREENSHOT_VIEW_TOOL: NativeToolDefinition = {
+  name: "kyvorix_view_screenshot",
+  description: "Look at the screenshots a finished \"screenshot\" development task captured and get a vision model's description of the page(s) and any visible UI problems (overlaps, cut-off or unreadable text, overflow on mobile, error overlays, empty states). Omit job_id to use the user's latest screenshot task. By default it compares the first page on mobile and on desktop; pass n to inspect one specific picture (numbers are listed in the task status as screenshots). Pass question to focus the review on something specific. Read-only. The description is evidence of what was visible at capture time; never claim a page looks right without calling this.",
+  parameters: {
+    type: "object",
+    properties: {
+      job_id: { type: "string", description: "Optional task ID of the screenshot task." },
+      n: { type: "number", description: "Optional picture number (0-5) from the task's screenshots list." },
+      question: { type: "string", description: "Optional specific thing to check in the picture, maximum 500 characters." }
     },
     additionalProperties: false
   },

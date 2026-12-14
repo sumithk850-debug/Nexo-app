@@ -128,6 +128,12 @@ export const PROGRESS_UI_TEXT: Record<
     copy: string;
     copied: string;
     running: string;
+    screenshots: string;
+    mobileView: string;
+    desktopView: string;
+    tabletView: string;
+    closePicture: string;
+    pictureFailed: string;
   }
 > = {
   en: {
@@ -158,6 +164,12 @@ export const PROGRESS_UI_TEXT: Record<
     copy: "Copy output",
     copied: "Copied",
     running: "running",
+    screenshots: "Screenshots",
+    mobileView: "Mobile",
+    desktopView: "Desktop",
+    tabletView: "Tablet",
+    closePicture: "Close picture",
+    pictureFailed: "Picture unavailable",
   },
   si: {
     title: "සාරාංශය",
@@ -187,6 +199,12 @@ export const PROGRESS_UI_TEXT: Record<
     copy: "ප්‍රතිදානය පිටපත් කරන්න",
     copied: "පිටපත් කළා",
     running: "ධාවනය වෙමින්",
+    screenshots: "Screenshots",
+    mobileView: "Mobile",
+    desktopView: "Desktop",
+    tabletView: "Tablet",
+    closePicture: "පින්තූරය වසන්න",
+    pictureFailed: "පින්තූරය නැහැ",
   },
 };
 

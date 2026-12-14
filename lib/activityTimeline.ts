@@ -28,7 +28,7 @@ export interface ActivityRow {
   jobId?: string;
 }
 
-const COMMAND_OPERATIONS = new Set(["kyvorix_run_development_tasks", "kyvorix_get_development_task_status"]);
+const COMMAND_OPERATIONS = new Set(["kyvorix_run_development_tasks", "kyvorix_get_development_task_status", "kyvorix_view_screenshot"]);
 
 export function isCommandOperation(operation: string): boolean {
   return COMMAND_OPERATIONS.has(operation);

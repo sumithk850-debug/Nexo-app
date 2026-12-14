@@ -4,7 +4,8 @@ import { applyRunnerEvents } from "@/lib/commandCallback.server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_BODY_BYTES = 200_000;
+// A picture event is sent alone and can carry up to ~460 KB of base64; ordinary log batches stay far smaller.
+const MAX_BODY_BYTES = 700_000;
 
 /**
  * Receives live output from a KYVORIX runner. There is no user session here: the GitHub runner

@@ -26,6 +26,7 @@ export const KNOWN_TOOL_NAMES = [
   "vercel_list_deployments",
   "kyvorix_run_development_tasks",
   "kyvorix_get_development_task_status",
+  "kyvorix_view_screenshot",
 ] as const;
 
 const TOOL_NAME_ALTERNATION = KNOWN_TOOL_NAMES.join("|");

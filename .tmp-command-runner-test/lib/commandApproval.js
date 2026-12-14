@@ -1,0 +1,45 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.isApprovalReply = exports.classifyApprovalReply = void 0;
+// English words need word boundaries; JavaScript's \b does not work next to Sinhala letters.
+const REFUSAL = /\b(?:no|nope|nah|don'?t|do not|dont|stop|cancel|abort|never|wait|hold on|not yet|later)\b|එපා|නැහැ|නෑ|නවත්වන්න|නවත්තන්න|ටිකක් ඉන්න|අවසර නැ/i;
+/** Clear statements of permission. Accepted in a longer message. */
+const STRONG = /\b(?:approved?|go ahead|do it|run it|proceed|confirmed?|permission granted|i (?:give|grant) (?:you )?(?:permission|approval|access)|you (?:have|got) (?:my )?(?:permission|approval))\b|අවසරය? (?:ලබා )?දෙනවා|අවසරය? තියෙනවා|අනුමත|ඉදිරියට|run කරන්න|රන් කරන්න|push කරන්න|පුෂ් කරන්න/i;
+/** Short answers. Only accepted when they are (nearly) the whole message. */
+const PAD = "[\\s.,!~-]*";
+const WEAK = new RegExp("^" + PAD + "(?:yes|yep|yeah|yup|yea|ok|okay|sure|y|ඔව්|ඔවු|ඔව|හරි|හොඳයි|හරි හරි|ඔව් ඔව්)" + PAD + "(?:please|pls|thanks|thank you|ස්තුතියි)?" + PAD + "$", "i");
+const MAX_REPLY_CHARS = 300;
+const MAX_WEAK_CHARS = 40;
+/** A negation shortly before the permission words turns "approved" into "not approved". */
+const NEGATED_BEFORE = /(?:\b(?:not|no|never|without|haven'?t|hasn'?t|won'?t|can'?t|cannot|isn'?t|wasn'?t|didn'?t)\b|නැහැ|නෑ|එපා)[^.!?\n]*$/i;
+/** The user is changing the request instead of simply allowing the one that was shown. */
+const CHANGES_REQUEST = /\b(?:instead|rather|but|however|except|change|actually|different)\b|--[a-z]|&&|`|වෙනුවට|නමුත්|වෙනස් කර/i;
+function classifyApprovalReply(text) {
+    if (typeof text !== "string")
+        return "unclear";
+    const value = text.trim();
+    if (!value || value.length > MAX_REPLY_CHARS)
+        return "unclear";
+    if (REFUSAL.test(value))
+        return "refuse";
+    // A question ("can you run it?") is not permission.
+    if (/\?\s*$/.test(value))
+        return "unclear";
+    if (value.length <= MAX_WEAK_CHARS && WEAK.test(value))
+        return "approve";
+    const strong = STRONG.exec(value);
+    if (!strong)
+        return "unclear";
+    // "not approved", "I haven't confirmed": the permission words are there, the permission is not.
+    if (NEGATED_BEFORE.test(value.slice(Math.max(0, strong.index - 30), strong.index)))
+        return "refuse";
+    // "run it with --verbose instead" is a different command, not a yes to the one that was shown.
+    if (CHANGES_REQUEST.test(value))
+        return "unclear";
+    return "approve";
+}
+exports.classifyApprovalReply = classifyApprovalReply;
+function isApprovalReply(text) {
+    return classifyApprovalReply(text) === "approve";
+}
+exports.isApprovalReply = isApprovalReply;

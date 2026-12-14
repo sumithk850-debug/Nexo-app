@@ -5,6 +5,7 @@ import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githu
 import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
 import { CommandExecutionError, queueCommandExecutionForUser } from "@/lib/commandExecution.server";
 import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
+import { listJobImages } from "@/lib/commandImages.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -171,5 +172,6 @@ export async function GET(req: NextRequest) {
 
   if (["queued", "running"].includes(job.status)) await refreshCommandJobFromGithub(auth.user.id, job);
 
-  return NextResponse.json({ job }, { headers: { "Cache-Control": "no-store" } });
+  const images = Array.isArray(job.tasks) && job.tasks.includes("screenshot") ? await listJobImages(admin, auth.user.id, id) : [];
+  return NextResponse.json({ job, images }, { headers: { "Cache-Control": "no-store" } });
 }

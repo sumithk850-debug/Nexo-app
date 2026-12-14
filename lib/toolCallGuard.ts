@@ -102,6 +102,7 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
   vercel_list_projects: r => Array.isArray(r.projects),
   vercel_list_deployments: r => isRecord(r.project) && Array.isArray(r.deployments),
   kyvorix_run_development_tasks: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string",
+  kyvorix_view_screenshot: r => isRecord(r.job) && typeof r.job.id === "string" && Array.isArray(r.views) && r.views.length > 0 && typeof r.description === "string" && r.description.length > 0,
   kyvorix_get_development_task_status: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string" && typeof r.finished === "boolean",
 };
 export function verifyToolResult(toolName: string, result: unknown): ToolVerificationResult {

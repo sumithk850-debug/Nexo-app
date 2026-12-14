@@ -87,7 +87,9 @@ import { finishLiveToolCall, safeEmit, startLiveToolCall } from "@/lib/liveToolE
 import { buildToolDocumentationContext } from "@/lib/toolDocumentation";
 import { validateToolCall, verifyToolResult, verificationStatus, type ToolDefinitionLike } from "@/lib/toolCallGuard";
 import { classifyToolFailure } from "@/lib/toolErrorClass";
-import { COMMAND_EXECUTION_TOOL, COMMAND_STATUS_TOOL, GITHUB_BATCH_TOOL, GITHUB_PUBLIC_TOOLS, GITHUB_TOOLS, SUPABASE_TOOLS, TAVILY_SEARCH_TOOL, VERCEL_TOOLS, WEB_FETCH_TOOL, WIKIPEDIA_TOOL, toOpenRouterTools, toGeminiTools, type NativeToolDefinition } from "@/lib/nativeToolDefinitions";
+import { viewJobScreenshots } from "@/lib/screenshotVision.server";
+import { listJobImages } from "@/lib/commandImages.server";
+import { COMMAND_EXECUTION_TOOL, COMMAND_STATUS_TOOL, SCREENSHOT_VIEW_TOOL, GITHUB_BATCH_TOOL, GITHUB_PUBLIC_TOOLS, GITHUB_TOOLS, SUPABASE_TOOLS, TAVILY_SEARCH_TOOL, VERCEL_TOOLS, WEB_FETCH_TOOL, WIKIPEDIA_TOOL, toOpenRouterTools, toGeminiTools, type NativeToolDefinition } from "@/lib/nativeToolDefinitions";
 import { sanitizeToolResult } from "@/lib/toolResultSanitizer";
 import { selectRelevantTools, catalogEntry, TOOL_CATALOG } from "@/lib/toolCatalog";
 import { shouldForceFirstTool } from "@/lib/toolChoicePolicy";
@@ -159,7 +161,7 @@ export interface NativeToolLoopResult {
 }
 
 /** Tools that start or inspect isolated development-task runs. */
-const COMMAND_TOOL_NAMES = new Set(["kyvorix_run_development_tasks", "kyvorix_get_development_task_status"]);
+const COMMAND_TOOL_NAMES = new Set(["kyvorix_run_development_tasks", "kyvorix_get_development_task_status", "kyvorix_view_screenshot"]);
 
 const WEB_BROWSE_GUIDANCE = "\n\nWEB BROWSING GUIDE: To find someone's repository on the web, call github_search_repositories (use \"user:NAME\" for one person's repositories), then call github_public_repo with owner/name to see the overview and README, and call it again with a folder or file path to go deeper. For any other public site, call web_fetch_url, then open one of the returned links with another call. Prefer a few well-chosen calls over many. Tool activity is shown to the user automatically as a card, so NEVER write tool-call syntax, JSON arguments, function names with parentheses, or XML tags in your own text.";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
@@ -191,7 +193,7 @@ function fallbackToolTaskSummary(toolName: string, query: string): string {
     : toolName.startsWith("supabase_") ? "supabase"
     : toolName.startsWith("vercel_") ? "vercel"
     : toolName === "tavily_web_research" ? "research"
-    : toolName === "kyvorix_run_development_tasks" || toolName === "kyvorix_get_development_task_status" ? "command"
+    : toolName === "kyvorix_run_development_tasks" || toolName === "kyvorix_get_development_task_status" || toolName === "kyvorix_view_screenshot" ? "command"
     : toolName === "wikipedia_search" ? "wikipedia"
     : "web";
   const labels = {
@@ -270,7 +272,7 @@ export function isFailedToolResult(result: unknown, toolName?: string): boolean 
 /** Stable key so a retried request cannot queue the same command job twice (2-minute window). */
 function commandIdempotencyKey(userId: string, args: Record<string, unknown>, userMessage: string | undefined): string {
   const bucket = Math.floor(Date.now() / 120_000);
-  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", bucket])).digest("hex").slice(0, 40);
+  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.screenshot_paths ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", bucket])).digest("hex").slice(0, 40);
   return "native:" + digest;
 }
 
@@ -280,7 +282,7 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
   const definitions: NativeToolDefinition[] = [WEB_FETCH_TOOL, ...GITHUB_PUBLIC_TOOLS];
   if (process.env.TAVILY_API_KEY) definitions.push(TAVILY_SEARCH_TOOL);
   if (!userId) return definitions;
-  definitions.push(COMMAND_EXECUTION_TOOL, COMMAND_STATUS_TOOL);
+  definitions.push(COMMAND_EXECUTION_TOOL, COMMAND_STATUS_TOOL, SCREENSHOT_VIEW_TOOL);
   const admin = getSupabaseAdmin();
   const [github, supabase, vercel, wikipediaEnabled] = await Promise.all([
     githubEnabled ? admin.from("github_connections").select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle() : Promise.resolve({ data: null, error: null }),
@@ -534,6 +536,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
           command: args.command,
           pushBranch: args.push_branch,
           pushMessage: args.push_message,
+          screenshotPaths: args.screenshot_paths,
           approvalId: args.approval_id,
           userMessage: context.userMessage,
           turnStartedAt: context.turnStartedAt,
@@ -573,6 +576,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
         throw error;
       }
     }
+    if (name === "kyvorix_view_screenshot") return await viewJobScreenshots(userId, args, context.signal);
     if (name === "kyvorix_get_development_task_status") {
       const wanted = typeof args.job_id === "string" ? args.job_id.trim() : "";
       if (wanted && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(wanted)) return { ok: false, error: "That task ID is not valid." };
@@ -605,6 +609,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
         failedStep,
         finished,
         waitedSeconds: Math.round((Date.now() - startedWaiting) / 1000),
+        ...(Array.isArray(job.tasks) && job.tasks.includes("screenshot") ? { screenshots: (await listJobImages(admin, userId, job.id)).map((image) => ({ n: image.n, path: image.path, viewport: image.viewport })) } : {}),
         latestOutput: typeof job.log_tail === "string" ? job.log_tail.slice(-3500) : null,
         note: finished ? undefined : "Still running. Tell the user it is still running and that every command appears live in Mission Control; offer to check again.",
       };
@@ -730,7 +735,7 @@ function providerForTool(name: string): ActionProvider {
   if (name.startsWith("github_")) return "github";
   if (name.startsWith("supabase_")) return "supabase";
   if (name.startsWith("vercel_")) return "vercel";
-  if (name === "kyvorix_run_development_tasks" || name === "kyvorix_get_development_task_status") return "github";
+  if (name === "kyvorix_run_development_tasks" || name === "kyvorix_get_development_task_status" || name === "kyvorix_view_screenshot") return "github";
   if (name === "wikipedia_search") return "wikipedia";
   if (name === "tavily_web_research") return "research";
   if (name === "web_fetch_url") return "browser";

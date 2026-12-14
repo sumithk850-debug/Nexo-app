@@ -2,6 +2,8 @@ import "server-only";
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
+import { MAX_IMAGES_PER_JOB, validateRunnerImage, type ValidRunnerImage } from "@/lib/commandImages";
+import { storeJobImages } from "@/lib/commandImages.server";
 
 export const LOG_TAIL_MAX_CHARS = 60_000;
 const MAX_EVENTS = 40;
@@ -31,7 +33,7 @@ export async function applyRunnerEvents(input: { jobId: unknown; token: string; 
   const admin = getSupabaseAdmin();
   const { data: job, error } = await admin
     .from("command_execution_jobs")
-    .select("id,status,callback_hash,log_tail,progress,created_at")
+    .select("id,user_id,status,callback_hash,log_tail,progress,created_at")
     .eq("id", input.jobId)
     .maybeSingle();
   if (error) return { ok: false, status: 503, error: "Could not record output." };
@@ -43,10 +45,14 @@ export async function applyRunnerEvents(input: { jobId: unknown; token: string; 
 
   let tail = typeof job.log_tail === "string" ? job.log_tail : "";
   const progress: RunnerStep[] = Array.isArray(job.progress) ? [...job.progress] : [];
+  const images: ValidRunnerImage[] = [];
   for (const raw of input.events) {
     if (!raw || typeof raw !== "object") continue;
     const event = raw as Record<string, unknown>;
-    if (event.type === "log" && typeof event.text === "string" && event.text.length <= 8_000) {
+    if (event.type === "image") {
+      const image = images.length < MAX_IMAGES_PER_JOB ? validateRunnerImage(event) : null;
+      if (image) images.push(image);
+    } else if (event.type === "log" && typeof event.text === "string" && event.text.length <= 8_000) {
       tail += event.text.replace(SECRET_PATTERN, "***").replace(/\u0000/g, "");
     } else if (event.type === "step" && typeof event.name === "string" && event.name.length > 0) {
       const status = event.status === "completed" ? "completed" : "in_progress";
@@ -69,5 +75,9 @@ export async function applyRunnerEvents(input: { jobId: unknown; token: string; 
     .update({ log_tail: tail, progress, updated_at: new Date().toISOString() })
     .eq("id", job.id);
   if (updateError) return { ok: false, status: 503, error: "Could not record output." };
+  if (images.length > 0 && typeof job.user_id === "string") {
+    // Pictures are best-effort like the live output: a storage problem never fails the run.
+    await storeJobImages(admin, { jobId: job.id, userId: job.user_id, images }).catch((error) => console.warn("[command-callback:images]", error instanceof Error ? error.message : "unknown"));
+  }
   return { ok: true };
 }

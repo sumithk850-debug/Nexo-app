@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 7
+# kyvorix-runner-version: 8
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -87,13 +87,21 @@ jobs:
           node <<'NODE'
           const id = process.env.KYVORIX_JOB_ID || "";
           const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
-          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","command","push"]);
+          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","screenshot","command","push"]);
           if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
           if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
             throw new Error("Invalid or unsupported task list.");
           }
           const command = process.env.KYVORIX_COMMAND || "";
-          if (tasks.includes("command") !== (command.trim().length > 0) || command.length > 4000) {
+          // The screenshot task has no input of its own (workflow_dispatch inputs are limited): without a custom
+          // command, the "command" input carries its page paths (at most three, same-site only).
+          const carriesPaths = tasks.includes("screenshot") && !tasks.includes("command");
+          if (carriesPaths) {
+            const paths = command.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+            if (paths.length > 3 || command.length > 600 || paths.some((item) => !/^\/(?!\/)[A-Za-z0-9._~\-\/%]{0,120}(\?[A-Za-z0-9._~\-=&%]{0,100})?$/.test(item) || item.includes(".."))) {
+              throw new Error("The screenshot pages must be at most three same-site paths such as /, /login or /pricing.");
+            }
+          } else if (tasks.includes("command") !== (command.trim().length > 0) || command.length > 4000) {
             throw new Error("The command task and the command text must be provided together (maximum 4000 characters).");
           }
           const pushBranch = process.env.KYVORIX_PUSH_BRANCH || "";

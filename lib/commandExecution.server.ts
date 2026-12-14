@@ -11,6 +11,7 @@ import {
   normalizePushBranch,
   normalizePushMessage,
   normalizeRepositoryFullName,
+  normalizeScreenshotPaths,
   requiresChatApproval,
   validateTaskShape,
 } from "@/lib/commandExecutionPolicy";
@@ -108,6 +109,8 @@ export async function queueCommandExecutionForUser(input: {
   /** Branch for the "push" task. Only runs after the user confirmed it in the chat. */
   pushBranch?: unknown;
   pushMessage?: unknown;
+  /** Pages for the "screenshot" task (same-site paths, at most three). Defaults to "/". */
+  screenshotPaths?: unknown;
   /** Reference returned by an earlier call that needed the user's permission. */
   approvalId?: unknown;
   /** The user's real latest chat message and when this turn began (used to verify approval). */
@@ -120,7 +123,7 @@ export async function queueCommandExecutionForUser(input: {
 }) {
   let tasks = normalizeCommandTasks(input.tasks);
   if (!tasks && !input.approvalId) {
-    throw new CommandExecutionError("Choose one or more valid task IDs (clone, install, build, lint, test, inspect, git-status, diff-check, command, push).", 400);
+    throw new CommandExecutionError("Choose one or more valid task IDs (clone, install, build, lint, test, inspect, git-status, diff-check, screenshot, command, push).", 400);
   }
   let targetRef = normalizeTargetRef(input.ref);
   let command = normalizeCommandText(input.command);
@@ -128,6 +131,8 @@ export async function queueCommandExecutionForUser(input: {
   let pushMessage = normalizePushMessage(input.pushMessage);
   if (command === null) throw new CommandExecutionError("The command is empty, too long (maximum 4000 characters) or contains invalid characters.", 400);
   if (pushBranch === null) throw new CommandExecutionError("The branch name is not valid.", 400);
+  const screenshotPaths = normalizeScreenshotPaths(input.screenshotPaths);
+  if (screenshotPaths === null) throw new CommandExecutionError("screenshot_paths must be at most 3 same-site paths such as /, /login or /pricing.", 400);
   let repositoryInput: unknown = input.repository;
   let approval: Awaited<ReturnType<typeof loadApprovedRequest>> | null = null;
 
@@ -447,6 +452,9 @@ export async function queueCommandExecutionForUser(input: {
   if (targetRef) inputs.target_ref = targetRef;
   if (useTargetToken) inputs.use_target_token = "true";
   if (command) inputs.command = command;
+  // The workflow has no spare input slot: the screenshot paths travel in the "command" input when no custom
+  // command is part of this run (the runner and the workflow validation know this).
+  else if (tasks.includes("screenshot") && screenshotPaths.length > 0) inputs.command = screenshotPaths.join("\n");
   if (pushBranch) {
     inputs.push_branch = pushBranch;
     inputs.push_message = pushMessage || "KYVORIX: apply confirmed changes";

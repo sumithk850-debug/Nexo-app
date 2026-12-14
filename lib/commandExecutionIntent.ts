@@ -46,6 +46,8 @@ const EN_ACTIONS: RegExp[] = [
   /\b(?:build|lint|compile|install|test)\b\s+(?:the\s+|my\s+|this\s+|our\s+)?(?:whole\s+|entire\s+)?(?:project|repo|repository|app|codebase|dependencies|packages)\b/i,
   /\b(?:check|verify|confirm|see|find\s+out|tell\s+me)\b[^.?!\n]{0,30}\b(?:tests?|build|lint|ci)\b[^.?!\n]{0,25}\b(?:pass(?:es|ing)?|succeed(?:s)?|work(?:s)?|fail(?:s|ing)?|green|break(?:s)?)\b/i,
   /\b(?:does|do|will|would)\b[^.?!\n]{0,25}\b(?:tests?|build|lint)\b[^.?!\n]{0,20}\b(?:pass|succeed|work|fail)\b/i,
+  // Looking at the running app.
+  /\b(?:take|capture|grab|get|make|run)\b[^.?!\n]{0,30}\bscreen-?shots?\b[^.?!\n]{0,40}\b(?:app|site|website|web\s*page|pages?|project|repo|repository|ui|frontend)\b/i,
 ];
 
 const SI_COMMAND = "(?:කමාන්ඩ්|ක්‍රමාන්ඩ්|කමාන්ඩ|command|commands|ස්ක්‍රිප්ට්|script)";
@@ -56,6 +58,7 @@ function hasSinhalaAction(text: string): boolean {
   // "command එක run කරන්න", "ඔය කමාන්ඩ් එක රන් කරන්න", "වෙනස්කම් push කරන්න"
   if (new RegExp(`${SI_COMMAND}[^\\n]{0,40}${SI_RUN}|${SI_RUN}[^\\n]{0,30}${SI_COMMAND}`, "i").test(text)) return true;
   if (new RegExp(`${SI_PUSH}\\s*(?:කරන්න|කරලා|කරමු)`, "i").test(text) && /[඀-෿]/.test(text) && new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b|වෙනස්කම්|කෝඩ්|branch|main`, "i").test(text)) return true;
+  if (/(?:screenshots?|ස්ක්‍රීන්\s?ෂොට්)/i.test(text) && /(?:ඇප්|\bapp\b|\bsite\b|සයිට්|පේජ්|\bpages?\b|\bUI\b|\brepo\b)/i.test(text) && /(?:ගන්න|අරන්|ගන්නවා|\btake\b|\bcapture\b|බලන්න)/i.test(text)) return true;
   const cloneWord = /ක්ලෝන්|\bclone\b/i.test(text);
   const repoWord = new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b`, "i").test(text);
   if (cloneWord && repoWord) return true;

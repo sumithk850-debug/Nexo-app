@@ -189,5 +189,98 @@ result = await runStepIn(dir, { KYVORIX_TASKS: "rm-rf" });
 assert.equal(result.code, 1);
 assert.match(result.log, /Unknown task/);
 
+// 9. The screenshot task: starts the app, waits for it, captures every page on mobile and desktop, reports each
+//    picture alone, stops the app, and never leaks the callback credentials to it. A fake Playwright stands in for Chrome.
+const fakeJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("fake-jpeg-body-".repeat(20))]);
+const driverDir = mkdtempSync(join(tmpdir(), "kyvorix-fake-playwright-"));
+mkdirSync(join(driverDir, "node_modules", "playwright-core"), { recursive: true });
+writeFileSync(join(driverDir, "node_modules", "playwright-core", "index.js"), `
+const fs = require("node:fs");
+const jpeg = Buffer.from(${JSON.stringify(fakeJpeg.toString("base64"))}, "base64");
+exports.chromium = { launch: async (options) => {
+  fs.appendFileSync(process.env.FAKE_PW_LOG, "launch " + JSON.stringify(options.args) + "\\n");
+  return { newContext: async (opts) => ({ newPage: async () => ({
+    on() {},
+    goto: async (url) => { fs.appendFileSync(process.env.FAKE_PW_LOG, "goto " + opts.viewport.width + " " + url + "\\n"); return { status: () => 200 }; },
+    waitForLoadState: async () => {}, waitForTimeout: async () => {}, title: async () => "Demo app", evaluate: async () => 1800,
+    screenshot: async () => jpeg,
+  }), close: async () => {} }), close: async () => { fs.appendFileSync(process.env.FAKE_PW_LOG, "closed\\n"); } };
+} };
+`);
+const serverScript = `
+const http = require("node:http");
+const fs = require("node:fs");
+fs.writeFileSync(process.env.APP_MARK, "callback=" + (process.env.KYVORIX_CALLBACK_TOKEN || "none") + " port=" + process.env.PORT);
+http.createServer((req, res) => { res.end("<title>Demo</title>"); }).listen(Number(process.env.PORT), "127.0.0.1");
+`;
+const markFile = join(tmpdir(), `kyvorix-app-mark-${Date.now()}`);
+const pwLog = join(tmpdir(), `kyvorix-pw-log-${Date.now()}`);
+writeFileSync(pwLog, "");
+dir = makeRepo({ "package.json": JSON.stringify({ name: "web", scripts: { dev: "node server.js" } }), "server.js": serverScript, "node_modules/.keep": "" });
+const screenshotEnv = { KYVORIX_PLAYWRIGHT_DIR: driverDir, KYVORIX_CHROME_PATH: process.execPath, FAKE_PW_LOG: pwLog, APP_MARK: markFile, KYVORIX_SERVER_WAIT_MS: "20000" };
+result = await runStepIn(dir, { KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "/\n/login", ...screenshotEnv });
+assert.equal(result.code, 0, result.stdout);
+const pictures = received.filter((event) => event.type === "image");
+assert.equal(pictures.length, 4, "two pages x two viewports");
+assert.deepEqual(pictures.map((p) => p.viewport), ["mobile", "desktop", "mobile", "desktop"]);
+assert.deepEqual([...new Set(pictures.map((p) => p.path))], ["/", "/login"]);
+assert.ok(pictures.every((p) => p.mime === "image/jpeg" && Buffer.from(p.data, "base64").equals(fakeJpeg)));
+assert.equal(pictures[0].width, 412);
+assert.equal(pictures[1].width, 1366);
+assert.equal(conclusionOf(result.steps, "Capture app screenshots"), "success");
+assert.match(result.log, /\[screenshot\] mobile \/: HTTP 200, title "Demo app"/);
+assert.match(readFileSync(markFile, "utf8"), /callback=none port=3100/, "the app gets PORT but never the callback token");
+assert.match(readFileSync(pwLog, "utf8"), /--no-sandbox/);
+assert.match(readFileSync(pwLog, "utf8"), /goto 412 http:\/\/127\.0\.0\.1:3100\/login/);
+assert.match(readFileSync(pwLog, "utf8"), /closed/, "the browser is closed");
+assert.ok(existsSync(markFile));
+
+// 9b. Unsafe page paths are ignored (a host or traversal is never opened); with none valid the home page is used.
+writeFileSync(pwLog, "");
+result = await runStepIn(dir, { KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "//evil.example.com\nhttp://evil.example.com/\n/../etc/passwd", ...screenshotEnv });
+assert.equal(result.code, 0, result.stdout);
+assert.ok(!/evil\.example/.test(readFileSync(pwLog, "utf8")), "no foreign host is ever opened");
+assert.deepEqual([...new Set(received.filter((event) => event.type === "image").map((p) => p.path))], ["/"]);
+
+// 9c. A custom command run next to it does not turn its text into page paths.
+writeFileSync(pwLog, "");
+result = await runStepIn(dir, { KYVORIX_TASKS: "command,screenshot", KYVORIX_COMMAND: "echo /login", ...screenshotEnv });
+assert.equal(result.code, 0, result.stdout);
+assert.deepEqual([...new Set(received.filter((event) => event.type === "image").map((p) => p.path))], ["/"]);
+
+// 9d. Nothing to open (no dev/start script) is skipped; missing dependencies are a clear failure.
+dir = makeRepo({ "package.json": JSON.stringify({ name: "lib", scripts: { test: "echo ok" } }) });
+result = await runStepIn(dir, { KYVORIX_TASKS: "screenshot", ...screenshotEnv });
+assert.equal(result.code, 0);
+assert.equal(conclusionOf(result.steps, "Capture app screenshots"), "skipped");
+dir = makeRepo({ "package.json": JSON.stringify({ name: "web", scripts: { dev: "node server.js" } }), "server.js": serverScript });
+result = await runStepIn(dir, { KYVORIX_TASKS: "screenshot", ...screenshotEnv });
+assert.equal(result.code, 1);
+assert.match(result.log, /Run the install task before the screenshot task/);
+
+// 9e. An app that never starts is a failure with the reason, not a hang.
+dir = makeRepo({ "package.json": JSON.stringify({ name: "web", scripts: { dev: "node -e \"process.exit(3)\"" } }), "node_modules/.keep": "" });
+result = await runStepIn(dir, { KYVORIX_TASKS: "screenshot", ...screenshotEnv });
+assert.equal(result.code, 1);
+assert.match(result.log, /The app stopped before it was ready \(exit code 3\)/);
+assert.equal(conclusionOf(result.steps, "Capture app screenshots"), "failure");
+
+// 9f. The workflow itself validates screenshot pages: at most three same-site paths, and the task is allowed.
+const validateStep = environment.steps.find((item) => item.name === "Validate request");
+function validate(env) {
+  const scriptPath = join(tmpdir(), `kyvorix-validate-${Math.random().toString(36).slice(2)}.sh`);
+  writeFileSync(scriptPath, validateStep.run);
+  return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", scriptPath], { env: { PATH: process.env.PATH, HOME: process.env.HOME, KYVORIX_JOB_ID: "11111111-1111-4111-8111-111111111111", ...env }, encoding: "utf8" });
+}
+assert.equal(validate({ KYVORIX_TASKS: "clone,install,screenshot" }).status, 0, "screenshot is an allowed task");
+assert.equal(validate({ KYVORIX_TASKS: "clone,install,screenshot", KYVORIX_COMMAND: "/\n/login\n/pricing" }).status, 0);
+assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "/a\n/b\n/c\n/d" }).status, 0, "more than three pages");
+assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "//evil.example.com" }).status, 0, "no host");
+assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "https://evil.example.com/" }).status, 0, "no scheme");
+assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "/../secret" }).status, 0, "no traversal");
+assert.equal(validate({ KYVORIX_TASKS: "command", KYVORIX_COMMAND: "echo hi" }).status, 0);
+assert.notEqual(validate({ KYVORIX_TASKS: "command" }).status, 0, "a command task still needs its text");
+assert.notEqual(validate({ KYVORIX_TASKS: "clone", KYVORIX_COMMAND: "echo hi" }).status, 0, "text without a command task is still refused");
+
 server.close();
-console.log("Runner orchestrator checks passed: live output, failure handling, masking, push patch, permissions, other ecosystems.");
+console.log("Runner orchestrator checks passed: live output, failure handling, masking, push patch, permissions, other ecosystems, screenshots.");

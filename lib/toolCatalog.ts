@@ -38,6 +38,7 @@ export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
   vercel_list_projects: { version: 1, domain: "vercel", tags: ["deploy", "projects"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["projects"] },
   vercel_list_deployments: { version: 1, domain: "vercel", tags: ["deploy", "deployments", "status"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "deployments"] },
   kyvorix_run_development_tasks: { version: 1, domain: "command", tags: ["clone", "install", "build", "test", "run", "push"], risk: "approval_required", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: false, evidence: ["job"] },
+  kyvorix_view_screenshot: { version: 1, domain: "command", tags: ["screenshot", "vision", "ui", "design"], risk: "read_only", connection: "github", timeoutMs: 45_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "views"] },
   kyvorix_get_development_task_status: { version: 1, domain: "command", tags: ["status", "task", "progress"], risk: "read_only", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "steps"] },
 };
 
