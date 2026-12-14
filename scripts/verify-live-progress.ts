@@ -591,6 +591,8 @@ async function main() {
     assert.match(inlineActivity, /const open = override \?\? outcome === "issues"/, "Activity details must stay collapsed by default like a chat-native progress feed");
     assert.match(inlineActivity, /className="mb-3 min-w-0"/, "Live progress must sit directly in the chat flow without an enclosing card");
     assert.doesNotMatch(inlineActivity, /rounded-\[20px\].*border border-cyan|bg-gradient-to-b from-cyan/, "Live progress must not be wrapped in a decorative progress box");
+    assert.match(read("components/ProgressSummary.tsx"), /meaningfulStepCount === 0 && actionEvents\.length === 0/, "Routine setup steps must not create a separate summary chip");
+    assert.match(read("components/MissionControlHeader.tsx"), /if \(!hasMissionWork\) return null/, "Mission Control must stay hidden during ordinary chat generation");
     assert.match(route, /For every meaningful multi-step task, keep the user informed in the chat while work is underway/, "Every model receives the ongoing progress-reporting rule");
     assert.match(page, /taskSummary=\{currentTaskSummary\}/, "The dashboard must show the task summary");
     assert.equal((page.match(/taskSummary=\{currentTaskSummary\}/g) ?? []).length, 2, "Both dashboard components must receive it");
