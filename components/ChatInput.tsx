@@ -99,11 +99,11 @@ function SmartToolsMenu({
 
   return (
     <div
-      className="absolute bottom-[calc(100%+10px)] left-2 z-50 w-[min(330px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-edge bg-panel/95 shadow-[0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur-xl animate-fade-up"
+      className="absolute bottom-[calc(100%+10px)] left-2 z-50 flex max-h-[min(70dvh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border border-edge bg-panel/95 shadow-[0_18px_50px_rgba(0,0,0,0.28)] backdrop-blur-xl animate-fade-up"
       role="menu"
       aria-label="KYVORIX tools"
     >
-      <div className="border-b border-edge px-4 py-3">
+      <div className="shrink-0 border-b border-edge px-4 py-3">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
             <Sparkles className="h-3.5 w-3.5" />
@@ -115,7 +115,7 @@ function SmartToolsMenu({
         </div>
       </div>
 
-      <div className="p-2">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-2 custom-scrollbar">
         {tools.map((tool) => {
           const Icon = tool.icon;
           return (
@@ -123,7 +123,7 @@ function SmartToolsMenu({
               key={tool.id}
               type="button"
               onClick={() => selectTool(tool)}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${tool.id === "image" ? "bg-gradient-to-r from-violet-500/10 via-cyan/5 to-transparent hover:from-violet-500/20" : "hover:bg-cyan/5"}`}
+              className={`group flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${tool.id === "image" ? "bg-gradient-to-r from-violet-500/10 via-cyan/5 to-transparent hover:from-violet-500/20" : "hover:bg-cyan/5"}`}
               role="menuitem"
             >
               <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-edge bg-void/50 text-ink-muted transition group-hover:border-cyan/30 group-hover:text-cyan">
@@ -139,14 +139,14 @@ function SmartToolsMenu({
         })}
       </div>
 
-      <div className="border-t border-edge px-3 py-2.5">
+      <div className="shrink-0 border-t border-edge px-3 py-2.5">
         <button
           type="button"
           onClick={() => {
             onOpenLiveTalk();
             onClose();
           }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[11px] font-semibold text-ink-muted transition hover:bg-void/40 hover:text-ink"
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[11px] font-semibold text-ink-muted transition hover:bg-void/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
         >
           <Mic className="h-3.5 w-3.5 text-cyan" />
           Open KYVORIX Live Talk
@@ -348,10 +348,10 @@ export function ChatInput({
   }
 
   return (
-    <div className="px-4 py-2">
+    <div className="px-3 py-2 sm:px-4">
       <div className="mx-auto max-w-3xl">
         <UsageWarningBanner sessionId={sessionId} userId={userId} isStreaming={isStreaming} />
-        <div className="relative rounded-2xl border border-edge bg-panel/95 px-3 pb-2.5 pt-3 shadow-[0_10px_32px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-300 focus-within:border-cyan/55 focus-within:shadow-[0_0_0_1px_rgba(0,229,255,0.14),0_12px_34px_rgba(0,229,255,0.08)]" data-kyvorix-tools>
+        <div className="relative rounded-[1.25rem] border border-edge/80 bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-colors duration-200 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgba(0,229,255,0.12),0_10px_28px_rgba(0,229,255,0.06)] sm:px-3" data-kyvorix-tools>
           {toolsOpen && (
             <SmartToolsMenu
               onAttach={() => fileInputRef.current?.click()}
@@ -375,7 +375,7 @@ export function ChatInput({
                     )}
                     <p className="truncate text-[10px] font-bold text-ink" title={file.name}>{file.name}</p>
                     <p className="text-[9px] uppercase text-ink-faint">{file.type === "application/pdf" ? "PDF analysis" : file.type.startsWith("image/") ? "Image ready" : file.type.startsWith("video/") ? "Video preview" : file.type.startsWith("audio/") ? "Audio attached" : "File uploaded"}</p>
-                    <button onClick={() => onRemoveAttach?.(index)} className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-edge bg-panel text-ink-faint hover:text-red-400" aria-label={`Remove ${file.name}`}><X className="h-3 w-3" /></button>
+                    <button onClick={() => onRemoveAttach?.(index)} className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-edge bg-panel text-ink-faint shadow-sm transition hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60" aria-label={`Remove ${file.name}`}><X className="h-3.5 w-3.5" /></button>
                   </div>
                 );
               })}
@@ -387,18 +387,18 @@ export function ChatInput({
               {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
             </div>
           ) : (
-            <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="max-h-40 w-full resize-none bg-transparent px-1 py-1 text-sm font-medium text-ink placeholder:text-ink-faint focus:outline-none" />
+            <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="min-h-11 max-h-40 w-full resize-none bg-transparent px-2 py-2 text-sm font-medium leading-5 text-ink placeholder:text-ink-faint focus:outline-none" />
           )}
 
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {onOpenSidebar && <button onClick={onOpenSidebar} className="flex-shrink-0 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><Menu className="h-5 w-5" /></button>}
+          <div className="mt-2 flex items-end justify-between gap-1 sm:gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 max-[340px]:flex-wrap">
+              {onOpenSidebar && <button type="button" onClick={onOpenSidebar} className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-ink-muted transition hover:bg-void/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 md:hidden" aria-label="Open menu"><Menu className="h-5 w-5" /></button>}
 
               <input ref={fileInputRef} type="file" accept="*" multiple onChange={handleFileChange} className="hidden" />
 
               <button
                 onClick={() => setToolsOpen((open) => !open)}
-                className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border transition-all ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(0,229,255,0.18)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:text-ink"}`}
+                className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(0,229,255,0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
                 aria-label="Open KYVORIX tools"
                 aria-expanded={toolsOpen}
                 title="KYVORIX Tools"
@@ -406,14 +406,14 @@ export function ChatInput({
                 <Plus className={`h-4 w-4 transition-transform duration-200 ${toolsOpen ? "rotate-45" : ""}`} />
               </button>
 
-              <button onClick={handleMicClick} className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgba(0,229,255,0.3)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
+              <button type="button" onClick={handleMicClick} className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgba(0,229,255,0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
                 {isListening ? <Square className="h-3 w-3" /> : <Mic className="h-4 w-4" />}
               </button>
 
-              <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} />
+              <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} className="min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial" />
             </div>
 
-            <button onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-105 active:scale-95 ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400 hover:shadow-[0_0_15px_rgba(244,63,94,0.35)]" : "bg-cyan text-void hover:shadow-[0_0_15px_rgba(0,229,255,0.4)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
+            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgba(0,229,255,0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
               {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" strokeWidth={3} />}
             </button>
           </div>

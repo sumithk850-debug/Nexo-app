@@ -236,7 +236,7 @@ export function ChatSidebar({
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-edge bg-panel-raised shadow-[12px_0_36px_rgba(0,0,0,0.10)] transition-transform duration-300 md:static md:translate-x-0 md:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-edge bg-panel-raised shadow-[12px_0_36px_rgba(0,0,0,0.10)] transition-transform duration-300 md:static md:w-[17rem] md:translate-x-0 md:shadow-none ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -252,14 +252,14 @@ export function ChatSidebar({
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleThemeChange(currentTheme === "light" ? "dark" : "light")}
-              className="text-ink-muted hover:text-ink transition-colors"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-panel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
               aria-label="Toggle theme"
             >
               {currentTheme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </button>
             <button
               onClick={onClose}
-              className="text-ink-muted hover:text-ink md:hidden"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-panel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 md:hidden"
               aria-label="Close sidebar"
             >
               <X className="h-5 w-5" />
@@ -270,7 +270,7 @@ export function ChatSidebar({
         <div className="space-y-1 p-4 pb-2">
           <button
             onClick={onNewChat}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold text-ink transition hover:bg-panel"
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink transition hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
           >
             <Plus className="h-4 w-4 text-cyan" />
             New chat
@@ -316,7 +316,7 @@ export function ChatSidebar({
               onClick={() => setMoreOpen((value) => !value)}
               aria-expanded={moreOpen}
               aria-controls="kyvorix-sidebar-more"
-              className="flex w-full items-center justify-between rounded-lg border border-edge/70 px-3 py-2.5 text-sm font-semibold text-ink-muted transition hover:border-cyan/30 hover:bg-panel hover:text-ink"
+              className="flex min-h-11 w-full items-center justify-between rounded-xl border border-edge/70 px-3 py-2.5 text-sm font-semibold text-ink-muted transition hover:border-cyan/30 hover:bg-panel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
             >
               <span className="flex items-center gap-2.5">
                 <FolderOpen className="h-4 w-4 text-cyan" />

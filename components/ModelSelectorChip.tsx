@@ -14,10 +14,12 @@ export function ModelSelectorChip({
   selected,
   onSelect,
   unlockedTiers,
+  className = "",
 }: {
   selected: NexoModelId;
   onSelect: (id: NexoModelId) => void;
   unlockedTiers: string[];
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [lockedMessage, setLockedMessage] = useState(false);
@@ -48,7 +50,7 @@ export function ModelSelectorChip({
   }
 
   return (
-    <div className="relative" ref={ref}>
+    <div className={`relative min-w-0 ${className}`} ref={ref}>
       {/* Mobile: dropdown menu */}
       <div className="md:hidden">
         <button
@@ -56,14 +58,14 @@ export function ModelSelectorChip({
           onClick={() => setOpen((value) => !value)}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="flex min-h-10 items-center gap-2 rounded-xl border border-edge bg-panel px-3 text-xs font-semibold text-ink transition hover:border-cyan/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+          className="flex min-h-11 w-full min-w-0 items-center gap-1 rounded-xl border border-edge/80 bg-panel px-1.5 text-[11px] font-semibold text-ink shadow-sm transition hover:border-cyan/45 hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
         >
-          <ModeIcon id={activeMode.id} />
-          <span>{activeMode.name}</span>
-          <ChevronDown className={`h-3.5 w-3.5 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`} />
+          <ModeIcon id={activeMode.id} className="h-3 w-3 flex-shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-left">{activeMode.name}</span>
+          <ChevronDown className={`h-3 w-3 flex-shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
         {open && (
-          <div role="listbox" aria-label="Intelligence mode" className="absolute bottom-full left-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl border border-edge bg-panel-raised p-1.5 shadow-2xl">
+          <div role="listbox" aria-label="Intelligence mode" className="absolute bottom-full right-0 z-50 mb-2 max-h-[min(60dvh,22rem)] w-[min(16rem,calc(100vw-5rem))] overflow-y-auto overscroll-contain rounded-2xl border border-edge bg-panel-raised p-1.5 shadow-xl">
             {NEXO_MODELS.map((mode) => {
               const locked = !unlockedTiers.includes(mode.tier);
               const selectedMode = mode.id === activeMode.id;
@@ -75,7 +77,7 @@ export function ModelSelectorChip({
                   aria-selected={selectedMode}
                   aria-disabled={locked}
                   onClick={() => chooseMode(mode.id, mode.tier)}
-                  className={`flex min-h-12 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition ${selectedMode ? "bg-cyan/10 text-cyan" : "text-ink hover:bg-void/60"} ${locked ? "opacity-55" : ""}`}
+                  className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition ${selectedMode ? "bg-cyan/10 text-cyan" : "text-ink hover:bg-void/60"} ${locked ? "opacity-55" : ""}`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <ModeIcon id={mode.id} />
@@ -93,7 +95,7 @@ export function ModelSelectorChip({
       </div>
 
       {/* Desktop: always-visible segmented selector, never a dropdown */}
-      <div className="hidden items-center gap-1 rounded-xl border border-edge bg-panel p-1 md:flex">
+      <div role="group" aria-label="Intelligence mode" className="hidden items-center gap-1 rounded-xl border border-edge/80 bg-panel/80 p-1 shadow-inner md:flex">
         {NEXO_MODELS.map((mode) => {
           const locked = !unlockedTiers.includes(mode.tier);
           const selectedMode = mode.id === activeMode.id;
@@ -105,7 +107,7 @@ export function ModelSelectorChip({
               aria-pressed={selectedMode}
               aria-disabled={locked}
               title={locked ? "Available with Pro or Ultra" : mode.tagline}
-              className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${selectedMode ? "bg-cyan/10 text-cyan shadow-[inset_0_0_0_1px_rgba(0,229,255,0.18)]" : "text-ink-muted hover:bg-void/60 hover:text-ink"} ${locked ? "opacity-55" : ""}`}
+              className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${selectedMode ? "bg-cyan/10 text-cyan shadow-[inset_0_0_0_1px_rgba(0,229,255,0.18)]" : "text-ink-muted hover:bg-void/60 hover:text-ink"} ${locked ? "opacity-55" : ""}`}
             >
               <ModeIcon id={mode.id} className="h-3 w-3" />
               {mode.name}
