@@ -118,7 +118,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
                 <span aria-hidden="true" className={`absolute -left-[22px] top-5 h-3 w-3 rounded-full border-2 border-void ${running && streaming ? "bg-cyan shadow-[0_0_10px_rgba(34,211,238,0.9)] motion-safe:animate-pulse" : item.type === "note" ? "bg-sky-400" : "bg-violet-400"}`} />
                 {item.type === "note" ? (
                   <div className={`flex min-w-0 items-start gap-2 py-1 ${FADE_IN}`} data-kind={item.row.kind}>
-                    <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${KIND_TONE.note}`}>{(() => { const Icon = KIND_ICON[item.row.kind === "thinking" ? "thinking" : "note"]; return <Icon className="h-4 w-4" aria-hidden="true" />; })()}</span>
+                    {(() => { const Icon = KIND_ICON[item.row.kind === "thinking" ? "thinking" : "note"]; return <Icon className="mt-1 h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />; })()}
                     <p className="min-w-0 flex-1 whitespace-pre-line break-words text-sm leading-6 text-ink">{item.row.kind === "thinking" ? item.row.result : item.row.title}</p>
                   </div>
                 ) : item.type === "step" ? (
