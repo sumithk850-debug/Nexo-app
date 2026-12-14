@@ -81,10 +81,9 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
   // Keep the existing progress engine, but surface activity only when real work or user-facing narration exists.
   const meaningfulRows = rows.filter((row) =>
     row.kind !== "thinking" && row.kind !== "note" &&
-    !/^(reading your message|loading your preferences and notes|connecting to the model|writing the answer|sending your request|ඔබේ පණිවිඩය කියවමින්|ඔබේ මතකය සහ සටහන් ගනිමින්|මොඩල් එකට සම්බන්ධ වෙමින්|පිළිතුර ලියමින්|ඔබේ ඉල්ලීම යවමින්)$/i.test(row.title.trim())
+    !/^(reading your message|loading your preferences and notes|connecting to the model|writing the answer|sending your request|planning the task|ඔබේ පණිවිඩය කියවමින්|ඔබේ මතකය සහ සටහන් ගනිමින්|මොඩල් එකට සම්බන්ධ වෙමින්|පිළිතුර ලියමින්|ඔබේ ඉල්ලීම යවමින්|කාර්යය සැලසුම් කරමින්)$/i.test(row.title.trim())
   );
-  const hasMeaningfulActivity = meaningfulRows.length > 0 || Boolean(progress?.headline || progress?.thoughtSummary) ||
-    rows.some((row) => row.kind === "note" && row.title.trim().length > 0);
+  const hasMeaningfulActivity = meaningfulRows.length > 0 || actionEvents.length > 0;
   if (rows.length === 0 || !hasMeaningfulActivity) return null;
 
   const outcome = timelineOutcome(rows, streaming);
