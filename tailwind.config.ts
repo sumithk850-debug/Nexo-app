@@ -48,6 +48,10 @@ const config: Config = {
           "0%": { backgroundPosition: "0% 0%" },
           "100%": { backgroundPosition: "200% 0%" },
         },
+        "kvx-activity-in": {
+          "0%": { opacity: "0", transform: "translateY(6px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
         "fade-up": {
           "0%": { opacity: "0", transform: "translateY(12px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },

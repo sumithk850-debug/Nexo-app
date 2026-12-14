@@ -99,7 +99,7 @@ export function RealityDrawer({
 
   const hasVerification = actionEvents.some((event) => event.verification !== "none" || event.phase === "succeeded") || approvalState === "approved";
   const hasError = attachmentState === "error" || approvalState === "error" || researchProgress?.stage === "failed" || actionEvents.some((event) => event.phase === "failed" || event.phase === "cancelled");
-  const latestToolEvents = latestActionEvents(actionEvents);
+  const latestToolEvents = latestActionEvents(actionEvents).filter((event) => event.operation !== "narration");
   const activeTool = latestToolEvents.find((event) => event.phase === "running" || event.phase === "verifying");
   const track = phases({ streaming, hasExecution, hasVerification, hasError });
   const activeAction = actions[actions.length - 1];

@@ -1313,6 +1313,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       tokenRequests: nativeToolVerified.tokenRequests,
     } : await runNativeToolLoop({
       onActionEvent: (event) => {
+        // Cards and narration reach the chat the moment they happen, not after the whole tool loop is over.
+        progress.addEvent(event);
+        if (event.operation === "narration") return;
         if (event.phase === "running") {
           progress.start("tool", { id: event.actionId, arg: getToolDisplayLabel(event.operation) });
         } else if (event.phase === "succeeded") {

@@ -134,6 +134,17 @@ export const PROGRESS_UI_TEXT: Record<
     tabletView: string;
     closePicture: string;
     pictureFailed: string;
+    workedFor: string;
+    workingFor: string;
+    hideActivity: string;
+    showActivity: string;
+    taskCompleted: string;
+    taskIssues: string;
+    taskStopped: string;
+    success: string;
+    needsAttention: string;
+    stoppedBadge: string;
+    openDetails: string;
   }
 > = {
   en: {
@@ -170,6 +181,17 @@ export const PROGRESS_UI_TEXT: Record<
     tabletView: "Tablet",
     closePicture: "Close picture",
     pictureFailed: "Picture unavailable",
+    workedFor: "Worked for",
+    workingFor: "Working for",
+    hideActivity: "Hide activity",
+    showActivity: "Show activity",
+    taskCompleted: "Task completed",
+    taskIssues: "Finished with issues",
+    taskStopped: "Stopped before finishing",
+    success: "Success",
+    needsAttention: "Needs attention",
+    stoppedBadge: "Stopped",
+    openDetails: "Show details",
   },
   si: {
     title: "සාරාංශය",
@@ -205,6 +227,17 @@ export const PROGRESS_UI_TEXT: Record<
     tabletView: "Tablet",
     closePicture: "පින්තූරය වසන්න",
     pictureFailed: "පින්තූරය නැහැ",
+    workedFor: "වැඩ කළ කාලය",
+    workingFor: "වැඩ කරමින්",
+    hideActivity: "Activity සඟවන්න",
+    showActivity: "Activity පෙන්වන්න",
+    taskCompleted: "වැඩේ අවසන්",
+    taskIssues: "ගැටලු සහිතව අවසන්",
+    taskStopped: "අවසන් වීමට පෙර නතර විය",
+    success: "සාර්ථකයි",
+    needsAttention: "අවධානය අවශ්‍යයි",
+    stoppedBadge: "නතර විය",
+    openDetails: "විස්තර පෙන්වන්න",
   },
 };
 
@@ -230,6 +263,7 @@ export function createProgressMarker(snapshot: ProgressSnapshot): string {
     steps: snapshot.steps.slice(0, MAX_STEPS),
     ...(snapshot.headline ? { headline: snapshot.headline } : {}),
     ...(snapshot.thoughtSummary ? { thoughtSummary: snapshot.thoughtSummary } : {}),
+    ...(snapshot.toolEvents?.length ? { toolEvents: snapshot.toolEvents.slice(-30) } : {}),
   }).replace(/</g, "\\u003c");
   return `${PROGRESS_MARKER_OPEN}${json}${PROGRESS_MARKER_CLOSE}`;
 }
@@ -272,7 +306,7 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   }
   const headline = cleanHeadline(candidate.headline);
   const thoughtSummary = cleanThoughtSummary(candidate.thoughtSummary);
-  const toolEvents = latestActionEvents(sanitizeActionEvents(candidate.toolEvents, 24)).slice(-12);
+  const toolEvents = latestActionEvents(sanitizeActionEvents(candidate.toolEvents, 30)).slice(-30);
   return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}) };
 }
 

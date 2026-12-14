@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildActivityRows, countRows, filterRows, kindForEvent, sanitizeCommandOutput, isCommandOperation } from "../lib/activityTimeline";
+import { buildActivityRows, countRows, filterRows, kindForEvent, sanitizeCommandOutput, isCommandOperation, groupActivityRows, groupTitle, timelineOutcome, timelineElapsedMs, formatTimelineDuration } from "../lib/activityTimeline";
+import { ProgressTracker } from "../lib/progressStream.server";
+import { createProgressMarker, consumeProgressMarkers, parseProgressSnapshot } from "../lib/progressSteps";
 import { sanitizeActionEvent, sanitizeEventDetails } from "../lib/toolCallDisplay";
 import { PROGRESS_UI_TEXT, type MessageProgress } from "../lib/progressSteps";
 import type { ActionEvent } from "../lib/actionEngine";
@@ -92,6 +94,54 @@ assert.ok(rowsSource.includes("CommandRunDetail") && rowsSource.includes("/api/c
 assert.ok(rowsSource.includes('visibilityState === "visible"') && rowsSource.includes("window.clearInterval"), "polling pauses in a hidden tab and stops on unmount");
 assert.ok(rowsSource.includes("aria-expanded") && rowsSource.includes("motion-reduce"));
 assert.ok(readFileSync("components/MessageBubble.tsx", "utf8").includes("actionEvents={message.actionEvents}"));
+assert.ok(readFileSync("components/MessageBubble.tsx", "utf8").includes("<InlineActivity"), "the chat shows the inline timeline");
 assert.ok(readFileSync("lib/nativeTools.server.ts", "utf8").includes("job.id") && readFileSync("lib/nativeTools.server.ts", "utf8").includes("...(jobId ? { jobId } : {})"));
+
+
+// ---- inline timeline: narration, grouping, outcome, live events ---------------------------------------------------
+{
+  const say = (id: string, text: string, at: number): ActionEvent => ({ id: id + ":0", actionId: id, provider: "custom", operation: "narration", phase: "queued", target: "narration", summary: text, verification: "none", createdAt: at });
+  const cmd = (id: string, at: number, phase: ActionEvent["phase"] = "succeeded"): ActionEvent => event(id, "github", "kyvorix_run_development_tasks", phase, { createdAt: at, target: "o/r · build" });
+  const evs = [say("say-0-1", "Checking the repository structure.", t), cmd("c1", t + 1000), cmd("c2", t + 2000), say("say-1-1", "Now running the tests.", t + 3000), cmd("c3", t + 4000)];
+  const rows = buildActivityRows(undefined, evs);
+  assert.deepEqual(rows.map((r) => r.kind), ["note", "command", "command", "note", "command"], "narration is a note row, in order");
+  assert.equal(rows[0].title, "Checking the repository structure.");
+  const items = groupActivityRows(rows);
+  assert.deepEqual(items.map((i) => i.type), ["note", "group", "note", "group"], "consecutive commands become one card");
+  assert.equal((items[1] as { rows: unknown[] }).rows.length, 2);
+  assert.equal(groupTitle("command", 1, "en"), "Ran 1 command");
+  assert.equal(groupTitle("command", 2, "en"), "Ran 2 commands");
+  assert.match(groupTitle("command", 2, "si"), /2/);
+  assert.equal(countRows(rows).total, 3, "narration lines are not counted as work");
+  assert.equal(kindForEvent({ provider: "custom", operation: "narration" }), "note");
+  assert.equal(timelineOutcome(rows, true), "working");
+  assert.equal(timelineOutcome(rows, false), "completed");
+  const failedRows = buildActivityRows(undefined, [cmd("c1", t, "failed")]);
+  assert.equal(timelineOutcome(failedRows, false), "issues");
+  const stuck = buildActivityRows(undefined, [cmd("c1", t, "running")]);
+  assert.equal(timelineOutcome(stuck, false), "stopped", "a step still running after the reply ended is never reported as completed");
+  assert.equal(formatTimelineDuration(252_000), "4m 12s");
+  assert.equal(formatTimelineDuration(900), "0s");
+  assert.equal(timelineElapsedMs(rows, true, t + 10_000), 10_000);
+
+  // Narration crosses the stream through the live snapshot, re-validated on arrival.
+  const emitted: ReturnType<ProgressTracker["snapshot"]>[] = [];
+  const tracker = new ProgressTracker((snapshot) => emitted.push(snapshot), 0);
+  tracker.start("tool", { id: "c1", arg: "Run" });
+  tracker.addEvent(say("say-0-1", "Checking the repository structure.", t));
+  tracker.addEvent(cmd("c1", t + 1000, "running"));
+  tracker.addEvent(cmd("c1", t + 2000, "succeeded"));
+  const last = emitted[emitted.length - 1];
+  assert.equal(last.toolEvents?.length, 2, "one event per action id, latest state wins");
+  assert.equal(last.toolEvents?.find((e) => e.actionId === "c1")?.phase, "succeeded");
+  const parsed = consumeProgressMarkers(createProgressMarker(last)).snapshots[0];
+  assert.equal(parsed.toolEvents?.length, 2, "events survive the marker round trip");
+  assert.equal(parseProgressSnapshot({ lang: "en", steps: [], toolEvents: [{ ...say("x", "hi there", t), provider: "evil" }] })?.toolEvents, undefined, "a forged event is dropped");
+  for (let i = 0; i < 40; i += 1) tracker.addEvent(say("say-" + i, "line " + i, t + i));
+  assert.ok((tracker.snapshot().toolEvents?.length ?? 0) <= 30, "the live event list is bounded");
+}
+const nativeSource = readFileSync("lib/nativeTools.server.ts", "utf8");
+assert.ok(nativeSource.includes("LIVE NARRATION") && nativeSource.includes('operation: "narration"'), "tool rounds ask for and emit a narration line");
+assert.ok(readFileSync("app/api/chat/route.ts", "utf8").includes("progress.addEvent(event)"), "events are streamed live during the tool loop");
 
 console.log("Activity timeline checks passed: merged rows, filters, command job link, safe details, safe output, drawer layout, labels.");

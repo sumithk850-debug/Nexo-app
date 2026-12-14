@@ -1319,6 +1319,11 @@ export default function ChatPage() {
       // "sending" step until the server reports something real.
       if (snapshot.steps.length === 0) return;
       updateProgress(assistantId, (previous) => applyProgressSnapshot(previous, snapshot, progressPrefix));
+      // Tool events and narration travel with the snapshot, so the chat timeline fills in live.
+      if (snapshot.toolEvents?.length) {
+        const live = snapshot.toolEvents;
+        setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: latestActionEvents([...(m.actionEvents ?? []), ...live]) } : m));
+      }
     };
     updateProgress(assistantId, (previous) =>
       startProgress(

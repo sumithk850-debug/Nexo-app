@@ -560,7 +560,7 @@ async function main() {
     assert.match(page, /runWebResearch\(text, controller\.signal, assistantId\)/);
     assert.match(page, /progressStatusForPhase\(incoming\.phase\)/, "Tool events from /api/native-tools must become steps");
     assert.match(page, /clearTimeout\(umbrellaTimer\)/, "The tool-preparation timer must never leak");
-    assert.match(bubble, /<ProgressSummary/);
+    assert.match(bubble, /<InlineActivity/, "The reply shows its live activity inline");
     assert.match(types, /progress\?: MessageProgress/);
 
     // Persistence: the Summary is saved with the reply and survives a reload, and
@@ -586,14 +586,14 @@ async function main() {
     assert.match(nativeToolSource, /input\.onTaskSummary \? TASK_SUMMARY_RULE/, "Native tool preflight must receive the same mandatory rule");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
-    assert.match(bubble, /message\.progress\.thoughtSummary/, "Thought-only progress must render its summary panel");
+    assert.match(read("components/InlineActivity.tsx"), /kind === "thinking"/, "Thought-only progress must still render its note in the inline activity");
     assert.match(page, /taskSummary=\{currentTaskSummary\}/, "The dashboard must show the task summary");
     assert.equal((page.match(/taskSummary=\{currentTaskSummary\}/g) ?? []).length, 2, "Both dashboard components must receive it");
     assert.match(bubble, /<WebSearchCard research=\{message\.webResearch\}/, "The web search card must appear inside the reply");
     assert.match(page, /showResearchCard\("running"/, "The web search card must update live");
     assert.match(page, /showResearchCard\(signedToken \? "done" : "failed"\)/, "The web search card must reach a final state");
     // Letter-spaced capitals break Sinhala/Latin text in tool cards.
-    assert.match(bubble, /<ToolCallCard[\s\S]*event\.provider/, "Generic action events must use the shared tool card");
+    assert.match(bubble, /<InlineActivity[^>]*actionEvents=\{message\.actionEvents\}/, "Action events must be shown through the inline activity timeline");
     assert.doesNotMatch(toolCard, /uppercase|tracking-(wide|wider|widest|\[)/, "Tool card labels must keep normal letter spacing");
     for (const file of ["components/WebSearchCard.tsx", "components/ProgressSummary.tsx", "components/ActivityRows.tsx"]) {
       assert.doesNotMatch(read(file), /uppercase|tracking-(wide|wider|widest|\[)/, `${file} must keep normal letter spacing`);

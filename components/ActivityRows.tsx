@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle, Ban, Check, ChevronDown, Clock3, Database, ExternalLink, FileSearch, Globe2, Loader2, Rocket,
-  Search, ShieldCheck, Sparkles, Terminal, Circle,
+  MessageCircle, Search, ShieldCheck, Sparkles, Terminal, Circle,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import {
@@ -14,12 +14,12 @@ import type { JobImageInfo } from "@/lib/commandImages";
 import { ScreenshotGallery } from "./ScreenshotGallery";
 import { ACTIVE, LiveOutput, TASK_LABELS, statusText, stepIcon, type CommandJob } from "./CommandExecutionPanel";
 
-const KIND_ICON: Record<ActivityKind, typeof Circle> = {
+export const KIND_ICON: Record<ActivityKind, typeof Circle> = {
   thinking: Sparkles, step: Circle, read: FileSearch, search: Search, database: Database, deploy: Rocket,
-  web: Globe2, command: Terminal, answer: Check,
+  web: Globe2, command: Terminal, answer: Check, note: MessageCircle,
 };
 
-const KIND_TONE: Record<ActivityKind, string> = {
+export const KIND_TONE: Record<ActivityKind, string> = {
   thinking: "border-cyan/30 bg-cyan/10 text-cyan",
   step: "border-edge bg-void/40 text-ink-muted",
   read: "border-slate-300/20 bg-slate-300/10 text-slate-200",
@@ -29,9 +29,10 @@ const KIND_TONE: Record<ActivityKind, string> = {
   web: "border-sky-400/25 bg-sky-400/10 text-sky-300",
   command: "border-violet-400/30 bg-violet-400/10 text-violet-200",
   answer: "border-emerald-400/25 bg-emerald-400/10 text-emerald-300",
+  note: "border-sky-400/30 bg-sky-400/10 text-sky-300",
 };
 
-function StatusMark({ status, streaming }: { status: ActivityStatus; streaming: boolean }) {
+export function StatusMark({ status, streaming }: { status: ActivityStatus; streaming: boolean }) {
   // A step still "running" after the reply stopped streaming was cut short: show it as stopped, not as spinning.
   if (status === "running" && streaming) return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan motion-reduce:animate-none" aria-label="running" />;
   if (status === "running") return <Clock3 className="h-4 w-4 shrink-0 text-ink-faint" aria-label="stopped" />;

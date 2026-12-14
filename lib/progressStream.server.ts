@@ -17,6 +17,7 @@
 // code that runs in production can also be exercised by the verification
 // scripts under plain Node.
 
+import type { ActionEvent } from "./actionEngine";
 import {
   cleanHeadline,
   createProgressMarker,
@@ -31,6 +32,8 @@ export const LIVE_PROGRESS_REQUEST_HEADER = "x-kyvorix-live-progress";
 export const LIVE_PROGRESS_RESPONSE_HEADER = "X-Kyvorix-Live";
 export const HTTP_ENVELOPE_OPEN = "<kyvorix-http>";
 export const HTTP_ENVELOPE_CLOSE = "</kyvorix-http>";
+
+const MAX_LIVE_EVENTS = 30;
 
 export interface StepOptions {
   /** Defaults to the step key. Use a distinct id for repeated steps such as tools. */
@@ -55,6 +58,8 @@ export interface ProgressTrackerLike {
   done(key: ProgressStepKey, options?: { id?: string; detail?: string; reveal?: boolean }): void;
   fail(key: ProgressStepKey, options?: { id?: string; detail?: string }): void;
   skip(key: ProgressStepKey, options?: { id?: string }): void;
+  /** Adds or updates a verified tool event / narration line so the chat shows it the moment it happens. */
+  addEvent(event: ActionEvent): void;
 }
 
 export class NoopProgressTracker implements ProgressTrackerLike {
@@ -65,6 +70,7 @@ export class NoopProgressTracker implements ProgressTrackerLike {
   done(): void {}
   fail(): void {}
   skip(): void {}
+  addEvent(): void {}
 }
 
 interface InternalStep {
@@ -84,6 +90,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   private steps: InternalStep[] = [];
   private language: ProgressLanguage = "en";
   private headline?: string;
+  private events: ActionEvent[] = [];
   private closed = false;
 
   constructor(
@@ -102,6 +109,15 @@ export class ProgressTracker implements ProgressTrackerLike {
     const clean = cleanHeadline(headline);
     if (!clean) return;
     this.headline = clean;
+    this.flush();
+  }
+
+  addEvent(event: ActionEvent): void {
+    if (this.closed) return;
+    const index = this.events.findIndex((existing) => existing.actionId === event.actionId);
+    if (index >= 0) this.events[index] = event;
+    else this.events.push(event);
+    if (this.events.length > MAX_LIVE_EVENTS) this.events = this.events.slice(-MAX_LIVE_EVENTS);
     this.flush();
   }
 
@@ -196,6 +212,7 @@ export class ProgressTracker implements ProgressTrackerLike {
     return {
       lang: this.language,
       ...(this.headline ? { headline: this.headline } : {}),
+      ...(this.events.length ? { toolEvents: [...this.events] } : {}),
       steps: this.steps
         .filter((step) => step.visible)
         .map((step) => ({

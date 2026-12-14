@@ -126,7 +126,7 @@ export function AgentTimeline({
   if (!hasExecution && !streaming) return null;
 
   const hasVerification = actionEvents.some((event) => event.verification !== "none") || Boolean(approvalState === "approved");
-  const latestToolEvents = latestActionEvents(actionEvents);
+  const latestToolEvents = latestActionEvents(actionEvents).filter((event) => event.operation !== "narration");
   const items: TimelineItem[] = phaseState(streaming, hasExecution, hasVerification, latestToolEvents.length);
 
   if (attachmentState === "preparing") {

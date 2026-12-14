@@ -6,7 +6,7 @@
 import type { ActionEvent } from "./actionEngine";
 import type { MessageProgress, ProgressStep } from "./progressSteps";
 
-export type ActivityKind = "thinking" | "step" | "read" | "search" | "database" | "deploy" | "web" | "command" | "answer";
+export type ActivityKind = "thinking" | "step" | "read" | "search" | "database" | "deploy" | "web" | "command" | "answer" | "note";
 export type ActivityStatus = "running" | "done" | "failed" | "waiting";
 export type ActivityFilter = "all" | "commands" | "issues";
 
@@ -34,7 +34,12 @@ export function isCommandOperation(operation: string): boolean {
   return COMMAND_OPERATIONS.has(operation);
 }
 
+export function isNarrationEvent(event: Pick<ActionEvent, "operation">): boolean {
+  return event.operation === "narration";
+}
+
 export function kindForEvent(event: Pick<ActionEvent, "provider" | "operation">): ActivityKind {
+  if (isNarrationEvent(event)) return "note";
   if (isCommandOperation(event.operation)) return "command";
   switch (event.provider) {
     case "github": return /read|list/.test(event.operation) ? "read" : "web";
@@ -95,6 +100,7 @@ export function buildActivityRows(progress: MessageProgress | undefined, events:
 }
 
 function rowFromEvent(event: ActionEvent, step?: ProgressStep): ActivityRow {
+  if (isNarrationEvent(event)) return { id: event.actionId, kind: "note", title: event.summary, status: "done", startedAt: event.createdAt };
   const details = event.details ?? {};
   return {
     id: event.actionId,
@@ -122,7 +128,7 @@ export interface ActivityCounts { total: number; running: number; failed: number
 
 export function countRows(rows: readonly ActivityRow[]): ActivityCounts {
   return {
-    total: rows.filter((row) => row.kind !== "thinking").length,
+    total: rows.filter((row) => row.kind !== "thinking" && row.kind !== "note").length,
     running: rows.filter((row) => row.status === "running").length,
     failed: rows.filter((row) => row.status === "failed").length,
     waiting: rows.filter((row) => row.status === "waiting").length,
@@ -139,4 +145,90 @@ export function sanitizeCommandOutput(text: string, maxChars = 12_000): string {
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,})\b/g, "[redacted]")
     .replace(/(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+/gi, "$1[redacted]")
     .slice(-maxChars);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Inline chat timeline (the Manus-style "Worked for 4m 12s" block): rows grouped into the cards a reader scans.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type TimelineItem =
+  | { type: "note"; row: ActivityRow }
+  | { type: "step"; row: ActivityRow }
+  | { type: "group"; kind: ActivityKind; rows: ActivityRow[] };
+
+const GROUPED_KINDS = new Set<ActivityKind>(["command", "read", "search", "database", "deploy", "web"]);
+
+/** Consecutive rows of the same kind (three commands in a row) become one card: "Ran 3 commands". */
+export function groupActivityRows(rows: readonly ActivityRow[]): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  for (const row of rows) {
+    if (row.kind === "thinking" || row.kind === "note") { items.push({ type: "note", row }); continue; }
+    if (!GROUPED_KINDS.has(row.kind)) { items.push({ type: "step", row }); continue; }
+    const last = items[items.length - 1];
+    if (last && last.type === "group" && last.kind === row.kind) last.rows.push(row);
+    else items.push({ type: "group", kind: row.kind, rows: [row] });
+  }
+  return items;
+}
+
+const GROUP_TITLES: Record<"en" | "si", Record<string, (count: number) => string>> = {
+  en: {
+    command: (n) => `Ran ${n} command${n === 1 ? "" : "s"}`,
+    read: (n) => `Read ${n} source${n === 1 ? "" : "s"}`,
+    search: (n) => `Searched ${n} time${n === 1 ? "" : "s"}`,
+    database: (n) => `Checked database ${n} time${n === 1 ? "" : "s"}`,
+    deploy: (n) => `Checked deployment ${n} time${n === 1 ? "" : "s"}`,
+    web: (n) => `Opened ${n} page${n === 1 ? "" : "s"}`,
+  },
+  si: {
+    command: (n) => `විධාන ${n}ක් ධාවනය කළා`,
+    read: (n) => `මූලාශ්‍ර ${n}ක් කියෙව්වා`,
+    search: (n) => `${n} වතාවක් සෙව්වා`,
+    database: (n) => `දත්ත ගබඩාව ${n} වතාවක් පරීක්ෂා කළා`,
+    deploy: (n) => `Deployment ${n} වතාවක් පරීක්ෂා කළා`,
+    web: (n) => `පිටු ${n}ක් විවෘත කළා`,
+  },
+};
+
+const GROUP_SUBTITLES: Record<"en" | "si", Record<string, string>> = {
+  en: { command: "Command execution", read: "Repository reading", search: "Web search", database: "Database", deploy: "Deployment", web: "Web" },
+  si: { command: "විධාන ධාවනය", read: "Repository කියවීම", search: "වෙබ් සෙවීම", database: "දත්ත ගබඩාව", deploy: "Deployment", web: "වෙබ්" },
+};
+
+export function groupTitle(kind: ActivityKind, count: number, lang: "en" | "si"): string {
+  return (GROUP_TITLES[lang][kind] ?? GROUP_TITLES.en.command)(count);
+}
+
+export function groupSubtitle(kind: ActivityKind, lang: "en" | "si"): string {
+  return GROUP_SUBTITLES[lang][kind] ?? "";
+}
+
+export type TimelineOutcome = "working" | "completed" | "issues" | "stopped";
+
+/**
+ * How the block ends. "completed" is only claimed when nothing failed and nothing is still waiting or running
+ * after the reply finished; a step left "running" once streaming stopped means the run was cut short.
+ */
+export function timelineOutcome(rows: readonly ActivityRow[], streaming: boolean): TimelineOutcome {
+  if (streaming) return "working";
+  if (rows.some((row) => row.status === "failed")) return "issues";
+  if (rows.some((row) => row.status === "running" || row.status === "waiting")) return "stopped";
+  return "completed";
+}
+
+/** Total time shown in the header: first row start to the last end (or now while running). */
+export function timelineElapsedMs(rows: readonly ActivityRow[], streaming: boolean, now: number): number {
+  const real = rows.filter((row) => row.kind !== "thinking" && row.startedAt > 0);
+  if (real.length === 0) return 0;
+  const start = Math.min(...real.map((row) => row.startedAt));
+  const end = streaming ? now : Math.max(...real.map((row) => row.endedAt ?? row.startedAt));
+  return Math.max(0, end - start);
+}
+
+export function formatTimelineDuration(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  if (total < 1) return "0s";
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }

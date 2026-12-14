@@ -24,10 +24,8 @@ import { parseGitHubActionBlocks, stripGitHubActionBlocks } from "@/lib/githubAc
 import { parseTokenRequestBlocks, stripTokenRequestBlocks } from "@/lib/tokenRequestBlock";
 import { SecretTokenCard } from "./SecretTokenCard";
 import { SummaryCard } from "./SummaryCard";
-import { latestActionEvents } from "@/lib/toolCallDisplay";
-import { ProgressSummary } from "@/components/ProgressSummary";
+import { InlineActivity } from "@/components/InlineActivity";
 import { WebSearchCard } from "@/components/WebSearchCard";
-import { ToolCallCard } from "./ToolCallCard";
 import Prism from "prismjs";
 import "prismjs/components/prism-javascript";
 import "prismjs/components/prism-typescript";
@@ -385,33 +383,11 @@ export function MessageBubble({
             {message.modelLabel || model?.name}
           </p>
         )}
-        {message.progress && (message.progress.steps.length > 0 || message.progress.headline || message.progress.thoughtSummary) && (
-          <ProgressSummary progress={message.progress} streaming={isStreaming} actionEvents={message.actionEvents} />
-        )}
+        <InlineActivity progress={message.progress} actionEvents={message.actionEvents} streaming={isStreaming} />
         {message.webResearch && <WebSearchCard research={message.webResearch} />}
         {/* Repository operation markers and file bodies belong exclusively in
             the activity panel above the composer. Only normal prose/report
             segments remain in the transcript. */}
-        {message.actionEvents && message.actionEvents.length > 0 && (
-          <div className="mb-3 space-y-2" aria-label="Verified action activity">
-            {latestActionEvents(message.actionEvents).map((event) => {
-              return (
-                <ToolCallCard
-                  key={event.actionId}
-                  provider={event.provider}
-                  operation={event.operation}
-                  phase={event.phase}
-                  target={event.target}
-                  summary={event.summary}
-                  verification={event.verification}
-                  repository={typeof event.details?.repository === "string" ? event.details.repository : undefined}
-                  url={typeof event.details?.url === "string" ? event.details.url : undefined}
-                  compact
-                />
-              );
-            })}
-          </div>
-        )}
         {wikipediaSearching && (
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-sky-400/20 bg-sky-400/10 px-3 py-1.5 text-xs text-sky-200 shadow-sm">
             <Loader2 className="h-3 w-3 animate-spin text-sky-300" aria-hidden="true" />
