@@ -58,7 +58,7 @@ export function ModelSelectorChip({
           onClick={() => setOpen((value) => !value)}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="flex min-h-11 w-full min-w-0 items-center gap-1 rounded-xl border border-edge/80 bg-panel px-1.5 text-[11px] font-semibold text-ink shadow-sm transition hover:border-cyan/45 hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+          className="flex min-h-9 sm:min-h-10 w-full min-w-0 items-center gap-1 rounded-xl border border-edge/80 bg-panel px-1.5 text-[11px] font-semibold text-ink shadow-sm transition hover:border-cyan/45 hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
         >
           <ModeIcon id={activeMode.id} className="h-3 w-3 flex-shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">{activeMode.name}</span>

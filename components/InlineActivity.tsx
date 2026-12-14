@@ -28,9 +28,9 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
         onClick={() => setOverride(!expanded)}
         aria-expanded={expanded}
         aria-label={`${groupTitle(kind, rows.length, lang)} — ${expanded ? ui.hideDetails : ui.openDetails}`}
-        className="flex min-h-[56px] w-full min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
+        className="flex min-h-[52px] w-full min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${KIND_TONE[kind]}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${KIND_TONE[kind]}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>
         <span className="min-w-0 flex-1">
           <span className="block break-words text-sm font-semibold leading-5 text-ink">{groupTitle(kind, rows.length, lang)}</span>
           <span className="block text-xs leading-4 text-cyan/80">{groupSubtitle(kind, lang)}</span>
@@ -80,6 +80,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
   if (rows.length === 0) return null;
 
   const outcome = timelineOutcome(rows, streaming);
+  const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
   const open = override ?? (streaming || items.length <= 8 || outcome === "issues");
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
   const outcomeTone = outcome === "completed" ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : outcome === "issues" ? "border-rose-400/40 bg-rose-400/10 text-rose-200" : "border-amber-400/40 bg-amber-400/10 text-amber-200";
@@ -89,7 +90,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
       aria-label={ui.title}
       aria-live="polite"
       data-outcome={outcome}
-      className="mb-3 min-w-0 overflow-hidden rounded-[22px] border border-cyan/30 bg-void/60 p-3 shadow-[0_0_28px_rgba(34,211,238,0.10)]"
+      className="mb-3 min-w-0 overflow-hidden rounded-[20px] border border-cyan/25 bg-gradient-to-b from-cyan/[0.05] to-void/60 p-2.5 shadow-[0_0_24px_rgba(34,211,238,0.08)] sm:p-3"
     >
       <button
         type="button"
@@ -97,10 +98,13 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
         aria-expanded={open}
         className="flex min-h-[44px] w-full items-center gap-3 rounded-2xl text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-violet-400/50 bg-violet-500/10 text-violet-200">
-          {streaming ? <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-5 w-5" aria-hidden="true" />}
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-violet-400/50 bg-violet-500/10 text-violet-200">
+          {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
-        <span className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{streaming ? ui.workingFor : ui.workedFor} {elapsed}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.workingFor : ui.workedFor} {elapsed}</span>
+          {current && <span className="block truncate text-xs leading-4 text-ink-faint">{current.title}</span>}
+        </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
 

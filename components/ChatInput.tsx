@@ -387,18 +387,18 @@ export function ChatInput({
               {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
             </div>
           ) : (
-            <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="min-h-11 max-h-40 w-full resize-none bg-transparent px-2 py-2 text-sm font-medium leading-5 text-ink placeholder:text-ink-faint focus:outline-none" />
+            <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="min-h-10 max-h-40 w-full resize-none bg-transparent px-2 py-2 text-sm font-medium leading-5 text-ink placeholder:text-ink-faint focus:outline-none" />
           )}
 
           <div className="mt-2 flex items-end justify-between gap-1 sm:gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 max-[340px]:flex-wrap">
-              {onOpenSidebar && <button type="button" onClick={onOpenSidebar} className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-ink-muted transition hover:bg-void/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 md:hidden" aria-label="Open menu"><Menu className="h-5 w-5" /></button>}
+              {onOpenSidebar && <button type="button" onClick={onOpenSidebar} className="inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] text-ink-muted transition hover:bg-void/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 md:hidden" aria-label="Open menu"><Menu className="h-5 w-5" /></button>}
 
               <input ref={fileInputRef} type="file" accept="*" multiple onChange={handleFileChange} className="hidden" />
 
               <button
                 onClick={() => setToolsOpen((open) => !open)}
-                className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(0,229,255,0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
+                className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(0,229,255,0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
                 aria-label="Open KYVORIX tools"
                 aria-expanded={toolsOpen}
                 title="KYVORIX Tools"
@@ -406,14 +406,14 @@ export function ChatInput({
                 <Plus className={`h-4 w-4 transition-transform duration-200 ${toolsOpen ? "rotate-45" : ""}`} />
               </button>
 
-              <button type="button" onClick={handleMicClick} className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgba(0,229,255,0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
+              <button type="button" onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgba(0,229,255,0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
                 {isListening ? <Square className="h-3 w-3" /> : <Mic className="h-4 w-4" />}
               </button>
 
               <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} className="min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial" />
             </div>
 
-            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgba(0,229,255,0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
+            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgba(0,229,255,0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
               {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" strokeWidth={3} />}
             </button>
           </div>
