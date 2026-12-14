@@ -13,7 +13,7 @@ import { ActivityRowView, KIND_ICON, KIND_TONE, StatusMark } from "./ActivityRow
 const NO_EVENTS: readonly ActionEvent[] = [];
 const FADE_IN = "motion-safe:animate-[kvx-activity-in_0.28s_ease-out]";
 
-/** One card for a run of same-kind work: icon, "Ran 2 commands", what ran and how each ended; expands to full detail. */
+/** Compact, borderless chat-native group of related activity; expands inline. */
 function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityKind; rows: ActivityRow[]; lang: "en" | "si"; streaming: boolean; clock: number }) {
   const ui = PROGRESS_UI_TEXT[lang];
   const liveCommand = rows.some((row) => row.kind === "command" && row.status === "running" && row.jobId);
@@ -22,29 +22,29 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
   const Icon = KIND_ICON[kind];
   const failed = rows.some((row) => row.status === "failed");
   return (
-    <div className={`min-w-0 rounded-2xl border ${failed ? "border-rose-400/30 bg-rose-400/[0.04]" : "border-edge/80 bg-panel/50"} ${FADE_IN}`} data-kind={kind} data-group="true">
+    <div className={`min-w-0 ${FADE_IN}`} data-kind={kind} data-group="true">
       <button
         type="button"
         onClick={() => setOverride(!expanded)}
         aria-expanded={expanded}
         aria-label={`${groupTitle(kind, rows.length, lang)} — ${expanded ? ui.hideDetails : ui.openDetails}`}
-        className="flex min-h-[52px] w-full min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
+        className="flex min-h-10 w-full min-w-0 items-center gap-2.5 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${KIND_TONE[kind]}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>
+        <Icon className={`h-4 w-4 shrink-0 ${failed ? "text-rose-300" : "text-cyan"}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block break-words text-sm font-semibold leading-5 text-ink">{groupTitle(kind, rows.length, lang)}</span>
-          <span className="block text-xs leading-4 text-cyan/80">{groupSubtitle(kind, lang)}</span>
+          <span className="block text-xs leading-4 text-ink-faint">{groupSubtitle(kind, lang)}</span>
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-ink-faint transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {expanded ? (
-        <div className="space-y-2 border-t border-edge/60 p-2.5">
+        <div className="ml-6 space-y-1 border-l border-edge/70 pl-3 py-1">
           {rows.map((row) => <ActivityRowView key={row.id} row={row} lang={lang} streaming={streaming} clock={clock} defaultOpen={row.status === "running" || row.status === "failed"} />)}
         </div>
       ) : (
-        <ul className="space-y-1.5 px-2.5 pb-2.5">
+        <ul className="ml-6 space-y-1 border-l border-edge/70 pl-3 py-1">
           {rows.map((row) => (
-            <li key={row.id} className="flex min-w-0 items-start gap-2 rounded-xl border border-edge/70 bg-void/50 px-3 py-2" data-status={row.status}>
+            <li key={row.id} className="flex min-w-0 items-start gap-2 py-1" data-status={row.status}>
               <span className="min-w-0 flex-1">
                 {row.target && <code className="block break-words font-mono text-[12px] leading-4 text-ink">{row.target}</code>}
                 {(row.result || !row.target) && <span className={`mt-0.5 block break-words text-xs leading-5 ${row.status === "failed" ? "text-rose-200" : "text-ink-muted"}`}>{row.result ?? row.title}</span>}
@@ -90,15 +90,15 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
       aria-label={ui.title}
       aria-live="polite"
       data-outcome={outcome}
-      className="mb-3 min-w-0 overflow-hidden rounded-[20px] border border-cyan/25 bg-gradient-to-b from-cyan/[0.05] to-void/60 p-2.5 shadow-[0_0_24px_rgba(34,211,238,0.08)] sm:p-3"
+      className="mb-3 min-w-0"
     >
       <button
         type="button"
         onClick={() => setOverride(!open)}
         aria-expanded={open}
-        className="flex min-h-[44px] w-full items-center gap-3 rounded-2xl text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
+        className="flex min-h-9 w-full items-center gap-2.5 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-violet-400/50 bg-violet-500/10 text-violet-200">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-cyan">
           {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
@@ -118,7 +118,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
               <li key={`${key}-${index}`} className="relative min-w-0">
                 <span aria-hidden="true" className={`absolute -left-[22px] top-5 h-3 w-3 rounded-full border-2 border-void ${running && streaming ? "bg-cyan shadow-[0_0_10px_rgba(34,211,238,0.9)] motion-safe:animate-pulse" : item.type === "note" ? "bg-sky-400" : "bg-violet-400"}`} />
                 {item.type === "note" ? (
-                  <div className={`flex min-w-0 items-start gap-3 rounded-2xl border border-sky-400/25 bg-sky-400/[0.07] px-3 py-2.5 ${FADE_IN}`} data-kind={item.row.kind}>
+                  <div className={`flex min-w-0 items-start gap-2 py-1 ${FADE_IN}`} data-kind={item.row.kind}>
                     <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${KIND_TONE.note}`}>{(() => { const Icon = KIND_ICON[item.row.kind === "thinking" ? "thinking" : "note"]; return <Icon className="h-4 w-4" aria-hidden="true" />; })()}</span>
                     <p className="min-w-0 flex-1 whitespace-pre-line break-words text-sm leading-6 text-ink">{item.row.kind === "thinking" ? item.row.result : item.row.title}</p>
                   </div>
@@ -136,10 +136,10 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
           {outcome !== "working" && (
             <li className="relative min-w-0" data-outcome-row={outcome}>
               <span aria-hidden="true" className={`absolute -left-[24px] top-3 flex h-4 w-4 items-center justify-center rounded-full border-2 border-void ${outcome === "completed" ? "bg-emerald-400" : outcome === "issues" ? "bg-rose-400" : "bg-amber-400"}`} />
-              <div className={`flex min-h-[48px] min-w-0 items-center gap-3 rounded-2xl border px-3 py-2 ${outcomeTone} ${FADE_IN}`}>
+              <div className={`flex min-h-9 min-w-0 items-center gap-2 py-1 text-sm ${outcome === "completed" ? "text-emerald-300" : outcome === "issues" ? "text-rose-300" : "text-amber-300"} ${FADE_IN}`}>
                 {outcome === "completed" ? <Check className="h-5 w-5 shrink-0" aria-hidden="true" /> : <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 flex-1 text-sm font-semibold">{outcome === "completed" ? ui.taskCompleted : outcome === "issues" ? ui.taskIssues : ui.taskStopped}</span>
-                <span className="shrink-0 rounded-full bg-black/25 px-2.5 py-0.5 text-[11px] font-semibold">{outcome === "completed" ? ui.success : outcome === "issues" ? ui.needsAttention : ui.stoppedBadge}</span>
+                <span className="shrink-0 text-xs font-medium">{outcome === "completed" ? ui.success : outcome === "issues" ? ui.needsAttention : ui.stoppedBadge}</span>
               </div>
             </li>
           )}
