@@ -140,12 +140,13 @@ export function LiveOutput({ job, defaultOpen }: { job: CommandJob; defaultOpen:
   );
 }
 
-export function CommandExecutionPanel() {
+export function CommandExecutionPanel({ onAuthRequired }: { onAuthRequired?: () => void } = {}) {
   const [jobs, setJobs] = useState<CommandJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
 
   const hasActive = useMemo(() => jobs.some((job) => ACTIVE.has(job.status)), [jobs]);
 
@@ -155,6 +156,13 @@ export function CommandExecutionPanel() {
     try {
       const response = await authenticatedFetch("/api/command-execution", { cache: "no-store" });
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        setJobs([]);
+        setError("");
+        setAuthRequired(true);
+        onAuthRequired?.();
+        return;
+      }
       if (!response.ok) throw new Error(payload.error || "Could not load command tasks.");
       const listed = Array.isArray(payload.jobs) ? payload.jobs as CommandJob[] : [];
       const active = listed.filter((job) => ACTIVE.has(job.status)).slice(0, 3);
@@ -174,7 +182,7 @@ export function CommandExecutionPanel() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [onAuthRequired]);
 
   async function cancelJob(job: CommandJob) {
     if (!job.workflow_run_id || busyId) return;
@@ -203,6 +211,8 @@ export function CommandExecutionPanel() {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void loadJobs(true); }, 4000);
     return () => window.clearInterval(timer);
   }, [hasActive, loadJobs]);
+
+  if (authRequired) return null;
 
   return (
     <section className="mb-6 overflow-hidden rounded-2xl border border-cyan/20 bg-panel shadow-[0_12px_50px_rgba(0,0,0,0.12)]">

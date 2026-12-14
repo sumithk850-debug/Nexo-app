@@ -14,6 +14,7 @@ export function AuthModal({
   onSuccess,
   mandatory = false,
   profileOnly = false,
+  initialMode = "signup",
   initialFullName = "",
   initialBirthday = "",
 }: {
@@ -22,10 +23,11 @@ export function AuthModal({
   onSuccess: (isNewUser: boolean) => void;
   mandatory?: boolean;
   profileOnly?: boolean;
+  initialMode?: Mode;
   initialFullName?: string;
   initialBirthday?: string;
 }) {
-  const [mode, setMode] = useState<Mode>("signup");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [step, setStep] = useState<SignupStep>("credentials");
 
   const [email, setEmail] = useState("");
@@ -80,10 +82,15 @@ export function AuthModal({
   function handleCredentialsNext(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Enter a valid email address.");
+      return;
+    }
     if (password.length < 6) {
       setError("Password must be at least 6 characters.");
       return;
     }
+    setEmail(email.trim());
     setStep("profile");
   }
 
@@ -136,9 +143,19 @@ export function AuthModal({
 
   async function handleConfirm() {
     setError("");
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setStep("credentials");
+      setError("Enter a valid email address before creating your account.");
+      return;
+    }
+    if (password.length < 6) {
+      setStep("credentials");
+      setError("Your password must be at least 6 characters.");
+      return;
+    }
     setLoading(true);
     const { data, error: signUpError } = await signUp({
-      email,
+      email: email.trim(),
       password,
       fullName: fullName.trim() || undefined,
       birthday: birthday || undefined,
@@ -175,8 +192,9 @@ export function AuthModal({
           <div className="flex items-center gap-2.5">
             {mode === "signup" && step !== "credentials" && (
               <button
+                type="button"
                 onClick={() => setStep(step === "confirm" ? "profile" : "credentials")}
-                className="text-ink-faint hover:text-ink transition-colors"
+                className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-faint transition-colors hover:text-ink"
                 aria-label="Back"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -188,7 +206,7 @@ export function AuthModal({
             </span>
           </div>
           {!mandatory && (
-            <button onClick={handleClose} className="text-ink-faint hover:text-ink transition-colors" aria-label="Close">
+            <button type="button" onClick={handleClose} className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-faint transition-colors hover:text-ink" aria-label="Close">
               <X className="h-5 w-5" />
             </button>
           )}
@@ -305,7 +323,6 @@ export function AuthModal({
                   {error && <p className="text-xs font-bold text-red-500">{error}</p>}
 
                   <button type="submit" className="w-full rounded-full bg-cyan py-3.5 text-sm font-black uppercase tracking-widest text-void transition-all hover:bg-cyan-dim hover:shadow-lg active:scale-95">Continue</button>
-                  <button type="button" onClick={() => { setFullName(""); setBirthday(""); setStep("confirm"); }} className="w-full rounded-full border border-edge py-3 text-sm font-bold text-ink-muted hover:text-ink">Skip for now</button>
                 </form>
               </>
             )}
@@ -343,6 +360,13 @@ export function AuthModal({
                     className="w-full rounded-full bg-cyan py-3.5 text-sm font-black uppercase tracking-widest text-void transition-all hover:bg-cyan-dim hover:shadow-lg active:scale-95"
                   >
                     Continue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setFullName(""); setBirthday(""); setError(""); setStep("confirm"); }}
+                    className="min-h-11 w-full rounded-full border border-edge py-3 text-sm font-bold text-ink-muted transition-colors hover:text-ink"
+                  >
+                    Skip profile details
                   </button>
                 </form>
               </>
@@ -386,11 +410,12 @@ export function AuthModal({
         {!profileOnly && <p className="mt-6 text-center text-xs font-bold text-ink-muted">
           {mode === "signup" ? "Already a member?" : "New to the nexus?"}{" "}
           <button
+            type="button"
             onClick={() => {
               resetAll();
               setMode(mode === "signup" ? "login" : "signup");
             }}
-            className="text-cyan hover:underline decoration-cyan/30 underline-offset-4"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-cyan hover:underline decoration-cyan/30 underline-offset-4"
           >
             {mode === "signup" ? "Sign in" : "Sign up"}
           </button>

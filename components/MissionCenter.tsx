@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CheckCircle2, Clock3, Loader2, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { CommandExecutionPanel } from "./CommandExecutionPanel";
+import { AuthModal } from "./AuthModal";
 
 type MissionStep = { title: string; instruction: string };
 type StepResult = { title: string; output: string; completedAt: string; toolRuns?: Array<{ name: string; failed: boolean }> };
@@ -97,8 +98,14 @@ export function MissionCenter() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({});
+  const [requiresSignIn, setRequiresSignIn] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
 
   const hasActiveMissions = useMemo(() => missions.some((mission) => ACTIVE.has(mission.status)), [missions]);
+  const handleAuthRequired = useCallback(() => {
+    setRequiresSignIn(true);
+    setError("");
+  }, []);
 
   const loadMissions = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -106,10 +113,16 @@ export function MissionCenter() {
       const response = await authenticatedFetch("/api/missions", { cache: "no-store" });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 401) {
+          setRequiresSignIn(true);
+          setError("");
+          return;
+        }
         if (!quiet) setError(payload.error || "Could not load mission history.");
         return;
       }
       setMissions(Array.isArray(payload.missions) ? payload.missions as Mission[] : []);
+      setRequiresSignIn(false);
       setError("");
     } catch {
       if (!quiet) setError("Connection problem. Your saved missions are still safe; try refreshing.");
@@ -130,6 +143,10 @@ export function MissionCenter() {
 
   async function submitMission(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (requiresSignIn) {
+      setSignInOpen(true);
+      return;
+    }
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt || submitting) return;
     setSubmitting(true);
@@ -146,6 +163,12 @@ export function MissionCenter() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 401) {
+          setRequiresSignIn(true);
+          setSignInOpen(true);
+          setError("");
+          return;
+        }
         setError(payload.error || "Could not queue this mission.");
         return;
       }
@@ -217,7 +240,19 @@ export function MissionCenter() {
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
-        <CommandExecutionPanel />
+        {!requiresSignIn ? (
+          <CommandExecutionPanel onAuthRequired={handleAuthRequired} />
+        ) : (
+          <section className="mb-6 flex flex-col gap-4 rounded-2xl border border-cyan/25 bg-panel p-4 shadow-[0_12px_50px_rgba(0,0,0,0.12)] sm:flex-row sm:items-center sm:justify-between sm:p-5" role="status">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Sign in to start a mission</h2>
+              <p className="mt-1 text-sm leading-5 text-ink-muted">Your saved tasks and command history are tied to your account.</p>
+            </div>
+            <button type="button" onClick={() => setSignInOpen(true)} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-cyan px-4 py-2 text-sm font-semibold text-panel transition hover:brightness-110 sm:w-auto">
+              Sign in or create account
+            </button>
+          </section>
+        )}
         <Link href="/" className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-ink-muted transition hover:bg-panel hover:text-ink">
           <ArrowLeft className="h-4 w-4" /> Back to chat
         </Link>
@@ -287,7 +322,7 @@ export function MissionCenter() {
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-semibold text-panel transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                {submitting ? "Saving mission…" : "Start durable mission"}
+                {submitting ? "Saving mission…" : requiresSignIn ? "Sign in to start mission" : "Start durable mission"}
               </button>
             </div>
             {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</p>}
@@ -301,12 +336,16 @@ export function MissionCenter() {
               <h2 className="font-display text-xl font-bold">Mission history</h2>
               <p className="mt-1 text-sm text-ink-muted">The database is the source of truth, not this browser tab.</p>
             </div>
-            <button onClick={() => void loadMissions()} className="inline-flex items-center gap-2 rounded-lg border border-edge bg-panel px-3 py-2 text-sm text-ink-muted transition hover:text-ink" disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </button>
+            {!requiresSignIn && (
+              <button onClick={() => void loadMissions()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-edge bg-panel px-3 py-2 text-sm text-ink-muted transition hover:text-ink" disabled={loading}>
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+            )}
           </div>
 
-          {loading && missions.length === 0 ? (
+          {requiresSignIn ? (
+            <div className="rounded-2xl border border-dashed border-edge bg-panel/60 p-6 text-center text-sm text-ink-muted">Mission history will appear here after you sign in.</div>
+          ) : loading && missions.length === 0 ? (
             <div className="flex items-center gap-3 rounded-2xl border border-edge bg-panel p-6 text-sm text-ink-muted"><Loader2 className="h-4 w-4 animate-spin" /> Loading saved missions…</div>
           ) : missions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-edge bg-panel/60 p-8 text-center">
@@ -405,6 +444,18 @@ export function MissionCenter() {
           )}
         </section>
       </div>
+      {signInOpen && (
+        <AuthModal
+          open
+          initialMode="login"
+          onClose={() => setSignInOpen(false)}
+          onSuccess={() => {
+            setSignInOpen(false);
+            setRequiresSignIn(false);
+            void loadMissions();
+          }}
+        />
+      )}
     </main>
   );
 }
