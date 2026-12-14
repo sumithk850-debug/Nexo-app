@@ -109,7 +109,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
 
       {open && (
         <ol className="relative mt-3 space-y-3 pl-8">
-          <span aria-hidden="true" className="absolute bottom-4 left-[15px] top-3 w-px bg-gradient-to-b from-cyan/70 via-violet-500/60 to-emerald-400/60" />
+          <span aria-hidden="true" className="absolute bottom-4 left-[15px] top-3 w-px bg-edge/80" />
           {items.map((item, index) => {
             const key = item.type === "group" ? `g-${item.rows[0].id}` : item.row.id;
             const running = item.type === "group" ? item.rows.some((row) => row.status === "running") : item.row.status === "running";
