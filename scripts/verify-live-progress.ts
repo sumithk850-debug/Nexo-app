@@ -586,8 +586,9 @@ async function main() {
     assert.match(nativeToolSource, /input\.onTaskSummary \? TASK_SUMMARY_RULE/, "Native tool preflight must receive the same mandatory rule");
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
-    assert.match(read("components/InlineActivity.tsx"), /kind === "thinking"/, "Thought-only progress must still render its note in the inline activity");
     const inlineActivity = read("components/InlineActivity.tsx");
+    assert.match(inlineActivity, /hasMeaningfulActivity = meaningfulRows\.length > 0 \|\| actionEvents\.length > 0/, "Routine setup and model filler must not create progress UI for simple chat");
+    assert.match(inlineActivity, /const open = override \?\? outcome === "issues"/, "Activity details must stay collapsed by default like a chat-native progress feed");
     assert.match(inlineActivity, /className="mb-3 min-w-0"/, "Live progress must sit directly in the chat flow without an enclosing card");
     assert.doesNotMatch(inlineActivity, /rounded-\[20px\].*border border-cyan|bg-gradient-to-b from-cyan/, "Live progress must not be wrapped in a decorative progress box");
     assert.match(route, /For every meaningful multi-step task, keep the user informed in the chat while work is underway/, "Every model receives the ongoing progress-reporting rule");
