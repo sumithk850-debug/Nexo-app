@@ -8,7 +8,7 @@ import {
   type ActivityKind, type ActivityRow,
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, type MessageProgress } from "@/lib/progressSteps";
-import { ActivityRowView, KIND_ICON, KIND_TONE, StatusMark } from "./ActivityRows";
+import { ActivityRowView, KIND_ICON, StatusMark } from "./ActivityRows";
 
 const NO_EVENTS: readonly ActionEvent[] = [];
 const FADE_IN = "motion-safe:animate-[kvx-activity-in_0.28s_ease-out]";
@@ -83,7 +83,6 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
   const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
   const open = override ?? (streaming || items.length <= 8 || outcome === "issues");
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
-  const outcomeTone = outcome === "completed" ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : outcome === "issues" ? "border-rose-400/40 bg-rose-400/10 text-rose-200" : "border-amber-400/40 bg-amber-400/10 text-amber-200";
 
   return (
     <section
