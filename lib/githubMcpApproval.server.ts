@@ -136,9 +136,9 @@ export async function cancelPendingGitHubMcpWriteApprovals(userId: string): Prom
 }
 
 async function verifyMergePreconditions(userId: string, args: Record<string, unknown>): Promise<void> {
-  const number = [args.pullNumber, args.pull_number, args.pr_number, args.number].find((value) => typeof value === "number" || typeof value === "string");
-  const pullNumber = typeof number === "string" ? Number(number) : number;
-  if (!Number.isInteger(pullNumber) || Number(pullNumber) < 1) throw new Error("A valid pull request number is required for merge.");
+  const rawNumber = [args.pullNumber, args.pull_number, args.pr_number, args.number].find((value) => typeof value === "number" || typeof value === "string");
+  const pullNumber = Number(rawNumber);
+  if (!Number.isInteger(pullNumber) || pullNumber < 1) throw new Error("A valid pull request number is required for merge.");
   const admin = getSupabaseAdmin();
   const { data: connection } = await admin.from("github_connections")
     .select("selected_repo,installation_id,access_token").eq("user_id", userId).maybeSingle();
@@ -151,7 +151,7 @@ async function verifyMergePreconditions(userId: string, args: Record<string, unk
   if (!pullResponse.ok) throw new Error("GitHub could not verify this pull request before merge.");
   const pull = await pullResponse.json() as { state?: string; draft?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { sha?: string } };
   if (pull.state !== "open" || pull.draft) throw new Error("Only an open, non-draft pull request can be merged.");
-  if (pull.mergeable !== true || ["dirty", "blocked", "unknown"].includes(String(pull.mergeable_state))) {
+  if (pull.mergeable !== true || ["dirty", "blocked", "unknown", "unstable"].includes(String(pull.mergeable_state))) {
     throw new Error("GitHub has not confirmed this pull request is mergeable. Resolve conflicts or wait for GitHub's mergeability check.");
   }
   const sha = pull.head?.sha;
