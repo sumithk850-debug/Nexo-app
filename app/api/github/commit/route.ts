@@ -112,7 +112,6 @@ export async function POST(req: NextRequest) {
   };
   let files: CommitFile[] = [];
   let commitMessage = "";
-  let mode: "pr" = "pr";
   let branchName: string | undefined;
 
   if (!userId || !proposalId || !/^[0-9a-f-]{36}$/i.test(proposalId)) {
@@ -143,7 +142,6 @@ export async function POST(req: NextRequest) {
   }
   files = proposal.files as CommitFile[];
   commitMessage = proposal.commit_message;
-  mode = "pr";
   branchName = proposal.target_branch;
   const approvedRepo = proposal.repo_full_name;
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES_PER_COMMIT) {
@@ -415,46 +413,34 @@ export async function POST(req: NextRequest) {
   const newCommit = JSON.parse(newCommitResponse.text) as { sha?: string };
   if (!newCommit.sha) return json({ error: "GitHub did not return the approved commit." }, 400);
 
-  let targetBranch = defaultBranch;
+  const targetBranch = branchName!;
   let prHtmlUrl: string | null = null;
   let prWarning: string | null = null;
 
-  if (mode === "pr") {
-    targetBranch = branchName!;
-    const newRefResponse = await githubRequest(api("git/refs"), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: newCommit.sha }),
-    });
-    if (!newRefResponse.response.ok) {
-      return json({ error: `GitHub could not create the pull-request branch, so no changes were applied. The approval is still valid, so you can try again: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
-    }
+  const newRefResponse = await githubRequest(api("git/refs"), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: newCommit.sha }),
+  });
+  if (!newRefResponse.response.ok) {
+    return json({ error: `GitHub could not create the pull-request branch, so no changes were applied. The proposal remains available for a safe retry: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
+  }
 
-    const pullRequestResponse = await githubRequest(api("pulls"), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        title: message,
-        head: targetBranch,
-        base: defaultBranch,
-        body: "This pull request was created from an approved Kyvorix repository change. Please review before merging.",
-      }),
-    });
-    if (pullRequestResponse.response.ok) {
-      const pullRequest = JSON.parse(pullRequestResponse.text) as { html_url?: string };
-      prHtmlUrl = pullRequest.html_url ?? null;
-    } else {
-      prWarning = `The branch was created, but GitHub could not open the pull request: ${safeGitHubMessage(pullRequestResponse.text)}`;
-    }
+  const pullRequestResponse = await githubRequest(api("pulls"), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      title: message,
+      head: targetBranch,
+      base: defaultBranch,
+      body: "This pull request was created from a chat-approved KYVORIX repository change. Please review before merging.",
+    }),
+  });
+  if (pullRequestResponse.response.ok) {
+    const pullRequest = JSON.parse(pullRequestResponse.text) as { html_url?: string };
+    prHtmlUrl = pullRequest.html_url ?? null;
   } else {
-    const updateRefResponse = await githubRequest(api(`git/refs/heads/${encodedDefaultBranch}`), {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ sha: newCommit.sha, force: false }),
-    });
-    if (!updateRefResponse.response.ok) {
-      return json({ error: `GitHub could not update ${defaultBranch}, so no changes were applied. If the branch moved, review the change again; otherwise you can try again: ${safeGitHubMessage(updateRefResponse.text)}` }, 409);
-    }
+    prWarning = `The feature branch was pushed, but GitHub could not open the pull request: ${safeGitHubMessage(pullRequestResponse.text)}`;
   }
 
   const { error: consumeError } = await supabase
@@ -477,6 +463,6 @@ export async function POST(req: NextRequest) {
     branch: targetBranch,
     prHtmlUrl,
     prWarning,
-    mode,
+    mode: "pr",
   });
 }
