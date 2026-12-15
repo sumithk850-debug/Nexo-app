@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mapMcpPropertySchema, mapMcpToolDefinition, originalMcpToolName, isMcpWriteToolName } from "../lib/githubMcpSchema";
+import { mapMcpPropertySchema, mapMcpToolDefinition, originalMcpToolName, isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "../lib/githubMcpSchema";
 import { catalogEntry, isCataloguedTool } from "../lib/toolCatalog";
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
 import { toGeminiProperty } from "../lib/toolSchemaAdapters";
@@ -50,6 +50,10 @@ assert.equal(isMcpWriteToolName("github_mcp_push_files"), true);
 assert.equal(isMcpWriteToolName("github_mcp_create_issue"), true);
 assert.equal(isMcpWriteToolName("github_mcp_merge_pull_request"), true);
 assert.equal(isMcpWriteToolName("github_mcp_unclassified_future_tool"), true, "unknown MCP tools fail closed as writes");
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_push_files"), true);
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_merge_pull_request"), true);
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_delete_repository"), false, "repository-level destructive tools are not exposed");
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_create_secret"), false, "secret-management tools are not exposed");
 assert.equal(catalogEntry("github_mcp_create_issue")?.risk, "approval_required");
 assert.equal(verifyToolResult("github_mcp_pull_request_read", { ok: true, result: { number: 12 } }).verified, true);
 assert.equal(verifyToolResult("github_mcp_pull_request_read", { ok: false, error: "denied" }).verified, false);
