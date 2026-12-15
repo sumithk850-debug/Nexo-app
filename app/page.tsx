@@ -259,6 +259,7 @@ export default function ChatPage() {
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const proposalPreparationRef = useRef<string | null>(null);
+  const cancelledProposalPreparationRef = useRef(new Set<string>());
   const repositoryPushLockRef = useRef(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
@@ -1074,6 +1075,7 @@ export default function ChatPage() {
   }
 
   async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string) {
+    cancelledProposalPreparationRef.current.delete(messageId);
     if (pendingApproval?.proposalId && pendingApproval.status === "pending") {
       await authenticatedFetch("/api/github/proposals", {
         method: "DELETE",
@@ -1103,6 +1105,7 @@ export default function ChatPage() {
             { headers: { "Cache-Control": "no-store" } }
           );
           if (!response.ok) throw new Error(`Could not verify the current source file: ${action.filePath}. The push was stopped.`);
+          if (cancelledProposalPreparationRef.current.has(messageId)) return;
           const data = await response.json();
           if (typeof data.content !== "string" || !data.content.length) throw new Error(`The original file is unavailable for diff validation: ${action.filePath}`);
           const content = applyDiff(data.content, action.diffHunk);
@@ -1114,6 +1117,7 @@ export default function ChatPage() {
         if (!content.trim()) throw new Error(`No complete file content was provided for ${action.filePath}. Empty files are not pushed.`);
         filesToCommit.push({ filePath: action.filePath, content, type: action.type === "creating" ? "creating" : "editing" });
       }
+      if (cancelledProposalPreparationRef.current.has(messageId)) return;
       if (!filesToCommit.length) throw new Error("The proposal contains no actual file changes.");
       const response = await authenticatedFetch("/api/github/proposals", {
         method: "POST",
@@ -1129,6 +1133,14 @@ export default function ChatPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || typeof data.proposalId !== "string") {
         throw new Error(data.error ?? "The server could not prepare the verified GitHub proposal.");
+      }
+      if (cancelledProposalPreparationRef.current.has(messageId)) {
+        await authenticatedFetch("/api/github/proposals", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.id, proposalId: data.proposalId }),
+        }).catch(() => null);
+        return;
       }
       setPendingApproval({ messageId, actions, commitMessage, proposalId: data.proposalId, branchName, status: "pending" });
       const report = [
@@ -1148,6 +1160,7 @@ export default function ChatPage() {
       const chatId = await ensureChat();
       if (chatId) await saveMessage(chatId, "assistant", report);
     } catch (error) {
+      if (cancelledProposalPreparationRef.current.has(messageId)) return;
       const message = error instanceof Error ? error.message : "The GitHub proposal could not be verified.";
       setPendingApproval({ messageId, actions, commitMessage, branchName, status: "error" });
       const report = `### Pre-push review stopped\n\n${message}\n\n**Nothing was pushed.** Fix the issue and ask KYVORIX to prepare the change again.`;
@@ -1176,6 +1189,7 @@ export default function ChatPage() {
     }
     const savedAssistantId = chatId ? await saveMessage(chatId, "assistant", initial) : undefined;
     if (decision === "refuse") {
+      cancelledProposalPreparationRef.current.add(pending.messageId);
       if (pending.proposalId) {
         await authenticatedFetch("/api/github/proposals", {
           method: "DELETE",
