@@ -38,7 +38,30 @@ function requestedRepository(args: Record<string, unknown>, selected: string): s
   return selected;
 }
 
-function validateWriteTarget(toolName: string, args: Record<string, unknown>, selectedRepo: string) {
+async function getDefaultBranch(userId: string, selectedRepo: string): Promise<string> {
+  const admin = getSupabaseAdmin();
+  const { data: connection, error } = await admin.from("github_connections")
+    .select("selected_repo,installation_id,access_token").eq("user_id", userId).maybeSingle();
+  if (error || !connection?.selected_repo || connection.selected_repo.toLowerCase() !== selectedRepo.toLowerCase()) {
+    throw new Error("The selected GitHub repository could not be verified. No write was proposed.");
+  }
+  const credential = await resolveGithubConnectionCredential({
+    installationId: connection.installation_id,
+    encryptedOAuthToken: connection.access_token,
+  });
+  if (!credential) throw new Error("GitHub needs to be reconnected before repository writes can be proposed.");
+  const response = await fetch("https://api.github.com/repos/" + selectedRepo, {
+    headers: githubApiHeaders(credential.token),
+    cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error("GitHub could not verify the repository default branch. File writes were blocked.");
+  const repository = await response.json() as { default_branch?: string };
+  if (!repository.default_branch) throw new Error("GitHub did not return the repository default branch. File writes were blocked.");
+  return repository.default_branch;
+}
+
+function validateWriteTarget(toolName: string, args: Record<string, unknown>, selectedRepo: string, defaultBranch: string) {
   const targetRepo = requestedRepository(args, selectedRepo);
   if (targetRepo.toLowerCase() !== selectedRepo.toLowerCase()) {
     throw new Error("GitHub MCP write actions are limited to the repository selected in KYVORIX Settings.");
@@ -48,12 +71,16 @@ function validateWriteTarget(toolName: string, args: Record<string, unknown>, se
     const branch = typeof args.branch === "string" ? args.branch : typeof args.branch_name === "string" ? args.branch_name : "";
     const normalizedBranch = branch.trim().replace(/^refs\/heads\//i, "");
     if (!normalizedBranch) throw new Error("File writes must target an explicit non-default feature branch.");
-    if (/^(main|master)$/i.test(normalizedBranch)) throw new Error("Direct file writes to main/master are blocked. Create or select a feature branch first.");
+    if (/^(main|master)$/i.test(normalizedBranch) || normalizedBranch.toLowerCase() === defaultBranch.toLowerCase()) {
+      throw new Error("Direct file writes to the repository default branch are blocked. Create or select a feature branch first.");
+    }
   }
   if (/^create_branch$/i.test(original)) {
     const branch = typeof args.branch === "string" ? args.branch : "";
     const normalizedBranch = branch.trim().replace(/^refs\/heads\//i, "");
-    if (!normalizedBranch || /^(main|master)$/i.test(normalizedBranch)) throw new Error("Create a named feature branch; main/master cannot be recreated.");
+    if (!normalizedBranch || /^(main|master)$/i.test(normalizedBranch) || normalizedBranch.toLowerCase() === defaultBranch.toLowerCase()) {
+      throw new Error("Create a named feature branch; the repository default branch cannot be recreated.");
+    }
   }
   if (/^issue_write$/i.test(original) && args.method !== "create") {
     throw new Error("The GitHub MCP issue_write tool is limited to issue creation in this workflow; issue updates are not enabled.");
@@ -101,7 +128,8 @@ export async function createGitHubMcpWriteApproval(userId: string, toolName: str
   const { data: connection, error: connectionError } = await admin.from("github_connections")
     .select("selected_repo").eq("user_id", userId).maybeSingle();
   if (connectionError || !connection?.selected_repo) throw new Error("No selected GitHub repository is connected.");
-  const repo = validateWriteTarget(toolName, validation.args, connection.selected_repo);
+  const defaultBranch = await getDefaultBranch(userId, connection.selected_repo);
+  const repo = validateWriteTarget(toolName, validation.args, connection.selected_repo, defaultBranch);
   if (Buffer.byteLength(stableJson(validation.args), "utf8") > 1_000_000) {
     throw new Error("This GitHub write proposal exceeds the 1 MB approval payload limit. Split it into smaller changes.");
   }
@@ -211,7 +239,8 @@ export async function executeApprovedGitHubMcpWrite(input: {
   if (!definition || !isMcpWriteToolName(row.tool_name) || !isSupportedGitHubMcpWriteToolName(row.tool_name)) throw new Error("The approved GitHub tool is no longer available.");
   const validation = validateToolCall(definition, row.arguments);
   if (!validation.valid) throw new Error("The approved GitHub action no longer passes schema validation.");
-  validateWriteTarget(row.tool_name, validation.args, row.repo_full_name);
+  const defaultBranch = await getDefaultBranch(input.userId, row.repo_full_name);
+  validateWriteTarget(row.tool_name, validation.args, row.repo_full_name, defaultBranch);
   const executionArgs = { ...validation.args };
   if (/merge_pull_request/i.test(row.tool_name)) {
     const expectedHeadSha = await verifyMergePreconditions(input.userId, validation.args);
