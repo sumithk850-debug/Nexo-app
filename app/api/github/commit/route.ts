@@ -9,6 +9,7 @@ import {
   resolveGithubOAuthToken,
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { classifyApprovalReply } from "@/lib/commandApproval";
 
 export const runtime = "nodejs";
 
@@ -111,10 +112,14 @@ export async function POST(req: NextRequest) {
     mode?: "direct" | "pr";
     branchName?: string;
     proposalId?: string;
+    approvalMessage?: string;
   };
 
   if (!userId || !proposalId || !/^[0-9a-f-]{36}$/i.test(proposalId)) {
     return json({ error: "A valid server-approved repository proposal is required before committing." }, 403);
+  }
+  if (classifyApprovalReply((requestBody as { approvalMessage?: unknown }).approvalMessage) !== "approve") {
+    return json({ error: "A clear approval in the chat is required before pushing. No repository changes were made." }, 403);
   }
   if (mode !== "direct" && mode !== "pr") {
     return json({ error: "Unsupported commit mode." }, 400);
