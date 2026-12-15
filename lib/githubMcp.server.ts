@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { mapMcpToolDefinition, originalMcpToolName } from "@/lib/githubMcpSchema";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
+import { validateToolCall } from "@/lib/toolCallGuard";
 
 const ENDPOINT = "https://api.githubcopilot.com/mcp/";
 const TOOL_CACHE_TTL_MS = 60_000;
@@ -107,9 +108,21 @@ export async function callGitHubMcpTool(
 ): Promise<unknown> {
   const originalName = originalMcpToolName(exposedName);
   if (!originalName) throw new Error("This GitHub MCP tool name is invalid.");
+  let callArgs: Record<string, unknown> = args;
+  if (typeof args.input_json === "string" && Object.keys(args).length === 1) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(args.input_json); } catch { throw new Error("Gemini supplied invalid JSON arguments for the GitHub MCP tool."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("GitHub MCP arguments must decode to a JSON object.");
+    callArgs = parsed as Record<string, unknown>;
+  }
+  const definitions = await getGitHubMcpToolDefinitions(userId);
+  const definition = definitions.find((item) => item.name === exposedName);
+  if (!definition) throw new Error("This GitHub MCP tool is not available for the connected account.");
+  const validation = validateToolCall(definition, callArgs);
+  if (!validation.valid) throw new Error(validation.errors.slice(0, 5).join("; "));
   const { token } = await githubCredential(userId);
   return withClient(token, signal, async (client) => {
-    const result = await client.callTool({ name: originalName, arguments: args });
+    const result = await client.callTool({ name: originalName, arguments: callArgs });
     const blocks: unknown[] = Array.isArray(result.content) ? result.content : [];
     const textBlocks = blocks.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
