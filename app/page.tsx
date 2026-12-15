@@ -820,10 +820,10 @@ export default function ChatPage() {
     const parsed = parseCraftResponse(lastAssistantMsg.content);
     if (!parsed.hasProposal || proposalPreparationRef.current === lastAssistantMsg.id) return;
     proposalPreparationRef.current = lastAssistantMsg.id;
-    const hasStructuredReview = /###\\s*AI Diff Review[\\s\\S]*?Correctness:[\\s\\S]*?Security:[\\s\\S]*?Regression:[\\s\\S]*?Tests:/i.test(lastAssistantMsg.content);
+    const hasStructuredReview = /###\s*AI Diff Review[\s\S]*?Correctness:[\s\S]*?Security:[\s\S]*?Regression:[\s\S]*?Tests:/i.test(lastAssistantMsg.content);
     if (!hasStructuredReview) {
       setPendingApproval({ messageId: lastAssistantMsg.id, actions: parsed.fileActions, commitMessage: parsed.commitMessage || "", status: "error" });
-      const report = "### Pre-push review stopped\\n\\nThe AI did not provide the required Correctness, Security, Regression, and Tests review. No GitHub proposal was created and nothing was pushed. Ask KYVORIX to inspect the complete diff and provide its review first.";
+      const report = "### Pre-push review stopped\n\nThe AI did not provide the required Correctness, Security, Regression, and Tests review. No GitHub proposal was created and nothing was pushed. Ask KYVORIX to inspect the complete diff and provide its review first.";
       const noticeId = crypto.randomUUID();
       setMessages((previous) => [...previous, { id: noticeId, role: "assistant", content: report }]);
       void ensureChat().then((chatId) => chatId ? saveMessage(chatId, "assistant", report) : undefined);
