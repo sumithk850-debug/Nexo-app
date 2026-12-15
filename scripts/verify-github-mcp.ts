@@ -3,6 +3,7 @@ import { mapMcpPropertySchema, mapMcpToolDefinition, originalMcpToolName } from 
 import { catalogEntry, isCataloguedTool } from "../lib/toolCatalog";
 import { validateToolCall, verifyToolResult } from "../lib/toolCallGuard";
 import { toGeminiProperty } from "../lib/toolSchemaAdapters";
+import { toGeminiTools } from "../lib/nativeToolDefinitions";
 
 const sample = mapMcpToolDefinition({
   name: "pull_request_read",
@@ -35,9 +36,12 @@ const unionDefinition = { name: "union_test", description: "test", parameters: {
 assert.equal(validateToolCall(unionDefinition, { value: 12 }).valid, true);
 assert.equal(validateToolCall(unionDefinition, { value: "ok" }).valid, true);
 assert.equal(validateToolCall(unionDefinition, { value: true }).valid, false);
-assert.equal(toGeminiProperty(union).anyOf?.length, 2, "Gemini receives the full anyOf schema instead of a lossy string fallback");
+assert.equal(toGeminiProperty(union), null, "Gemini adapter does not emit unsupported anyOf schemas");
+const geminiEnvelope = toGeminiTools([{ name: "github_mcp_union_test", description: "union test", parameters: { type: "object", properties: { value: union }, required: ["value"], additionalProperties: false } }]);
+assert.equal(geminiEnvelope[0].functionDeclarations[0].parameters?.properties.input_json.type, "STRING");
 const openMap = mapMcpPropertySchema({ type: "object", additionalProperties: true });
 assert.equal(openMap?.additionalProperties, true, "dynamic object maps remain valid for MCP tools");
+assert.equal(toGeminiProperty(openMap), null, "Gemini adapter routes open-ended objects through the JSON envelope");
 assert.equal(isCataloguedTool("github_mcp_pull_request_read"), true);
 assert.equal(catalogEntry("github_mcp_pull_request_read")?.risk, "read_only");
 assert.equal(verifyToolResult("github_mcp_pull_request_read", { ok: true, result: { number: 12 } }).verified, true);
