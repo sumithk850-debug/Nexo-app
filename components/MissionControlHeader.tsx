@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertCircle, CheckCircle2, Clock3, FileSearch, LoaderCircle, Search, ShieldCheck, Sparkles } from "lucide-react";
+import { Activity, AlertCircle, CheckCircle2, Clock3, FileSearch, LoaderCircle, Search, Sparkles } from "lucide-react";
 import type { FileAction, SearchingAction } from "@/lib/craftParser";
 import type { ActionEvent } from "@/lib/actionEngine";
 import { getToolDisplayLabel } from "@/lib/toolCallDisplay";
 
-type ApprovalState = "pending" | "approving" | "approved" | "rejected" | "error";
 type AttachmentState = "preparing" | "error" | null;
 
 export function MissionControlHeader({
@@ -14,7 +13,6 @@ export function MissionControlHeader({
   actions,
   searching,
   attachmentState,
-  approvalState,
   selectedModel,
   activeModelLabel,
   isCoderMode,
@@ -27,16 +25,13 @@ export function MissionControlHeader({
   actions: FileAction[];
   searching?: SearchingAction | null;
   attachmentState?: AttachmentState;
-  approvalState?: ApprovalState | null;
   selectedModel: string;
   activeModelLabel?: string;
   isCoderMode: boolean;
 }) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const latestAction = actions[actions.length - 1];
-  const needsAttention = attachmentState === "error" || approvalState === "error";
-  const waitingForApproval = approvalState === "pending";
-  const applyingApprovedChange = approvalState === "approving";
+  const needsAttention = attachmentState === "error";
 
   let status = "Ready for your next task";
   let detail = "Send a request to begin. Progress appears only when the app reports real activity.";
@@ -51,22 +46,10 @@ export function MissionControlHeader({
 
   if (needsAttention) {
     status = "Needs attention";
-    detail = attachmentState === "error" ? "Attachment preparation reported an error." : "An approved repository action reported an error.";
+    detail = "Attachment preparation reported an error.";
     StatusIcon = AlertCircle;
     statusTone = "text-rose-300";
     statusDot = "bg-rose-400";
-  } else if (waitingForApproval) {
-    status = "Awaiting your approval";
-    detail = "No proposed repository change is applied until you approve it.";
-    StatusIcon = ShieldCheck;
-    statusTone = "text-amber-200";
-    statusDot = "bg-amber-300";
-  } else if (applyingApprovedChange) {
-    status = "Applying approved change";
-    detail = "The approved repository action is in progress.";
-    StatusIcon = LoaderCircle;
-    statusTone = "text-cyan";
-    statusDot = "bg-cyan";
   } else if (attachmentState === "preparing") {
     status = "Preparing attachments";
     detail = "The app is preparing the files attached to this request.";
@@ -115,18 +98,6 @@ export function MissionControlHeader({
     StatusIcon = LoaderCircle;
     statusTone = "text-cyan";
     statusDot = "bg-cyan";
-  } else if (approvalState === "approved") {
-    status = "Approved action completed";
-    detail = "The approval flow reports that the action completed.";
-    StatusIcon = CheckCircle2;
-    statusTone = "text-emerald-300";
-    statusDot = "bg-emerald-400";
-  } else if (approvalState === "rejected") {
-    status = "Approval declined";
-    detail = "No repository change was applied through this approval.";
-    StatusIcon = ShieldCheck;
-    statusTone = "text-ink-muted";
-    statusDot = "bg-ink-faint";
   } else if (actions.length > 0 || searching) {
     status = "Latest response received";
     detail = "Activity details are available below in the task timeline.";
@@ -136,11 +107,11 @@ export function MissionControlHeader({
   }
 
   const hasMissionWork = Boolean(
-    needsAttention || waitingForApproval || applyingApprovedChange || attachmentState ||
+    needsAttention || attachmentState ||
     searching || actions.length || runningTool ||
     toolEvents.some((event) => event.operation !== "narration")
   );
-  // Mission Control is reserved for actual tool/approval/attachment missions, not ordinary chat generation.
+  // Mission Control is reserved for actual tool/attachment missions, not ordinary chat generation.
   if (!hasMissionWork) return null;
 
   const activeSignals = Number(Boolean(searching)) + actions.length + Number(Boolean(attachmentState));
