@@ -81,7 +81,7 @@ function validateWriteTarget(toolName: string, args: Record<string, unknown>, se
     }
   }
   if (/^create_branch$/i.test(original)) {
-    const branch = typeof args.branch === "string" ? args.branch : "";
+    const branch = typeof args.branch === "string" ? args.branch : typeof args.branch_name === "string" ? args.branch_name : "";
     const normalizedBranch = branch.trim().replace(/^refs\/heads\//i, "");
     if (!normalizedBranch || /^(main|master)$/i.test(normalizedBranch) || normalizedBranch.toLowerCase() === defaultBranch.toLowerCase()) {
       throw new Error("Create a named feature branch; the repository default branch cannot be recreated.");
