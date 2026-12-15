@@ -4,8 +4,7 @@ import type { ToolPropertyLike } from "./toolCallGuard";
 
 type GeminiType = "STRING" | "NUMBER" | "INTEGER" | "BOOLEAN" | "ARRAY" | "OBJECT";
 export interface GeminiProperty {
-  type?: GeminiType;
-  anyOf?: GeminiProperty[];
+  type: GeminiType;
   description?: string;
   enum?: string[];
   items?: GeminiProperty;
@@ -25,23 +24,24 @@ function geminiType(type: string | undefined): GeminiType {
   const upper = String(type ?? "string").toUpperCase();
   return (["STRING", "NUMBER", "INTEGER", "BOOLEAN", "ARRAY", "OBJECT"] as const).includes(upper as GeminiType) ? upper as GeminiType : "STRING";
 }
-export function toGeminiProperty(schema: ToolPropertyLike): GeminiProperty {
-  const variants = schema.anyOf ?? schema.oneOf;
-  if (variants?.length) {
-    return {
-      ...(schema.description ? { description: schema.description } : {}),
-      anyOf: variants.map(toGeminiProperty),
-    };
-  }
+export function toGeminiProperty(schema: ToolPropertyLike): GeminiProperty | null {
+  if (schema.anyOf?.length || schema.oneOf?.length || (schema.type === "object" && schema.additionalProperties === true)) return null;
   const type = geminiType(schema.type);
   const property: GeminiProperty = { type };
   if (schema.description) property.description = schema.description;
   if (Array.isArray(schema.enum) && schema.enum.length > 0 && schema.enum.every((item) => typeof item === "string")) property.enum = schema.enum as string[];
-  if (type === "ARRAY" && schema.items) property.items = toGeminiProperty(schema.items);
+  if (type === "ARRAY" && schema.items) {
+    const items = toGeminiProperty(schema.items);
+    if (!items) return null;
+    property.items = items;
+  }
   if (type === "OBJECT") {
-    if (schema.properties) property.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, toGeminiProperty(value)]));
+    if (schema.properties) {
+      const entries = Object.entries(schema.properties).map(([key, value]) => [key, toGeminiProperty(value)] as const);
+      if (entries.some(([, value]) => !value)) return null;
+      property.properties = Object.fromEntries(entries as [string, GeminiProperty][]);
+    }
     if (schema.required?.length) property.required = [...schema.required];
-    if (schema.additionalProperties !== undefined) property.additionalProperties = schema.additionalProperties;
   }
   if (type === "NUMBER" || type === "INTEGER") {
     if (typeof schema.minimum === "number") property.minimum = schema.minimum;
