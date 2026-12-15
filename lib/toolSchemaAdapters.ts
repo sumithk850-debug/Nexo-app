@@ -4,7 +4,8 @@ import type { ToolPropertyLike } from "./toolCallGuard";
 
 type GeminiType = "STRING" | "NUMBER" | "INTEGER" | "BOOLEAN" | "ARRAY" | "OBJECT";
 export interface GeminiProperty {
-  type: GeminiType;
+  type?: GeminiType;
+  anyOf?: GeminiProperty[];
   description?: string;
   enum?: string[];
   items?: GeminiProperty;
@@ -25,6 +26,13 @@ function geminiType(type: string | undefined): GeminiType {
   return (["STRING", "NUMBER", "INTEGER", "BOOLEAN", "ARRAY", "OBJECT"] as const).includes(upper as GeminiType) ? upper as GeminiType : "STRING";
 }
 export function toGeminiProperty(schema: ToolPropertyLike): GeminiProperty {
+  const variants = schema.anyOf ?? schema.oneOf;
+  if (variants?.length) {
+    return {
+      ...(schema.description ? { description: schema.description } : {}),
+      anyOf: variants.map(toGeminiProperty),
+    };
+  }
   const type = geminiType(schema.type);
   const property: GeminiProperty = { type };
   if (schema.description) property.description = schema.description;
