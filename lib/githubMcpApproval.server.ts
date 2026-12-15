@@ -161,8 +161,11 @@ async function verifyMergePreconditions(userId: string, args: Record<string, unk
     fetch(base + "/commits/" + sha + "/status", { headers, cache: "no-store", signal: AbortSignal.timeout(12_000) }),
   ]);
   if (!checksResponse.ok || !statusesResponse.ok) throw new Error("GitHub checks could not be verified. Merge was blocked.");
-  const checks = await checksResponse.json() as { check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null }> };
+  const checks = await checksResponse.json() as { total_count?: number; check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null }> };
   const statuses = await statusesResponse.json() as { state?: string; statuses?: Array<{ context?: string; state?: string }> };
+  if (typeof checks.total_count === "number" && checks.total_count > (checks.check_runs ?? []).length) {
+    throw new Error("Not all GitHub check runs could be verified. Merge was blocked.");
+  }
   const badCheck = (checks.check_runs ?? []).find((check) => check.status !== "completed" || !["success", "neutral", "skipped"].includes(String(check.conclusion)));
   const badStatus = (statuses.statuses ?? []).find((status) => status.state !== "success");
   if (badCheck || badStatus || (statuses.statuses?.length && statuses.state !== "success")) {
