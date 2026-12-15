@@ -46,13 +46,13 @@ function validateWriteTarget(toolName: string, args: Record<string, unknown>, se
   const original = toolName.replace(/^github_mcp_/, "");
   if (/^(create_or_update_file|push_files|delete_file|create_file|update_file)$/i.test(original)) {
     const branch = typeof args.branch === "string" ? args.branch : typeof args.branch_name === "string" ? args.branch_name : "";
-    const normalizedBranch = branch.trim().replace(/^refs\\/heads\\//i, "");
+    const normalizedBranch = branch.trim().replace(/^refs\/heads\//i, "");
     if (!normalizedBranch) throw new Error("File writes must target an explicit non-default feature branch.");
     if (/^(main|master)$/i.test(normalizedBranch)) throw new Error("Direct file writes to main/master are blocked. Create or select a feature branch first.");
   }
   if (/^create_branch$/i.test(original)) {
     const branch = typeof args.branch === "string" ? args.branch : "";
-    const normalizedBranch = branch.trim().replace(/^refs\\/heads\\//i, "");
+    const normalizedBranch = branch.trim().replace(/^refs\/heads\//i, "");
     if (!normalizedBranch || /^(main|master)$/i.test(normalizedBranch)) throw new Error("Create a named feature branch; main/master cannot be recreated.");
   }
   if (/^issue_write$/i.test(original) && args.method !== "create") {
