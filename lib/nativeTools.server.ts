@@ -949,7 +949,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     pendingGithubMcpApproval && approvalReply === "approve" &&
     (!pendingApproval || Date.parse(pendingGithubMcpApproval.created_at) > Date.parse(pendingApproval.created_at)),
   );
-  if (approvalReply === "refuse" && input.userId) {
+  if (approvalReply === "refuse" && input.userId && (pendingApproval || pendingGithubMcpApproval)) {
     await Promise.all([cancelPendingApprovals(input.userId), cancelPendingGitHubMcpWriteApprovals(input.userId)]);
     return { contextBlock: "\n\nThe user declined the pending GitHub or command action. It was cancelled and nothing was run. Acknowledge this briefly in the user's language and ask what they would like instead.\n", usedTools: [], rounds: 0 };
   }
