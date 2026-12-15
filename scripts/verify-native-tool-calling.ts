@@ -163,8 +163,8 @@ for (const modelId of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "
   assert.match(capabilitySource, new RegExp('"' + modelId + '"\\s*:'), `Tool capability must be registered for ${modelId}`);
 }
 assert.match(capabilitySource, /supportsToolCalling: true/, "Shared model capability registry enables tool calling");
-assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /file mutations are prepared as Craft file-action blocks[\s\S]*existing Approval Card workflow/, "All models receive the shared approval-card format");
-assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /Approval Card creates a server-side proposal/, "Native read tools point to the explicit write approval workflow");
+assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /Prefer the connected GitHub MCP toolset[\s\S]*clear yes in a later user turn[\s\S]*existing Craft file-action proposal workflow only as a fallback/, "All models prefer approved GitHub MCP writes with proposal fallback");
+assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /GitHub MCP writes must first produce the server-side approval summary[\s\S]*clear yes in a later chat turn/, "Native GitHub MCP writes require explicit chat approval");
 
 // Parallel calls of the same tool without ids (or with a repeated id) each get their own id and a matching echoed tool_call.
 const dupMessage = { role: "assistant", content: null, tool_calls: [
