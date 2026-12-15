@@ -141,13 +141,16 @@ export async function POST(req: NextRequest) {
   if (proposalError || !proposal || proposal.consumed_at || new Date(proposal.expires_at).getTime() <= Date.now()) {
     return json({ error: "This repository proposal has expired or was already used. Prepare the change again." }, 409);
   }
+  if (proposal.target_mode !== "pr" || typeof proposal.target_branch !== "string" || !isSafeBranchName(proposal.target_branch)) {
+    return json({ error: "Repository pushes must use the verified feature-branch pull-request workflow. No files were pushed." }, 409);
+  }
   if (!Array.isArray(proposal.files)) {
-    return json({ error: "The server-approved repository proposal is invalid." }, 409);
+    return json({ error: "The prepared repository proposal is invalid." }, 409);
   }
   files = proposal.files as CommitFile[];
   commitMessage = proposal.commit_message;
-  mode = proposal.target_mode as "direct" | "pr";
-  branchName = proposal.target_branch ?? undefined;
+  mode = "pr";
+  branchName = proposal.target_branch;
   const approvedRepo = proposal.repo_full_name;
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES_PER_COMMIT) {
     return json({ error: `Provide between 1 and ${MAX_FILES_PER_COMMIT} files to commit.` }, 400);
