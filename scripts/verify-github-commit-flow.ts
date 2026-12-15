@@ -152,7 +152,7 @@ async function run(approvalMessage = "Yes, push it"): Promise<{ status: number; 
   const request = new Request("https://app.test/api/github/commit", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: USER_ID, proposalId: PROPOSAL_ID, mode: "direct", approvalMessage }),
+    body: JSON.stringify({ userId: USER_ID, proposalId: PROPOSAL_ID, approvalMessage }),
   });
   const response: Response = await POST(request);
   return { status: response.status, body: await response.json() };
