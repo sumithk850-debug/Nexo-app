@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { mapMcpToolDefinition, originalMcpToolName } from "@/lib/githubMcpSchema";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
-import { validateToolCall } from "@/lib/toolCallGuard";
+import { validateToolCall } from "@/lib/toolCallGuard";\nimport { isMcpWriteToolName } from "@/lib/githubMcpSchema";
 
 const ENDPOINT = "https://api.githubcopilot.com/mcp/";
 const TOOL_CACHE_TTL_MS = 60_000;
