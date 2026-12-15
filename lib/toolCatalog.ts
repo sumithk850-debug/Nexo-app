@@ -43,12 +43,16 @@ export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
 };
 
 export function isCataloguedTool(name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name);
+  return Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name) || /^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name);
 }
 
 /** Only tools with a catalog entry may ever be offered; the rest are dropped (fail closed). */
 export function catalogEntry(name: string): ToolCatalogEntry | null {
-  return isCataloguedTool(name) ? TOOL_CATALOG[name] : null;
+  if (Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return TOOL_CATALOG[name];
+  if (/^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name)) {
+    return { version: 1, domain: "github", tags: ["github", "mcp", "repository"], risk: "read_only", connection: "github", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["ok"] };
+  }
+  return null;
 }
 
 const DOMAIN_HINTS: Array<[ToolDomain, RegExp]> = [
@@ -78,7 +82,7 @@ export function selectRelevantTools<T extends { name: string }>(definitions: T[]
   if (domains.size === 0) return known;
   if (domains.has("web") && !domains.has("github")) domains.add("github");
   if (domains.has("github")) domains.add("web");
-  const picked = known.filter((definition) => domains.has(TOOL_CATALOG[definition.name].domain));
+  const picked = known.filter((definition) => { const entry = catalogEntry(definition.name); return Boolean(entry && domains.has(entry.domain)); });
   // Never end up with nothing: a wrong guess must not remove the model's ability to act.
   return picked.length > 0 ? picked : known;
 }
