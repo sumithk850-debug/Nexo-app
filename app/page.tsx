@@ -14,11 +14,10 @@ import { SettingsPanel } from "@/components/SettingsPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { SearchModal } from "@/components/SearchModal";
 import { NexoCoder } from "@/components/NexoCoder";
-import { ApprovalCard } from "@/components/ApprovalCard";
 import { LiveStatusBar } from "@/components/LiveStatusBar";
 import { AgentTimeline } from "@/components/AgentTimeline";
 import { AgentStatusLine } from "@/components/AgentStatusLine";
-import { approvalActionEvent } from "@/lib/approvalActionEvent";
+import { classifyApprovalReply } from "@/lib/commandApproval";
 import type { ActionEvent } from "@/lib/actionEngine";
 import { RealityDrawer } from "@/components/RealityDrawer";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
@@ -154,6 +153,8 @@ interface PendingApproval {
   messageId: string;
   actions: FileAction[];
   commitMessage: string;
+  proposalId?: string;
+  branchName?: string;
   status: "pending" | "approving" | "approved" | "rejected" | "error";
 }
 
@@ -257,8 +258,7 @@ export default function ChatPage() {
   const [craftV5LaunchOpen, setCraftV5LaunchOpen] = useState(false);
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
-  const [commitErrorDetail, setCommitErrorDetail] = useState<string | null>(null);
-  const [commitNeedsWriteAccess, setCommitNeedsWriteAccess] = useState(false);
+  const proposalPreparationRef = useRef<string | null>(null);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
@@ -268,8 +268,6 @@ export default function ChatPage() {
   const [secretModalOpen, setSecretModalOpen] = useState(false);
   const [secretSaving, setSecretSaving] = useState(false);
   const [secretSaveError, setSecretSaveError] = useState<string | null>(null);
-  const [commitResult, setCommitResult] = useState<{ commitUrl?: string; prUrl?: string } | null>(null);
-  const [commitProgressStep, setCommitProgressStep] = useState(0);
   const [browserCardVisible, setBrowserCardVisible] = useState(false);
   const [browserConnectionState, setBrowserConnectionState] = useState<BrowserConnectionState>("unknown");
   const [browserActiveTab, setBrowserActiveTab] = useState<{ title?: string; url?: string } | null>(null);
@@ -686,8 +684,7 @@ export default function ChatPage() {
     return searches.length > 0 ? searches[searches.length - 1] : null;
   })();
   const activityEvents = lastAssistantMsg?.actionEvents ?? [];
-  const approvalEvent = approvalActionEvent(pendingApproval?.status ?? null, pendingApproval?.actions.length ?? 0);
-  const timelineEvents = approvalEvent ? [...activityEvents, approvalEvent] : activityEvents;
+  const timelineEvents = activityEvents;
   // The model's one-sentence summary of the task in progress (or the latest finished one).
   const currentTaskSummary = [...messages].reverse().find((m) => m.role === "assistant")?.progress?.headline ?? null;
   const activeModelLabel = isCoderMode
@@ -803,54 +800,28 @@ export default function ChatPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isStreaming]);
 
-  // Extract code from messages for the side panel and parse repository actions
-  // from every model so live task and approval cards work consistently.
-  // live status cards and, if it proposes real changes, an approval card.
+  // Parse repository changes from every model, then prepare a server-side
+  // immutable proposal. The user approves only by replying in ordinary chat.
   useEffect(() => {
-    const lastAssistantMsg = [...messages].reverse().find(m => m.role === "assistant");
-    if (lastAssistantMsg) {
-      const codeBlockRegex = /```(\w+)?(?:\:([^\n`]+))?\n([\s\S]*?)```/g;
-      const diffBlockRegex = /```diff\:([^\n`]+)\n([\s\S]*?)```/g;
-      const diffMatches = [...lastAssistantMsg.content.matchAll(diffBlockRegex)];
-      const codeMatches = [...lastAssistantMsg.content.matchAll(codeBlockRegex)];
-      if (diffMatches.length > 0) {
-        // Diff-based edit proposals take precedence in the preview panel so
-        // the side panel shows exactly what is being changed, not a stale
-        // full-file snapshot.
-        const lastDiff = diffMatches[diffMatches.length - 1];
-        setLastExtractedCode({
-          lang: "diff",
-          file: lastDiff[1] || "changes",
-          code: lastDiff[2].trim()
-        });
-      } else if (codeMatches.length > 0) {
-        const lastMatch = codeMatches[codeMatches.length - 1];
-        setLastExtractedCode({
-          lang: lastMatch[1] || "typescript",
-          file: lastMatch[2] || "component.tsx",
-          code: lastMatch[3].trim()
-        });
-      }
-
-      if (lastAssistantMsg.content && !isStreaming) {
-        const parsed = parseCraftResponse(lastAssistantMsg.content);
-        if (parsed.hasProposal) {
-          setPendingApproval((prev) => {
-            // Don't recreate the card if we already have one for this message
-            // (e.g. avoid resetting an in-progress approve/reject state).
-            if (prev?.messageId === lastAssistantMsg.id) return prev;
-            setCommitResult(null);
-            setCommitProgressStep(0);
-            return {
-              messageId: lastAssistantMsg.id,
-              actions: parsed.fileActions,
-              commitMessage: parsed.commitMessage || "",
-              status: "pending",
-            };
-          });
-        }
-      }
+    const lastAssistantMsg = [...messages].reverse().find((message) => message.role === "assistant");
+    if (!lastAssistantMsg) return;
+    const codeBlockRegex = /```(\\w+)?(?:\\:([^\\n`]+))?\\n([\\s\\S]*?)```/g;
+    const diffBlockRegex = /```diff\\:([^\\n`]+)\\n([\\s\\S]*?)```/g;
+    const diffMatches = [...lastAssistantMsg.content.matchAll(diffBlockRegex)];
+    const codeMatches = [...lastAssistantMsg.content.matchAll(codeBlockRegex)];
+    if (diffMatches.length > 0) {
+      const lastDiff = diffMatches[diffMatches.length - 1];
+      setLastExtractedCode({ lang: "diff", file: lastDiff[1] || "changes", code: lastDiff[2].trim() });
+    } else if (codeMatches.length > 0) {
+      const lastMatch = codeMatches[codeMatches.length - 1];
+      setLastExtractedCode({ lang: lastMatch[1] || "typescript", file: lastMatch[2] || "component.tsx", code: lastMatch[3].trim() });
     }
+    if (!lastAssistantMsg.content || isStreaming) return;
+    const parsed = parseCraftResponse(lastAssistantMsg.content);
+    if (!parsed.hasProposal || proposalPreparationRef.current === lastAssistantMsg.id) return;
+    proposalPreparationRef.current = lastAssistantMsg.id;
+    if (pendingApproval?.messageId === lastAssistantMsg.id) return;
+    void prepareRepositoryProposal(lastAssistantMsg.id, parsed.fileActions, parsed.commitMessage || "");
   }, [messages, isStreaming]);
 
   async function loadChats(sid: string) {
@@ -1087,191 +1058,148 @@ export default function ChatPage() {
     }
   }
 
-  async function handleApproveChanges(mode: "direct" | "pr", branchName?: string) {
-    if (!pendingApproval || !user) return;
-    setCommitResult(null);
-    setCommitProgressStep(0);
-    if (!githubIntegrationEnabled) {
-      setCommitErrorDetail("GitHub integration is turned off. Turn it on in Integrations before approving repository changes.");
-      setPendingApproval({ ...pendingApproval, status: "error" });
+  async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string) {
+    if (!user || !githubIntegrationEnabled || !selectedRepo) {
+      setPendingApproval({ messageId, actions, commitMessage, status: "error" });
       return;
     }
-
-    setPendingApproval({ ...pendingApproval, status: "approving" });
-    setCommitProgressStep(1);
-
-    // Resolve each approved action to its final file content:
-    // - diffs: apply against the last known content of the file (fetched live
-    //   from the repo, so we always patch the current version, not the stale
-    //   prompt snapshot). Fallback → commit the diff's own content only.
-    // - new files: use the full content block.
-    const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting" }[] = [];
-    const mutateActions = pendingApproval.actions.filter((a) => a.type !== "reading");
-
-    for (const action of mutateActions) {
-      // A bare marker (no diff, no content) is a real proposal: a deletion
-      // removes the file from GitHub, and a bare create marker commits an
-      // empty placeholder so the user can see the file appeared.
-      if (!action.diffHunk && !action.newContent) {
+    const branchName = `kyvorix/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    setPendingApproval({ messageId, actions, commitMessage, branchName, status: "pending" });
+    try {
+      const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting" }[] = [];
+      const seen = new Set<string>();
+      for (const action of actions.filter((item) => item.type !== "reading")) {
+        if (!action.filePath || seen.has(action.filePath)) throw new Error(`Duplicate or invalid file path: ${action.filePath || "(empty)"}`);
+        seen.add(action.filePath);
         if (action.type === "deleting") {
           filesToCommit.push({ filePath: action.filePath, content: "", type: "deleting" });
-        } else if (action.type === "creating") {
-          filesToCommit.push({ filePath: action.filePath, content: "", type: "creating" });
+          continue;
         }
-        continue;
+        if (action.diffHunk) {
+          const response = await authenticatedFetch(
+            `/api/github/file?userId=${encodeURIComponent(user.id)}&path=${encodeURIComponent(action.filePath)}`,
+            { headers: { "Cache-Control": "no-store" } }
+          );
+          if (!response.ok) throw new Error(`Could not verify the current source file: ${action.filePath}. The push was stopped.`);
+          const data = await response.json();
+          if (typeof data.content !== "string" || !data.content.length) throw new Error(`The original file is unavailable for diff validation: ${action.filePath}`);
+          const content = applyDiff(data.content, action.diffHunk);
+          if (!content.trim()) throw new Error(`The proposed patch would leave ${action.filePath} empty. The push was stopped.`);
+          filesToCommit.push({ filePath: action.filePath, content, type: "editing" });
+          continue;
+        }
+        const content = action.newContent ?? "";
+        if (!content.trim()) throw new Error(`No complete file content was provided for ${action.filePath}. Empty files are not pushed.`);
+        filesToCommit.push({ filePath: action.filePath, content, type: action.type === "creating" ? "creating" : "editing" });
       }
-      if (action.diffHunk) {
-        let original = "";
-        if (user) {
-          try {
-            const res = await authenticatedFetch(
-              `/api/github/file?userId=${user.id}&path=${encodeURIComponent(action.filePath)}`,
-              { headers: { "Cache-Control": "no-store" } }
-            );
-            if (res.ok) {
-              const json = await res.json();
-              original = json.content ?? "";
-            }
-          } catch {
-            // fall back to empty original below
-          }
-        }
-        let content = original;
-        try {
-          content = original
-            ? applyDiff(original, action.diffHunk)
-            : action.diffHunk.add.join("\n");
-        } catch {
-          // Anchor line not found in the live file — the model's diff is
-          // stale. Safety first: do not commit a broken file; mark error.
-          setPendingApproval({ ...pendingApproval, status: "error" });
-          return;
-        }
-        if (!content.trim()) {
-          // Diff applied to an empty/unchanged result → treat as a new
-          // (empty) file creation rather than silently dropping it.
-          filesToCommit.push({ filePath: action.filePath, content: "", type: "creating" });
-        } else {
-          filesToCommit.push({ filePath: action.filePath, content, type: original ? "editing" : "creating" });
-        }
-      } else {
-        if (action.type !== "deleting" && !action.newContent?.trim()) continue;
-        filesToCommit.push({
-          filePath: action.filePath,
-          content: action.newContent ?? "",
-          type: action.type as "editing" | "creating" | "deleting",
-        });
-      }
-    }
-
-    // Nothing left after dropping empty-content actions — abort before calling
-    // the commit API so we never push a blank file to the repository.
-    if (filesToCommit.length === 0) {
-      setPendingApproval({ ...pendingApproval, status: "rejected" });
-      setCommitProgressStep(0);
-      return;
-    }
-
-    try {
-      setCommitProgressStep(3);
-      const proposalResponse = await authenticatedFetch("/api/github/proposals", {
+      if (!filesToCommit.length) throw new Error("The proposal contains no actual file changes.");
+      const response = await authenticatedFetch("/api/github/proposals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: user.id,
           files: filesToCommit,
-          commitMessage: pendingApproval.commitMessage || "Update via KYVORIX Craft V3",
-          mode,
+          commitMessage: commitMessage || "Update via KYVORIX",
+          mode: "pr",
           branchName,
         }),
       });
-      const proposalData = await proposalResponse.json().catch(() => ({}));
-      if (!proposalResponse.ok || typeof proposalData.proposalId !== "string") {
-        setCommitNeedsWriteAccess(proposalData.needsWriteAccess === true);
-        setCommitErrorDetail(proposalData.error ?? "The approved repository proposal could not be created.");
-        setPendingApproval({ ...pendingApproval, status: "error" });
-        setCommitProgressStep(0);
-        return;
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || typeof data.proposalId !== "string") {
+        throw new Error(data.error ?? "The server could not prepare the verified GitHub proposal.");
       }
+      setPendingApproval({ messageId, actions, commitMessage, proposalId: data.proposalId, branchName, status: "pending" });
+      const report = [
+        "### Pre-push review",
+        `- Repository: ${selectedRepo}`,
+        `- Files prepared: ${filesToCommit.length}`,
+        `- Target: ${branchName} (isolated feature branch; main remains unchanged)`,
+        "- Diff validation: the exact patch was applied to the latest readable file contents.",
+        "- Server validation: repository access, write permission, file paths, and base commit snapshot verified.",
+        "- Automated tests: not run against this unpushed snapshot; GitHub checks will run after the branch is pushed.",
+        "",
+        "**Ready to push?** Reply **“Yes, push”** in this chat. No GitHub changes have been made yet.",
+      ].join("\n");
+      const noticeId = crypto.randomUUID();
+      setMessages((previous) => [...previous, { id: noticeId, role: "assistant", content: report }]);
+      const chatId = await ensureChat();
+      if (chatId) await saveMessage(chatId, "assistant", report);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The GitHub proposal could not be verified.";
+      setPendingApproval({ messageId, actions, commitMessage, branchName, status: "error" });
+      const report = `### Pre-push review stopped\n\n${message}\n\n**Nothing was pushed.** Fix the issue and ask KYVORIX to prepare the change again.`;
+      const noticeId = crypto.randomUUID();
+      setMessages((previous) => [...previous, { id: noticeId, role: "assistant", content: report }]);
+      const chatId = await ensureChat();
+      if (chatId) await saveMessage(chatId, "assistant", report);
+    }
+  }
 
-      const res = await authenticatedFetch("/api/github/commit", {
+  async function handleChatApproval(userText: string, decision: "approve" | "refuse") {
+    const pending = pendingApproval;
+    if (!pending || !user) return;
+    const chatId = await ensureChat();
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: userText };
+    const assistantId = crypto.randomUUID();
+    const initial = decision === "approve"
+      ? "Chat permission received. Rechecking the saved change and pushing the verified feature branch…"
+      : "Okay. The pending repository change is being cancelled. Nothing will be pushed.";
+    setMessages((previous) => [...previous, userMessage, { id: assistantId, role: "assistant", content: initial }]);
+    setInput("");
+    if (chatId) {
+      await saveMessage(chatId, "user", userText);
+      await saveMessage(chatId, "assistant", initial);
+    }
+    if (decision === "refuse") {
+      if (pending.proposalId) {
+        await authenticatedFetch("/api/github/proposals", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId }),
+        }).catch(() => null);
+      }
+      setPendingApproval({ ...pending, status: "rejected" });
+      const message = "Change cancelled. No files were pushed and no pull request was created.";
+      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
+      if (chatId) await updateSavedMessage(chatId, assistantId, message);
+      return;
+    }
+    if (!pending.proposalId || !pending.branchName || pending.status !== "pending") {
+      const message = "The change is not ready to push yet. No repository action was performed.";
+      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
+      if (chatId) await updateSavedMessage(chatId, assistantId, message);
+      return;
+    }
+    setPendingApproval({ ...pending, status: "approving" });
+    try {
+      const response = await authenticatedFetch("/api/github/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.id,
-          proposalId: proposalData.proposalId,
-          mode,
-          branchName,
-        }),
+        body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId, approvalMessage: userText }),
       });
-      const data = await res.json().catch(() => ({}));
-      // Only a server-confirmed commit counts as success. The model's own text never does.
-      const verifiedSuccess =
-        res.ok && data.success === true && typeof data.commitUrl === "string" && data.commitUrl.length > 0;
-
-      if (!verifiedSuccess) {
-        setCommitNeedsWriteAccess(data.needsWriteAccess === true);
-        // Surface the real failure reason instead of a generic "commit failed"
-        // so the user knows whether to retry, fix the repo, or reject.
-        const failed = Array.isArray(data.results)
-          ? data.results.filter((r: { success: boolean }) => !r.success)
-          : [];
-        setCommitErrorDetail(
-          failed.length > 0
-            ? (failed as { filePath: string; error?: string }[]).map((r) => `${r.filePath}: ${r.error ?? "unknown error"}`).join("; ")
-            : data.error ?? data.message ?? "Commit failed"
-        );
-        console.error("[approve] Commit failed:", data.error ?? data.message);
-      } else {
-        setCommitErrorDetail(null);
-        setCommitNeedsWriteAccess(false);
-        setCommitProgressStep(5);
-        setCommitResult({
-          commitUrl: typeof data.commitUrl === "string" ? data.commitUrl : undefined,
-          prUrl: typeof data.prHtmlUrl === "string" ? data.prHtmlUrl : undefined,
-        });
-      }
-      setPendingApproval({
-        ...pendingApproval,
-        status: verifiedSuccess ? "approved" : "error",
-      });
-    } catch {
-      setCommitErrorDetail("Network error — the commit request could not be sent");
-      setPendingApproval({ ...pendingApproval, status: "error" });
-      setCommitProgressStep(0);
-    }
-  }
-
-  async function handleEnableWriteAccess() {
-    try {
-      const response = await authenticatedFetch("/api/github/app-install", { method: "POST" });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || typeof data.authorizationUrl !== "string") {
-        setCommitErrorDetail(data.error ?? "Could not start GitHub write-access setup. Please try again.");
-        return;
-      }
-      window.location.assign(data.authorizationUrl);
-    } catch {
-      setCommitErrorDetail("Network error — GitHub write-access setup could not be started.");
+      const verified = response.ok && data.success === true && typeof data.commitUrl === "string";
+      if (!verified) throw new Error(data.error ?? "GitHub did not confirm the push.");
+      setPendingApproval({ ...pending, status: "approved" });
+      const report = [
+        "### Push completed",
+        `- Repository: ${selectedRepo ?? "Selected GitHub repository"}`,
+        `- Branch: ${data.branch ?? pending.branchName}`,
+        `- Commit: ${data.commitSha ?? "verified"}`,
+        `- Pull request: ${typeof data.prHtmlUrl === "string" ? data.prHtmlUrl : "Branch pushed; GitHub did not return a PR link."}`,
+        `- Commit URL: ${data.commitUrl}`,
+        "",
+        "GitHub confirmed the push. The pull request has not been merged.",
+      ].join("\n");
+      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
+      if (chatId) await updateSavedMessage(chatId, assistantId, report);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "GitHub could not confirm the push.";
+      setPendingApproval({ ...pending, status: "error" });
+      const report = `### Push not completed\n\n${message}\n\nNo successful push was confirmed. Review the repository state before retrying.`;
+      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
+      if (chatId) await updateSavedMessage(chatId, assistantId, report);
     }
-  }
-
-  function handleRejectChanges() {
-    if (!pendingApproval) return;
-    setPendingApproval({ ...pendingApproval, status: "rejected" });
-    setCommitErrorDetail(null);
-    setCommitNeedsWriteAccess(false);
-    setCommitResult(null);
-    setCommitProgressStep(0);
-  }
-
-  function handleRetryChanges() {
-    if (!pendingApproval) return;
-    setPendingApproval({ ...pendingApproval, status: "pending" });
-    setCommitErrorDetail(null);
-    setCommitNeedsWriteAccess(false);
-    setCommitResult(null);
-    setCommitProgressStep(0);
   }
 
   async function streamResponse(
@@ -2302,6 +2230,17 @@ export default function ChatPage() {
   async function handleSend() {
     const text = input.trim();
     if ((!text && attachedFiles.length === 0) || isStreaming || streamingLockRef.current || attachmentPreparationLockRef.current) return;
+    if (pendingApproval && text && attachedFiles.length === 0) {
+      const approvalReply = classifyApprovalReply(text);
+      if (pendingApproval.status === "pending" && approvalReply !== "unclear") {
+        await handleChatApproval(text, approvalReply);
+        return;
+      }
+      if (pendingApproval.status === "pending" && !pendingApproval.proposalId) {
+        setInput("");
+        return;
+      }
+    }
     if (text && attachedFiles.length === 0 && showBrowserCard(text)) {
       setInput("");
       return;
@@ -2357,7 +2296,7 @@ export default function ChatPage() {
 
     const nextMessages = [...messages, userMsg];
     const conversationForApi = [...messages, { ...userMsg, content: enrichedPrompt }];
-    setPendingApproval(null);
+    if (!pendingApproval) setPendingApproval(null);
 
     // Do not fabricate a frontend “I will read this” reply. The selected model
     // receives prepared attachment context and produces its own acknowledgement.
@@ -2769,8 +2708,7 @@ export default function ChatPage() {
           toolEvents={activityEvents}
           headline={currentTaskSummary}
           attachmentState={attachmentPreparation?.state ?? null}
-          approvalState={pendingApproval?.status ?? null}
-          selectedModel={selectedModel}
+                  selectedModel={selectedModel}
           activeModelLabel={activeModelLabel}
           isCoderMode={isCoderMode}
         />
@@ -2895,24 +2833,7 @@ export default function ChatPage() {
                             onSupabaseApprove={handleSupabaseApprove}
                             onSuggestionSelect={isLastAssistant && !isStreaming ? handleSuggestionSelect : undefined}
                           />
-                          {pendingApproval &&
-                            pendingApproval.messageId === m.id &&
-                            !isStreaming && (
-                              <ApprovalCard
-                                actions={pendingApproval.actions}
-                                commitMessage={pendingApproval.commitMessage}
-                                repoFullName={selectedRepo}
-                                status={pendingApproval.status}
-                                errorDetail={commitErrorDetail}
-                                progressStep={commitProgressStep}
-                                commitUrl={commitResult?.commitUrl}
-                                prUrl={commitResult?.prUrl}
-                                onApprove={handleApproveChanges}
-                                onReject={handleRejectChanges}
-                                needsWriteAccess={commitNeedsWriteAccess}
-                                onEnableWriteAccess={handleEnableWriteAccess}
-                              />
-                            )}
+
                         </div>
                       );
                     })}
@@ -2957,7 +2878,6 @@ export default function ChatPage() {
               actions={githubIntegrationEnabled ? activityActions : []}
               searching={activitySearching?.action ?? null}
               attachmentState={attachmentPreparation?.state ?? null}
-              approvalState={pendingApproval?.status ?? null}
               modelLabel={activeModelLabel}
               taskSummary={currentTaskSummary}
               actionEvents={timelineEvents}
@@ -3012,7 +2932,7 @@ export default function ChatPage() {
           {/* Kyvorix Coder Side Panel */}
           {isCoderMode && (lastExtractedCode || (pendingApproval && pendingApproval.messageId === [...messages].reverse().find((message) => message.role === "assistant")?.id && pendingApproval.actions.some((action) => action.type !== "reading"))) && (
             <CoderSidePanel>
-              {pendingApproval && pendingApproval.messageId === [...messages].reverse().find((message) => message.role === "assistant")?.id && pendingApproval.actions.filter((action) => action.type !== "reading").length > 1 ? (
+              {pendingApproval && pendingApproval.actions.filter((action) => action.type !== "reading").length > 1 ? (
                 <ProjectFilesWorkspace actions={pendingApproval.actions} status={pendingApproval.status} />
               ) : lastExtractedCode ? (
                 <NexoCoder
