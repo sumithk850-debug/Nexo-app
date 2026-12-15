@@ -43,6 +43,7 @@ async function main() {
   assert(partialEvidence.verified && partialEvidence.partial && partialEvidence.completeness === "partial","truncated result must remain successful but explicitly partial");
   assert(verifyToolResult("github_read_file",{repository:"a/b",path:"x",content:"full"}).verified,"complete known evidence should pass");
   const nestedGemini = toGeminiProperty({type:"object",required:["profile"],additionalProperties:false,properties:{profile:{type:"object",required:["name"],properties:{name:{type:"string",minLength:2,maxLength:40,pattern:"^[a-z]+$"},roles:{type:"array",items:{type:"string",enum:["reader","writer"]},minItems:1,maxItems:3}}},score:{type:"integer",minimum:1,maximum:10}}});
+  if (!nestedGemini) throw new Error("Gemini adapter should preserve supported nested schemas.");
   assert(nestedGemini.properties?.profile.properties?.name.minLength === 2,"Gemini adapter must preserve nested string constraints");
   assert(nestedGemini.properties?.profile.properties?.roles.items?.enum?.join(",") === "reader,writer","Gemini adapter must preserve nested array item enums");
   assert(nestedGemini.properties?.profile.properties?.roles.maxItems === 3,"Gemini adapter must preserve array bounds");

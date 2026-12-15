@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/ai-sdk-7-1-intelligence-v1
+      - feat/universal-mcp-github-tooling
   pull_request:
     branches:
       - main
@@ -17,6 +18,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run test:github-mcp
       - run: npm run test:agent-intelligence
       - run: npm run test:token-accounting
       - run: npm run lint

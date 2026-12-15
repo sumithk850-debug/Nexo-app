@@ -7,7 +7,14 @@
     "incremental": false,
     "plugins": [],
     "rootDir": "..",
-    "outDir": "../.tmp-command-runner-test"
+    "outDir": "../.tmp-command-runner-test",
+    "ignoreDeprecations": "6.0",
+    "noUncheckedSideEffectImports": false,
+    "types": [
+      "node",
+      "react",
+      "react-dom"
+    ]
   },
   "include": [
     "verify-github-secrets.ts",

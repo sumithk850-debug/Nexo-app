@@ -92,18 +92,37 @@ export function toOpenRouterTools(definitions: NativeToolDefinition[]) {
   }));
 }
 export function toGeminiTools(definitions: NativeToolDefinition[]) {
-  return [{ functionDeclarations: definitions.map((definition) => ({
-    name: definition.name,
-    description: definition.description,
-    // Gemini rejects the whole request when an OBJECT schema has no properties: tools without arguments omit `parameters`.
-    ...(Object.keys(definition.parameters.properties).length === 0 ? {} : { parameters: {
-      type: "OBJECT",
-      properties: Object.fromEntries(Object.entries(definition.parameters.properties).map(([name, schema]) => [
-        name,
-        toGeminiProperty(schema),
-      ])),
-      ...(definition.parameters.required && definition.parameters.required.length > 0 ? { required: definition.parameters.required } : {}),
-    } }),
-  })) }];
+  const functionDeclarations = definitions.map((definition) => {
+    const entries = Object.entries(definition.parameters.properties).map(([name, schema]) => ({
+      name,
+      schema: toGeminiProperty(schema),
+    }));
+    const requiresJsonEnvelope = entries.some((entry) => !entry.schema);
+    if (requiresJsonEnvelope) {
+      const schemaDescription = JSON.stringify(definition.parameters.properties).slice(0, 6_000);
+      return {
+        name: definition.name,
+        description: `${definition.description}\nThis tool's argument schema contains JSON Schema constructs that Gemini's function declaration cannot represent directly. Send the complete arguments as a JSON object encoded in input_json. The server parses and validates the decoded object against the original schema. Expected schema: ${schemaDescription}`,
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            input_json: { type: "STRING", description: "A JSON-encoded object containing the exact tool arguments." },
+          },
+          required: ["input_json"],
+        },
+      };
+    }
+    return {
+      name: definition.name,
+      description: definition.description,
+      // Gemini rejects the whole request when an OBJECT schema has no properties: tools without arguments omit parameters.
+      ...(entries.length === 0 ? {} : { parameters: {
+        type: "OBJECT",
+        properties: Object.fromEntries(entries.map((entry) => [entry.name, entry.schema!])),
+        ...(definition.parameters.required && definition.parameters.required.length > 0 ? { required: definition.parameters.required } : {}),
+      } }),
+    };
+  });
+  return functionDeclarations.length ? [{ functionDeclarations }] : [];
 }
 
