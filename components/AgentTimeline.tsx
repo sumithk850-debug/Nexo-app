@@ -11,6 +11,7 @@ import {
   Loader2,
   Pencil,
   Search,
+  ShieldCheck,
   Sparkles,
   Users,
   XCircle,
