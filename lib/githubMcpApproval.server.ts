@@ -46,12 +46,14 @@ function validateWriteTarget(toolName: string, args: Record<string, unknown>, se
   const original = toolName.replace(/^github_mcp_/, "");
   if (/^(create_or_update_file|push_files|delete_file|create_file|update_file)$/i.test(original)) {
     const branch = typeof args.branch === "string" ? args.branch : typeof args.branch_name === "string" ? args.branch_name : "";
-    if (!branch.trim()) throw new Error("File writes must target an explicit non-default feature branch.");
-    if (/^(main|master)$/i.test(branch.trim())) throw new Error("Direct file writes to main/master are blocked. Create or select a feature branch first.");
+    const normalizedBranch = branch.trim().replace(/^refs\\/heads\\//i, "");
+    if (!normalizedBranch) throw new Error("File writes must target an explicit non-default feature branch.");
+    if (/^(main|master)$/i.test(normalizedBranch)) throw new Error("Direct file writes to main/master are blocked. Create or select a feature branch first.");
   }
   if (/^create_branch$/i.test(original)) {
     const branch = typeof args.branch === "string" ? args.branch : "";
-    if (!branch || /^(main|master)$/i.test(branch)) throw new Error("Create a named feature branch; main/master cannot be recreated.");
+    const normalizedBranch = branch.trim().replace(/^refs\\/heads\\//i, "");
+    if (!normalizedBranch || /^(main|master)$/i.test(normalizedBranch)) throw new Error("Create a named feature branch; main/master cannot be recreated.");
   }
   if (/^issue_write$/i.test(original) && args.method !== "create") {
     throw new Error("The GitHub MCP issue_write tool is limited to issue creation in this workflow; issue updates are not enabled.");
