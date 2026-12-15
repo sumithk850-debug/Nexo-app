@@ -1064,6 +1064,13 @@ export default function ChatPage() {
   }
 
   async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string) {
+    if (pendingApproval?.proposalId && pendingApproval.status === "pending") {
+      await authenticatedFetch("/api/github/proposals", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user?.id, proposalId: pendingApproval.proposalId }),
+      }).catch(() => null);
+    }
     if (!user || !githubIntegrationEnabled || !selectedRepo) {
       setPendingApproval({ messageId, actions, commitMessage, status: "error" });
       return;
