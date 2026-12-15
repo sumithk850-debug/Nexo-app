@@ -259,6 +259,7 @@ export default function ChatPage() {
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const proposalPreparationRef = useRef<string | null>(null);
+  const repositoryPushLockRef = useRef(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
@@ -1159,7 +1160,9 @@ export default function ChatPage() {
 
   async function handleChatApproval(userText: string, decision: "approve" | "refuse") {
     const pending = pendingApproval;
-    if (!pending || !user) return;
+    if (!pending || !user || repositoryPushLockRef.current) return;
+    repositoryPushLockRef.current = true;
+    try {
     const chatId = await ensureChat();
     const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: userText };
     const assistantId = crypto.randomUUID();
@@ -1221,6 +1224,9 @@ export default function ChatPage() {
       const report = `### Push not completed\n\n${message}\n\nNo successful push was confirmed. Review the repository state before retrying.`;
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
       if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
+    }
+    } finally {
+      repositoryPushLockRef.current = false;
     }
   }
 
@@ -2251,7 +2257,7 @@ export default function ChatPage() {
 
   async function handleSend() {
     const text = input.trim();
-    if ((!text && attachedFiles.length === 0) || isStreaming || streamingLockRef.current || attachmentPreparationLockRef.current) return;
+    if ((!text && attachedFiles.length === 0) || isStreaming || streamingLockRef.current || attachmentPreparationLockRef.current || repositoryPushLockRef.current) return;
     if (pendingApproval && text && attachedFiles.length === 0) {
       const approvalReply = classifyApprovalReply(text);
       if (pendingApproval.status === "pending" && approvalReply !== "unclear") {
