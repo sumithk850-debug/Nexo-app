@@ -7,8 +7,20 @@
     "incremental": false,
     "plugins": [],
     "rootDir": "..",
-    "outDir": "../.tmp-native-tool-loop-test"
+    "outDir": "../.tmp-native-tool-loop-test",
+    "ignoreDeprecations": "6.0",
+    "noUncheckedSideEffectImports": false,
+    "types": [
+      "node",
+      "react",
+      "react-dom"
+    ]
   },
-  "include": ["verify-native-tool-loop.ts", "../lib/nativeTools.server.ts"],
-  "exclude": ["../node_modules"]
+  "include": [
+    "verify-native-tool-loop.ts",
+    "../lib/nativeTools.server.ts"
+  ],
+  "exclude": [
+    "../node_modules"
+  ]
 }
