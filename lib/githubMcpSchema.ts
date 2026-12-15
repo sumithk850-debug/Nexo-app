@@ -68,3 +68,14 @@ export function originalMcpToolName(exposedName: string): string | null {
   const name = exposedName.slice(prefix.length);
   return /^[A-Za-z0-9_-]{1,80}$/.test(name) ? name : null;
 }
+
+
+/**
+ * The official remote server exposes read and write tools from the same toolsets.
+ * Treat only known retrieval verbs as read-only; every unknown verb fails closed
+ * into the explicit chat-approval path.
+ */
+export function isMcpWriteToolName(exposedName: string): boolean {
+  const name = originalMcpToolName(exposedName) ?? exposedName.replace(/^github_mcp_/, "");
+  return !/^(get|list|search|read|fetch|find|compare|check|view|query|whoami|issue_read|pull_request_read|repository_read|code_search|commit_search|branch_search|workflow_run_read|actions_list)(_|$)/i.test(name);
+}
