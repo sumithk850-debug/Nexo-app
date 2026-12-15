@@ -11,7 +11,6 @@ import {
   Loader2,
   Pencil,
   Search,
-  ShieldCheck,
   Sparkles,
   Users,
   XCircle,
@@ -23,7 +22,6 @@ import type { ActionEvent } from "@/lib/actionEngine";
 import { getActionStatusLabel, getToolCallLabel, latestActionEvents } from "@/lib/toolCallDisplay";
 import type { FileAction, SearchingAction } from "@/lib/craftParser";
 
-type ApprovalState = "pending" | "approving" | "approved" | "rejected" | "error";
 type AttachmentState = "preparing" | "error" | null;
 type StepState = "active" | "complete" | "waiting" | "error";
 
@@ -47,14 +45,6 @@ function actionLabel(action: FileAction): string {
   if (action.type === "editing") return "Preparing targeted edit";
   if (action.type === "creating") return "Preparing new file";
   return "Preparing file removal";
-}
-
-function approvalLabel(state: ApprovalState): TimelineItem {
-  if (state === "approving") return { id: "approval", label: "Applying approved repository change", state: "active", icon: Loader2 };
-  if (state === "approved") return { id: "approval", label: "Approved change completed", state: "complete", icon: ShieldCheck };
-  if (state === "rejected") return { id: "approval", label: "Approval declined — no change applied", state: "complete", icon: ShieldCheck };
-  if (state === "error") return { id: "approval", label: "Approved action needs attention", state: "error", icon: XCircle };
-  return { id: "approval", label: "Waiting for your approval", detail: "No repository change is applied until you approve it.", state: "waiting", icon: ShieldCheck };
 }
 
 function phaseState(streaming: boolean, hasExecution: boolean, hasVerification: boolean, toolCount: number): TimelineItem[] {
@@ -103,7 +93,6 @@ export function AgentTimeline({
   actions,
   searching,
   attachmentState,
-  approvalState,
   modelLabel = "KYVORIX AI",
   actionEvents = [],
   researchProgress = null,
@@ -114,7 +103,6 @@ export function AgentTimeline({
   actions: FileAction[];
   searching?: SearchingAction | null;
   attachmentState?: AttachmentState;
-  approvalState?: ApprovalState | null;
   modelLabel?: string;
   taskSummary?: string | null;
   actionEvents?: ActionEvent[];
@@ -122,10 +110,10 @@ export function AgentTimeline({
   imageGeneration?: ImageGenerationProgress;
 }) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
-  const hasExecution = Boolean(attachmentState || searching || researchProgress || imageGeneration || actions.length > 0 || actionEvents.length > 0 || approvalState);
+  const hasExecution = Boolean(attachmentState || searching || researchProgress || imageGeneration || actions.length > 0 || actionEvents.length > 0);
   if (!hasExecution && !streaming) return null;
 
-  const hasVerification = actionEvents.some((event) => event.verification !== "none") || Boolean(approvalState === "approved");
+  const hasVerification = actionEvents.some((event) => event.verification !== "none");
   const latestToolEvents = latestActionEvents(actionEvents).filter((event) => event.operation !== "narration");
   const items: TimelineItem[] = phaseState(streaming, hasExecution, hasVerification, latestToolEvents.length);
 
@@ -189,7 +177,6 @@ export function AgentTimeline({
     });
   });
 
-  if (approvalState) items.push(approvalLabel(approvalState));
 
   const activeItem = [...items].reverse().find((item) => item.state === "active");
   const completedCount = items.filter((item) => item.state === "complete").length;
