@@ -1,8 +1,11 @@
+import { classifyCommandIntent } from "./commandExecutionIntent";
+
 export type AgentIntent = "chat" | "web_research" | "web_browse" | "github" | "supabase" | "vercel" | "development_task";
 export function classifyAgentIntent(query: string): AgentIntent {
   const q=query.trim().toLowerCase();
   if (!q) return "chat";
-  if (/(?:\bclone\b|\bbuild\b|\blint\b|\btest\b|\binstall\b|\brun command\b|\bpush\b)/i.test(q)) return "development_task";
+  // Questions and capability checks must not enter the runner path.
+  if (classifyCommandIntent(query) === "run") return "development_task";
   if (/(?:github|repository|repo|git hub)/i.test(q)) return "github";
   if (/(?:supabase|database|schema|table|sql)/i.test(q)) return "supabase";
   if (/(?:vercel|deployment|deploy|build logs)/i.test(q)) return "vercel";

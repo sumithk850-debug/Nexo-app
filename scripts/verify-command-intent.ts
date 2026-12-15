@@ -22,14 +22,12 @@ const run: string[] = [
   "install dependencies for this project",
   "check if the tests pass",
   "verify that the build passes",
-  "does the build pass on my repository?",
   "clone sumithk850-debug/nexo-app and run lint",
   "clone https://github.com/vercel/next.js and run the build",
   "re-run the tests",
   "test my repository",
-  // polite requests with a concrete target are real requests
-  "Can you clone my repository and run the tests?",
-  "could you run the tests on this repo",
+  "Run the build",
+  "Run tests",
   // Sinhala and mixed Sinhala/English (the user's own phrasing)
   "මගේ රිපෝ එක ක්ලෝන් කරලා ටෙස්ට් රන් කරන්න",
   "රෙස්පොන්සිටොරි එකක් clone කරලා ටෙස්ට්ර් රන් කරලා බලන්න",
@@ -51,11 +49,16 @@ const run: string[] = [
 ];
 
 const ability: string[] = [
+  "Should I run the build?",
   "can you run tests?",
+  "Can you run the build?",
+  "Do I need to run tests?",
+  "does the build pass on my repository?",
   "are you able to clone a repository and run tests",
   "is it possible to run the build?",
   "ඔයාට රෙපොසිටරියක් ක්ලෝන් කරලා ටෙස්ට් රන් කරන්න පුළුවන්ද?",
   "ටෙස්ට් රන් කරන්න පුළුවන්ද",
+  "බිල්ඩ් එක රන් කරන්නද?",
 ];
 
 const none: string[] = [

@@ -12,7 +12,7 @@ export const WEB_FETCH_TOOL: NativeToolDefinition = {
 };
 export const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
   name: "kyvorix_run_development_tasks",
-  description: "Clone any GitHub repository and run tasks in an isolated GitHub Actions runner: install, build, lint, test, inspect, git-status, diff-check, screenshot (starts the app and captures mobile + desktop pictures of its pages), any shell command (task \"command\"), and a git push of the resulting changes (task \"push\"). KYVORIX installs and enables its runner workflow automatically - never ask the user to set it up. Python, Go, Rust and Node projects are detected automatically. Works for the user's own repositories and any other repository (public ones directly; private ones need a short-lived read-only token entered in a secure panel - if the result says a token is required, tell the user to use that panel, never to paste it in chat). Built-in tasks start immediately. A custom command or a push first needs the user's permission in the chat: call this tool with the command (and push_branch) and the result will say approval is required with an exact summary; show that summary to the user, ask whether they give permission, and only after a clear yes call this tool again with just approval_id. Never pass an approval_id you were not given. Environment Access must be ON. A queued task has no result yet: call kyvorix_get_development_task_status with wait_seconds to wait for the outcome.",
+  description: "Clone any GitHub repository and run tasks in an isolated GitHub Actions runner: install, build, lint, test, inspect, git-status, diff-check, screenshot (starts the app and captures mobile + desktop pictures of its pages), any shell command (task \"command\"), and a git push of the resulting changes (task \"push\"). KYVORIX installs and enables its runner workflow automatically - never ask the user to set it up. Python, Go, Rust and Node projects are detected automatically. Works for the user's own repositories and any other repository (public ones directly; private ones need a short-lived read-only token entered in a secure panel - if the result says a token is required, tell the user to use that panel, never to paste it in chat). Built-in tasks start immediately. A custom command or a push first needs the user's permission in the chat: call this tool with the command (and push_branch) and the result will say approval is required with an exact summary; show that summary to the user, ask whether they give permission, and only after a clear yes call this tool again with just approval_id. Never pass an approval_id you were not given. Environment Access must be ON. A queued task is not a result: after this tool returns queued or running, you MUST call kyvorix_get_development_task_status with the returned job_id and wait_seconds before answering. Never report success, failure, or command output from this tool alone.",
   parameters: {
     type: "object",
     properties: {
@@ -32,7 +32,7 @@ export const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
 };
 export const COMMAND_STATUS_TOOL: NativeToolDefinition = {
   name: "kyvorix_get_development_task_status",
-  description: "Read the current status, step results and the latest live output of a development task started with kyvorix_run_development_tasks. Omit job_id to read the user's most recent task. Set wait_seconds (up to 45) to wait for the task to finish before answering; call again if it is still running and the user wants the final result. Read-only.",
+  description: "Read the current status, step results and the latest live output of a development task started with kyvorix_run_development_tasks. After a queued or running result, this status tool is mandatory before any final answer. Omit job_id to read the user's most recent task. Set wait_seconds (up to 45) to wait for the task to finish; call again while finished is false, up to the tool-loop limit. Read-only. Never treat a queued/running snapshot as a completed result.",
   parameters: {
     type: "object",
     properties: {
@@ -125,4 +125,3 @@ export function toGeminiTools(definitions: NativeToolDefinition[]) {
   });
   return functionDeclarations.length ? [{ functionDeclarations }] : [];
 }
-

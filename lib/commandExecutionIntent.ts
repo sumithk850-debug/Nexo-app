@@ -23,6 +23,11 @@ const SI_RUN = "(?:රන්|ධාවනය|ක්‍රියාත්මක|�
 const INFO_QUESTION_EN = /^\s*(?:how|what|why|which|where|when)\b|\bhow\s+(?:do|to|can|should|would|does|did|long)\b|\b(?:explain|describe|teach|tell\s+me\s+about)\b/i;
 const INFO_QUESTION_SI = /කොහොමද|කොහොමට|කෙසේද|මොකක්ද|ඇයි|පැහැදිලි\s*කරන්න|විස්තර\s*කරන්න/;
 
+// Whether-to-run questions contain valid action words, but are not permission
+// to execute anything. Keep this explicit instead of relying on word matches.
+const EXECUTION_QUESTION_EN = /^\s*(?:should|can|could|would|will|do|does|did|is|are|am|may|might)\b/i;
+const QUESTION_MARK = /[?？]\s*$/;
+
 // Asking for a script/workflow/test *file* is code writing, not running.
 const AUTHORING_EN = /\b(?:write|create|generate|draft|make|add|implement|set\s*up|configure|document)\b[^.?!\n]{0,40}\b(?:script|function|code|workflow|pipeline|config|configuration|yaml|yml|command|steps?|docs?|documentation)\b/i;
 
@@ -71,23 +76,16 @@ function hasAction(text: string): boolean {
   return EN_ACTIONS.some((pattern) => pattern.test(text)) || hasSinhalaAction(text);
 }
 
-/** A concrete target ("my repo", "this repository", owner/name, a GitHub URL) makes an ability-style ask a real request. */
-function hasConcreteTarget(text: string): boolean {
-  if (/\b(?:my|this|our|the\s+(?:selected|connected))\s+(?:repo|repository|project|codebase|app)\b/i.test(text)) return true;
-  if (/github\.com\/[\w.-]+\/[\w.-]+/i.test(text)) return true;
-  if (/\b[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\b/.test(text) && /\b(?:repo|repository|clone|github)\b/i.test(text)) return true;
-  return new RegExp(`(?:මගේ|මේ|මෙම|අපේ)\\s*${SI_REPO}`).test(text);
-}
-
 export function classifyCommandIntent(input: string): CommandIntent {
   const text = (input ?? "").trim();
   if (!text || text.length > 4_000) return "none";
   if (!hasAction(text)) return "none";
   if (INFO_QUESTION_EN.test(text) || INFO_QUESTION_SI.test(text)) return "none";
+  if (EXECUTION_QUESTION_EN.test(text) || QUESTION_MARK.test(text)) return "ability";
   if (AUTHORING_EN.test(text)) return "none";
 
   const abilityPhrase = ABILITY_EN.test(text) || ABILITY_SI.test(text);
-  if (abilityPhrase) return hasConcreteTarget(text) ? "run" : "ability";
+  if (abilityPhrase) return "ability";
   return "run";
 }
 

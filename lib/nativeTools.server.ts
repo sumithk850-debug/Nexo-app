@@ -1172,6 +1172,16 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       // Preserve provider tool-call order even when independent reads completed out of order.
       const geminiParts: Array<Record<string, unknown>> = [];
       for (const item of callResults) {
+        const result = item.result && typeof item.result === "object" && !Array.isArray(item.result) ? item.result as Record<string, unknown> : {};
+        if (item.call.name === "kyvorix_run_development_tasks" && result.ok === true && result.job && typeof result.job === "object") {
+          const status = (result.job as Record<string, unknown>).status;
+          if (status === "queued" || status === "running") {
+            developmentTaskWaiting = true;
+            definitions = definitions.filter((definition) => definition.name === "kyvorix_get_development_task_status");
+          }
+        } else if (item.call.name === "kyvorix_get_development_task_status") {
+          developmentTaskWaiting = result.finished !== true;
+        }
         if (!useGemini) openMessages.push({ role: "tool", tool_call_id: item.call.id, name: item.call.name, content: JSON.stringify(item.result) });
         else geminiParts.push({ functionResponse: { name: item.call.name, response: { result: item.result } } });
       }

@@ -64,6 +64,9 @@ async function main() {
   assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
   assert(classifyAgentIntent("please inspect my GitHub repository")==="github","GitHub intent");
+  assert(classifyAgentIntent("Should I run the build?") !== "development_task", "whether-to-run question must not enter the runner");
+  assert(classifyAgentIntent("Can you run tests?") !== "development_task", "capability question must not enter the runner");
+  assert(classifyAgentIntent("Run the build") === "development_task", "imperative build request must enter the runner");
   assert(classifyAgentIntent("අලුත්ම AI SDK release එක")==="web_research","Sinhala freshness intent");
   assert(classifyAgentIntent("write a short poem")==="chat","ordinary chat intent");
   assert(selectToolCatalog([{name:"github_read_file"},{name:"supabase_list_projects"},{name:"web_fetch_url"}],"inspect my GitHub repository").map(x=>x.name).join(",")==="github_read_file,web_fetch_url","catalog should retain only relevant integration tools");
