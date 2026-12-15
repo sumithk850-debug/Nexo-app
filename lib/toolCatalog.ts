@@ -1,4 +1,4 @@
-// KYVORIX AI — one metadata contract for every native tool (Revision 2, section 26).\nimport { isMcpWriteToolName } from "@/lib/githubMcpSchema";
+// KYVORIX AI — one metadata contract for every native tool (Revision 2, section 26).\nimport { isMcpWriteToolName } from "./githubMcpSchema";
 // A tool is only offered to the model when it is listed here; relevance selection then exposes only the
 // domains the request is about, so unrelated tools (and their prompt cost and risk) never appear.
 // Pure and dependency-free so it can be verified directly.
