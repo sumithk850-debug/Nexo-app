@@ -142,3 +142,22 @@ export async function POST(req: NextRequest) {
   if (error || !data) return json({ error: "The approved proposal could not be saved." }, 500);
   return json({ proposalId: data.id, expiresAt: data.expires_at }, 201);
 }
+
+export async function DELETE(req: NextRequest) {
+  const body = await req.json().catch(() => null) as { userId?: string; proposalId?: string } | null;
+  if (!body?.userId || typeof body.proposalId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.proposalId)) {
+    return json({ error: "A valid proposal identifier is required." }, 400);
+  }
+  const verified = await requireVerifiedUser(req, body.userId);
+  if (verified.response) return verified.response;
+  const { data, error } = await db().from("github_write_proposals")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", body.proposalId)
+    .eq("user_id", verified.user.id)
+    .is("consumed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) return json({ error: "The pending proposal could not be cancelled." }, 500);
+  if (!data) return json({ error: "The proposal is expired, already used, or unavailable." }, 409);
+  return json({ cancelled: true });
+}
