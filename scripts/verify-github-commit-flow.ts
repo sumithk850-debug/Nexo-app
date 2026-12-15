@@ -146,12 +146,12 @@ function setup(options: { installationId: string | null; accessToken: string | n
   };
 }
 
-async function run(): Promise<{ status: number; body: any }> {
+async function run(approvalMessage = "Yes, push it"): Promise<{ status: number; body: any }> {
   const { POST } = require(path.join(root, "app/api/github/commit/route.js"));
   const request = new Request("https://app.test/api/github/commit", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: USER_ID, proposalId: PROPOSAL_ID, mode: "direct" }),
+    body: JSON.stringify({ userId: USER_ID, proposalId: PROPOSAL_ID, mode: "direct", approvalMessage }),
   });
   const response: Response = await POST(request);
   return { status: response.status, body: await response.json() };
@@ -172,9 +172,16 @@ async function silenced<T>(work: () => Promise<T>): Promise<T> {
 }
 
 async function main() {
-  // A. GitHub App credential, everything healthy: the commit lands on main.
+  // A0. A question or unclear reply must never authorize a write.
   setup({ installationId: "555", accessToken: OAUTH_TOKEN, handler: happy });
-  let result = await run();
+  let result = await run("Could you push this?");
+  assert.equal(result.status, 403, "A0: a question is not chat permission");
+  assert.equal(writeCalls().length, 0, "A0: no GitHub mutation may occur without a clear yes");
+  assert.equal(state.consumed, null, "A0: an unapproved proposal remains unused");
+
+  // A. GitHub App credential, everything healthy: the verified proposal is pushed.
+  setup({ installationId: "555", accessToken: OAUTH_TOKEN, handler: happy });
+  result = await run();
   assert.equal(result.status, 200, `A: expected success, got ${result.status} ${JSON.stringify(result.body)}`);
   assert.equal(result.body.success, true);
   assert.equal(result.body.commitSha, "commit2");
