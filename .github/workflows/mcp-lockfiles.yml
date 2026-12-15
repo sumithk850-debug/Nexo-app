@@ -3,8 +3,6 @@ on:
   push:
     branches:
       - feat/universal-mcp-github-tooling
-    paths:
-      - package.json
 permissions:
   contents: write
 jobs:
@@ -22,8 +20,7 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Refresh pnpm lockfile
         run: |
-          corepack prepare pnpm@10.28.0 --activate
-          pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
+          corepack pnpm@10.28.0 install --lockfile-only --ignore-scripts --no-frozen-lockfile
       - name: Commit generated lockfiles
         run: |
           git config user.name "github-actions[bot]"
