@@ -56,7 +56,7 @@ assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect th
 assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server.ts", "utf8").includes("if (!(await isSafeUrl(url)))"), "Web fetching must reuse the SSRF-protected page reader");
 assert.ok(tools.includes("readPublicPage(url, context.signal)") && readFileSync("lib/urlReader.server.ts", "utf8").includes('signal?.addEventListener("abort", abortFromCaller'), "Public page fetches must inherit request cancellation.");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
-assert.ok(tools.includes("valid ? rawArgs : null") && tools.includes("call.validArguments, {"), "Malformed provider arguments must be rejected before execution");
+assert.ok(tools.includes("valid ? normalizedArgs : null") && tools.includes("call.validArguments, {") && tools.includes('typeof rawArgs.input_json === "string"'), "Malformed provider arguments, including Gemini JSON envelopes, must be normalized and rejected before execution when invalid");
 assert.ok(tools.includes('functionCallingConfig: { mode: forced ? "ANY" : "AUTO" }'), "Gemini must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('tool_choice: forced ? "required" : "auto"'), "OpenRouter must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
