@@ -1,5 +1,9 @@
 import "server-only";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 /**
  * Compose caller cancellation with a bounded provider timeout without relying
  * on AbortSignal.any, which is not available in every supported TypeScript lib.
