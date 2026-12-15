@@ -61,6 +61,11 @@ async function getDefaultBranch(userId: string, selectedRepo: string): Promise<s
   return repository.default_branch;
 }
 
+function requiresFeatureBranch(toolName: string): boolean {
+  const original = toolName.replace(/^github_mcp_/, "");
+  return /^(create_or_update_file|push_files|delete_file|create_file|update_file|create_branch)$/i.test(original);
+}
+
 function validateWriteTarget(toolName: string, args: Record<string, unknown>, selectedRepo: string, defaultBranch: string) {
   const targetRepo = requestedRepository(args, selectedRepo);
   if (targetRepo.toLowerCase() !== selectedRepo.toLowerCase()) {
@@ -128,7 +133,7 @@ export async function createGitHubMcpWriteApproval(userId: string, toolName: str
   const { data: connection, error: connectionError } = await admin.from("github_connections")
     .select("selected_repo").eq("user_id", userId).maybeSingle();
   if (connectionError || !connection?.selected_repo) throw new Error("No selected GitHub repository is connected.");
-  const defaultBranch = await getDefaultBranch(userId, connection.selected_repo);
+  const defaultBranch = requiresFeatureBranch(toolName) ? await getDefaultBranch(userId, connection.selected_repo) : "";
   const repo = validateWriteTarget(toolName, validation.args, connection.selected_repo, defaultBranch);
   if (Buffer.byteLength(stableJson(validation.args), "utf8") > 1_000_000) {
     throw new Error("This GitHub write proposal exceeds the 1 MB approval payload limit. Split it into smaller changes.");
@@ -239,7 +244,7 @@ export async function executeApprovedGitHubMcpWrite(input: {
   if (!definition || !isMcpWriteToolName(row.tool_name) || !isSupportedGitHubMcpWriteToolName(row.tool_name)) throw new Error("The approved GitHub tool is no longer available.");
   const validation = validateToolCall(definition, row.arguments);
   if (!validation.valid) throw new Error("The approved GitHub action no longer passes schema validation.");
-  const defaultBranch = await getDefaultBranch(input.userId, row.repo_full_name);
+  const defaultBranch = requiresFeatureBranch(row.tool_name) ? await getDefaultBranch(input.userId, row.repo_full_name) : "";
   validateWriteTarget(row.tool_name, validation.args, row.repo_full_name, defaultBranch);
   const executionArgs = { ...validation.args };
   if (/merge_pull_request/i.test(row.tool_name)) {
