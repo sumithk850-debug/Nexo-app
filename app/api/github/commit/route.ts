@@ -93,8 +93,8 @@ function isSafeBranchName(branchName: string): boolean {
 /**
  * POST /api/github/commit
  *
- * This endpoint is reachable only after the user approves the repository change
- * proposal in the client. It uses a verified server-held per-user credential
+ * This endpoint accepts only a clear approval reply supplied from the user's chat.
+ * It uses a verified server-held per-user credential
  * (an installed GitHub App when available, otherwise the user's OAuth token),
  * never a browser-supplied token, and makes one atomic multi-file commit using
  * GitHub's Git Data API.
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
   };
 
   if (!userId || !proposalId || !/^[0-9a-f-]{36}$/i.test(proposalId)) {
-    return json({ error: "A valid server-approved repository proposal is required before committing." }, 403);
+    return json({ error: "A valid prepared repository proposal is required before pushing." }, 403);
   }
   if (classifyApprovalReply((requestBody as { approvalMessage?: unknown }).approvalMessage) !== "approve") {
     return json({ error: "A clear approval in the chat is required before pushing. No repository changes were made." }, 403);
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     .eq("user_id", verified.user.id)
     .maybeSingle();
   if (proposalError || !proposal || proposal.consumed_at || new Date(proposal.expires_at).getTime() <= Date.now()) {
-    return json({ error: "This repository approval has expired or was already used. Review the change again." }, 409);
+    return json({ error: "This repository proposal has expired or was already used. Prepare the change again." }, 409);
   }
   if (!Array.isArray(proposal.files)) {
     return json({ error: "The server-approved repository proposal is invalid." }, 409);
