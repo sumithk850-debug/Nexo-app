@@ -21,7 +21,7 @@ GitHub MCP write tools are exposed but cannot execute directly from a model call
 - Only a clear yes in a later chat turn executes the stored arguments. A changed repository, expired/reused approval, schema mismatch, or integrity mismatch fails closed.
 - File creation, updates, deletion, and push_files operations must target an explicit feature branch; direct writes to main/master are blocked.
 - Issue creation and PR operations require the same explicit chat approval.
-- PR merge additionally requires GitHub to confirm the PR is open, non-draft, mergeable, and all returned check runs/statuses are successful. GitHub branch protection remains authoritative.
+- PR merge additionally requires GitHub to confirm the PR is open, non-draft, mergeable, and all returned check runs/statuses are successful; the verified head SHA is passed as expectedHeadSha to prevent merging a changed head. GitHub branch protection remains authoritative.
 - Only one write can be proposed in a tool round. Writes never run concurrently with other proposed mutations.
 - Apply migrations/025_github_mcp_write_approvals.sql before enabling this in production.
 - Git commands, build, lint, tests, and isolated runner pushes continue through the existing development runner and its approval gate.
