@@ -800,13 +800,13 @@ export default function ChatPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isStreaming]);
 
-  // Parse repository changes from every model, then prepare a server-side
-  // immutable proposal. The user approves only by replying in ordinary chat.
+  // Parse repository changes from every model, then prepare an immutable server-side proposal.
+  // Permission is requested and accepted only through ordinary chat messages.
   useEffect(() => {
     const lastAssistantMsg = [...messages].reverse().find((message) => message.role === "assistant");
     if (!lastAssistantMsg) return;
-    const codeBlockRegex = /```(\\w+)?(?:\\:([^\\n`]+))?\\n([\\s\\S]*?)```/g;
-    const diffBlockRegex = /```diff\\:([^\\n`]+)\\n([\\s\\S]*?)```/g;
+    const codeBlockRegex = /```(\w+)?(?:\:([^\n`]+))?\n([\s\S]*?)```/g;
+    const diffBlockRegex = /```diff\:([^\n`]+)\n([\s\S]*?)```/g;
     const diffMatches = [...lastAssistantMsg.content.matchAll(diffBlockRegex)];
     const codeMatches = [...lastAssistantMsg.content.matchAll(codeBlockRegex)];
     if (diffMatches.length > 0) {
@@ -820,9 +820,12 @@ export default function ChatPage() {
     const parsed = parseCraftResponse(lastAssistantMsg.content);
     if (!parsed.hasProposal || proposalPreparationRef.current === lastAssistantMsg.id) return;
     proposalPreparationRef.current = lastAssistantMsg.id;
-    if (pendingApproval?.messageId === lastAssistantMsg.id) return;
+    if (!user || !githubIntegrationEnabled || !selectedRepo) {
+      setPendingApproval({ messageId: lastAssistantMsg.id, actions: parsed.fileActions, commitMessage: parsed.commitMessage || "", status: "error" });
+      return;
+    }
     void prepareRepositoryProposal(lastAssistantMsg.id, parsed.fileActions, parsed.commitMessage || "");
-  }, [messages, isStreaming]);
+  }, [messages, isStreaming, user?.id, githubIntegrationEnabled, selectedRepo]);
 
   async function loadChats(sid: string) {
     try {
@@ -1148,8 +1151,8 @@ export default function ChatPage() {
     setInput("");
     if (chatId) {
       await saveMessage(chatId, "user", userText);
-      await saveMessage(chatId, "assistant", initial);
     }
+    const savedAssistantId = chatId ? await saveMessage(chatId, "assistant", initial) : undefined;
     if (decision === "refuse") {
       if (pending.proposalId) {
         await authenticatedFetch("/api/github/proposals", {
@@ -1161,7 +1164,7 @@ export default function ChatPage() {
       setPendingApproval({ ...pending, status: "rejected" });
       const message = "Change cancelled. No files were pushed and no pull request was created.";
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
-      if (chatId) await updateSavedMessage(chatId, assistantId, message);
+      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
       return;
     }
     if (!pending.proposalId || !pending.branchName || pending.status !== "pending") {
@@ -1192,7 +1195,7 @@ export default function ChatPage() {
         "GitHub confirmed the push. The pull request has not been merged.",
       ].join("\n");
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
-      if (chatId) await updateSavedMessage(chatId, assistantId, report);
+      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
     } catch (error) {
       const message = error instanceof Error ? error.message : "GitHub could not confirm the push.";
       setPendingApproval({ ...pending, status: "error" });
@@ -2890,7 +2893,6 @@ export default function ChatPage() {
               actions={githubIntegrationEnabled ? activityActions : []}
               searching={activitySearching?.action ?? null}
               attachmentState={attachmentPreparation?.state ?? null}
-              approvalState={pendingApproval?.status ?? null}
               modelLabel={activeModelLabel}
               taskSummary={currentTaskSummary}
               actionEvents={timelineEvents}
