@@ -136,8 +136,8 @@ export function MissionControlHeader({
               <span className="rounded-full border border-cyan/20 bg-cyan/[0.07] px-1.5 py-0.5 text-[8px] font-bold tracking-wider text-cyan">MISSION CONTROL</span>
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[9px] text-ink-muted">
-              <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" || applyingApprovedChange ? " animate-pulse" : "")} />
-              <span>{streaming || runningTool ? "WORKING" : needsAttention ? "ATTENTION" : waitingForApproval ? "APPROVAL" : "STANDBY"}</span>
+              <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" ? " animate-pulse" : "")} />
+              <span>{streaming || runningTool ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
               <span className="text-ink-faint">·</span><span className="truncate max-w-[112px]">{displayedModel}</span>
             </span>
           </span>
@@ -151,7 +151,7 @@ export function MissionControlHeader({
         <div className="min-h-0 overflow-hidden">
           <div className="mx-2.5 mb-2.5 space-y-2 rounded-xl border border-edge/80 bg-void/45 p-2.5">
             <div className="flex items-start gap-2">
-              <div className={"mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-panel-raised " + statusTone}><Icon className={"h-3.5 w-3.5" + (streaming || attachmentState === "preparing" || applyingApprovedChange ? " animate-spin" : "")} /></div>
+              <div className={"mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-panel-raised " + statusTone}><Icon className={"h-3.5 w-3.5" + (streaming || attachmentState === "preparing" ? " animate-spin" : "")} /></div>
               <div className="min-w-0 flex-1">
                 <p className="text-[8px] font-bold uppercase tracking-[0.16em] text-ink-faint">Current task status</p>
                 <p className={"mt-0.5 text-xs font-semibold " + statusTone}>{status}</p>
@@ -180,8 +180,8 @@ export function MissionControlHeader({
           </div>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-edge bg-void/60 px-3 py-1.5">
-          <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" || applyingApprovedChange ? " animate-pulse" : "")} />
-          <span className="text-[10px] font-semibold text-ink-muted">{streaming ? "WORKING" : needsAttention ? "ATTENTION" : waitingForApproval ? "APPROVAL" : "STANDBY"}</span>
+          <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" ? " animate-pulse" : "")} />
+          <span className="text-[10px] font-semibold text-ink-muted">{streaming ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
         </div>
       </div>
 
@@ -189,7 +189,7 @@ export function MissionControlHeader({
         <div className="min-w-0 rounded-xl border border-edge/80 bg-void/55 p-3 sm:p-3.5">
           <div className="flex items-start gap-2.5">
             <div className={"mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-panel-raised " + statusTone}>
-              <Icon className={"h-4 w-4" + (streaming || attachmentState === "preparing" || applyingApprovedChange ? " animate-spin" : "")} />
+              <Icon className={"h-4 w-4" + (streaming || attachmentState === "preparing" ? " animate-spin" : "")} />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-ink-faint">Current task status</p>
