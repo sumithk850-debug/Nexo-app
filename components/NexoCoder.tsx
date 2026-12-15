@@ -158,7 +158,7 @@ export function NexoCoder({
 
       <footer className="flex items-center justify-between border-t border-edge bg-panel-raised/50 px-4 py-2.5">
         <div className="flex items-center gap-1.5 text-[10px] text-ink-faint"><ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> Isolated preview</div>
-        <div className="flex items-center gap-1.5 text-[10px] text-ink-faint"><Sparkles className="h-3.5 w-3.5 text-cyan" /> Review before approval</div>
+        <div className="flex items-center gap-1.5 text-[10px] text-ink-faint"><Sparkles className="h-3.5 w-3.5 text-cyan" /> AI diff review</div>
       </footer>
     </section>
   );
