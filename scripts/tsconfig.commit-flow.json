@@ -7,11 +7,20 @@
     "incremental": false,
     "plugins": [],
     "rootDir": "..",
-    "outDir": "../.tmp-github-commit-flow-test"
+    "outDir": "../.tmp-github-commit-flow-test",
+    "ignoreDeprecations": "6.0",
+    "noUncheckedSideEffectImports": false,
+    "types": [
+      "node",
+      "react",
+      "react-dom"
+    ]
   },
   "include": [
     "verify-github-commit-flow.ts",
     "../app/api/github/commit/route.ts"
   ],
-  "exclude": ["../node_modules"]
+  "exclude": [
+    "../node_modules"
+  ]
 }
