@@ -954,6 +954,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     return { contextBlock: "\n\nThe user declined the pending GitHub or command action. It was cancelled and nothing was run. Acknowledge this briefly in the user's language and ask what they would like instead.\n", usedTools: [], rounds: 0 };
   }
   if (approvingGithubMcpWrite && pendingGithubMcpApproval && input.userId) {
+    await cancelPendingApprovals(input.userId);
     try {
       const result = await executeApprovedGitHubMcpWrite({
         userId: input.userId, approvalId: pendingGithubMcpApproval.id, userMessage: latest,
@@ -969,6 +970,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     }
   }
   const approvingPending = Boolean(pendingApproval && approvalReply === "approve");
+  if (approvingPending && input.userId) await cancelPendingGitHubMcpWriteApprovals(input.userId);
   const commandIntent = approvingPending || classifyCommandIntent(latest) === "run";
   if (!approvingPending && !shouldUseNativeTools(latest) && !shouldUseWebResearchIntent(latest) && !hasWeakToolSignal(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
   const needsConnectedIntegration = commandIntent || hasWeakToolSignal(latest) || /github|repository|repo|supabase|database|schema|tables?|vercel|deployment|wikipedia|https?:\/\//i.test(latest) || shouldUseWebBrowseIntent(latest) || isRepositoryQuestion(latest);
