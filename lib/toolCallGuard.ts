@@ -14,6 +14,8 @@ export interface ToolPropertyLike {
   pattern?: string;
   format?: "uri" | "url";
   additionalProperties?: boolean;
+  anyOf?: ToolPropertyLike[];
+  oneOf?: ToolPropertyLike[];
 }
 export interface ToolDefinitionLike {
   name: string;
@@ -38,6 +40,17 @@ function matchesType(value: unknown, type: string): boolean {
   return false;
 }
 function validateValue(value: unknown, schema: ToolPropertyLike, path: string, errors: string[]): void {
+  const variants = schema.anyOf ?? schema.oneOf;
+  if (variants?.length) {
+    const matches = variants.map((variant) => {
+      const branchErrors: string[] = [];
+      validateValue(value, variant, path, branchErrors);
+      return branchErrors.length === 0;
+    });
+    const valid = schema.anyOf ? matches.some(Boolean) : matches.filter(Boolean).length === 1;
+    if (!valid) errors.push("Argument " + path + " does not match the required schema alternatives.");
+    return;
+  }
   if (!matchesType(value, schema.type)) { errors.push(`Argument ${path} must be of type ${schema.type}.`); return; }
   if (schema.enum && !schema.enum.some((entry) => Object.is(entry, value))) errors.push(`Argument ${path} must be one of the allowed values.`);
   if (typeof value === "string") {
@@ -108,6 +121,12 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
 export function verifyToolResult(toolName: string, result: unknown): ToolVerificationResult {
   if (!isRecord(result)) return { verified: false, summary: "The tool returned no structured result.", completeness: "unknown" };
   if (result.ok === false || typeof result.error === "string") return { verified: false, summary: typeof result.error === "string" ? result.error.slice(0, 240) : "The tool reported an error.", completeness: "failed" };
+  if (toolName.startsWith("github_mcp_")) {
+    const hasEvidence = result.ok === true && (isRecord(result.result) || (Array.isArray(result.content) && result.content.length > 0));
+    return hasEvidence
+      ? { verified: true, summary: "GitHub MCP returned a successful structured result.", completeness: "complete" }
+      : { verified: false, summary: "GitHub MCP did not return verifiable result content.", completeness: "unknown" };
+  }
   const check = EVIDENCE_CHECKS[toolName];
   if (!check || !check(result)) return { verified: false, summary: "Required evidence is missing or this tool has no registered verifier.", completeness: "unknown" };
   const incomplete = result.truncated === true || result.hasMore === true || result.partial === true
