@@ -1,7 +1,7 @@
 // KYVORIX AI — Craft V3 response parser
 // Parses Craft V3's structured output to detect file operations (read,
 // create, edit, delete) so the chat UI can render live status cards and
-// build an approval card summarizing all proposed changes.
+// build a chat-approved repository proposal summarizing all proposed changes.
 
 export type FileActionType = "reading" | "creating" | "editing" | "deleting";
 
@@ -108,7 +108,7 @@ function countLines(content: string): number {
 
 // Parses a ```diff:path``` block into hunks of remove/add lines. Returns null
 // if the block contains no real changes (only context/whitespace) — such an
-// empty diff is a model failure mode and must not produce an approval card.
+// empty diff is a model failure mode and must not produce a repository proposal.
 function parseDiffBlock(raw: string): DiffHunk | null {
   const remove: string[] = [];
   const add: string[] = [];
@@ -190,7 +190,7 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
   // create/edit proposals with full new content. A path seen here is a real
   // mutating action and takes precedence over anything markers claim later.
   // Empty (or whitespace-only) code blocks are a known model failure mode —
-  // they must be ignored entirely so no blank approval card is rendered and
+  // they must be ignored entirely so no empty repository proposal is created and
   // no empty file is ever committed.
   let match: RegExpExecArray | null;
   // Exclude "diff:" blocks here so they are only handled by the diff pass.
@@ -222,7 +222,7 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
     const trimmedPath = path.trim();
     if (seenPaths.has(trimmedPath)) continue;
     const hunk = parseDiffBlock(rawDiff);
-    if (!hunk) continue; // empty diff → skip, no approval card
+    if (!hunk) continue; // empty diff → skip, no repository proposal
     seenPaths.add(trimmedPath);
 
     const changedCount = hunk.add.length + hunk.remove.length;
@@ -260,7 +260,7 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
   // informational narration, but a bare "deleting" or "creating" marker
   // IS a mutating proposal — deletions intentionally carry no content
   // (the commit API deletes by path + sha), so they must trigger the
-  // approval card too.
+  // chat-approved proposal too.
       fileActions.push({
         type,
         filePath,
