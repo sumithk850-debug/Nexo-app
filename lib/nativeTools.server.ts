@@ -1157,7 +1157,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
         const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars, signal: input.signal });
         const result = guarded.result;
-        if (liveCall) finishLiveToolCall({ emit: input.onActionEvent, call: liveCall, failed: guarded.failed, details: cardDetails(result), summary: guarded.summary });
+        const needsApproval = isRecord(result) && result.code === "approval_required";
+        if (liveCall) finishLiveToolCall({ emit: input.onActionEvent, call: liveCall, failed: guarded.failed && !needsApproval, needsApproval, details: cardDetails(result), summary: guarded.summary });
         return { call, args: guarded.args, result };
       });
       // A write proposal ends this tool round immediately. The model must ask for
