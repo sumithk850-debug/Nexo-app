@@ -137,5 +137,5 @@ export async function callGitHubMcpTool(
     }
     if (result.structuredContent) return { ok: true, result: result.structuredContent };
     return { ok: true, content: textBlocks.slice(0, 20).map((item) => item.slice(0, 8_000)) };
-  });
+  }, isMcpWriteToolName(exposedName) ? 45_000 : 18_000);
 }
