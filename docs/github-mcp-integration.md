@@ -16,7 +16,8 @@ KYVORIX connects to GitHub's official remote MCP server through the MCP v2 TypeS
 
 GitHub MCP write tools are exposed but cannot execute directly from a model call.
 
-- Every write first creates a short-lived, single-use approval record containing the exact tool name, repository, arguments, and an integrity hash.
+- KYVORIX allow-lists only the file, branch, issue, pull-request creation, and pull-request merge writes required for this workflow. Repository deletion, organization administration, secret management, and other unneeded write tools remain unavailable.
+- Every allowed write first creates a short-lived, single-use approval record containing the exact tool name, repository, arguments, and an integrity hash.
 - Only a clear yes in a later chat turn executes the stored arguments. A changed repository, expired/reused approval, schema mismatch, or integrity mismatch fails closed.
 - File creation, updates, deletion, and push_files operations must target an explicit feature branch; direct writes to main/master are blocked.
 - Issue creation and PR operations require the same explicit chat approval.
