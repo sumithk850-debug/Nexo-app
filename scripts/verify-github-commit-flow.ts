@@ -119,7 +119,8 @@ function happy(call: Call): Result {
   if (method === "POST" && url === `${API}/git/blobs`) return { status: 201, body: { sha: "blob1" } };
   if (method === "POST" && url === `${API}/git/trees`) return { status: 201, body: { sha: "tree2" } };
   if (method === "POST" && url === `${API}/git/commits`) return { status: 201, body: { sha: "commit2" } };
-  if (method === "PATCH" && url === `${API}/git/refs/heads/main`) return { status: 200, body: { ref: "refs/heads/main" } };
+  if (method === "POST" && url === `${API}/git/refs`) return { status: 201, body: { ref: "refs/heads/kyvorix/test" } };
+  if (method === "POST" && url === `${API}/pulls`) return { status: 201, body: { html_url: "https://github.com/acme/project/pull/7" } };
   return { status: 599, body: { message: `unexpected ${method} ${url}` } };
 }
 
@@ -139,8 +140,8 @@ function setup(options: { installationId: string | null; accessToken: string | n
     default_branch: "main",
     commit_message: "test commit",
     files: [{ filePath: "README.md", content: "new content", type: "editing" }],
-    target_mode: "direct",
-    target_branch: null,
+    target_mode: "pr",
+    target_branch: "kyvorix/test",
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     consumed_at: null,
   };
@@ -179,12 +180,14 @@ async function main() {
   assert.equal(writeCalls().length, 0, "A0: no GitHub mutation may occur without a clear yes");
   assert.equal(state.consumed, null, "A0: an unapproved proposal remains unused");
 
-  // A. GitHub App credential, everything healthy: the verified proposal is pushed.
+  // A. GitHub App credential, everything healthy: the verified feature branch and PR are created.
   setup({ installationId: "555", accessToken: OAUTH_TOKEN, handler: happy });
   result = await run();
   assert.equal(result.status, 200, `A: expected success, got ${result.status} ${JSON.stringify(result.body)}`);
   assert.equal(result.body.success, true);
   assert.equal(result.body.commitSha, "commit2");
+  assert.equal(result.body.branch, "kyvorix/test");
+  assert.equal(result.body.prHtmlUrl, "https://github.com/acme/project/pull/7");
   assert.ok(state.consumed && typeof state.consumed.consumed_at === "string", "A: proposal must be consumed after success");
   assert.ok(state.calls.every((c) => !c.url.endsWith("/")), "A: no GitHub URL may end with a trailing slash");
   assert.ok(state.calls.some((c) => c.method === "GET" && c.url === API), "A: the repository must be read at the exact repository URL");
@@ -278,12 +281,14 @@ async function main() {
   assert.equal(result.body.needsWriteAccess, true, "G: the UI needs needsWriteAccess to offer reconnecting");
   assert.match(result.body.error, /Could not verify GitHub write access/);
 
-  // H. The branch update is rejected: say nothing was applied, and keep the approval usable.
+  // H. The feature branch creation is rejected: no files are applied and the proposal stays retryable.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
     handler: (call) =>
-      call.method === "PATCH" ? { status: 422, body: { message: "Update is not a fast forward" } } : happy(call),
+      call.method === "POST" && call.url === `${API}/git/refs`
+        ? { status: 422, body: { message: "Reference already exists" } }
+        : happy(call),
   });
   result = await run();
   assert.equal(result.status, 409, "H: a rejected branch update must be a 409");
