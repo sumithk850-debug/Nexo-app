@@ -79,3 +79,24 @@ export function isMcpWriteToolName(exposedName: string): boolean {
   const name = originalMcpToolName(exposedName) ?? exposedName.replace(/^github_mcp_/, "");
   return !/^(get|list|search|read|fetch|find|compare|check|view|query|whoami|issue_read|pull_request_read|repository_read|code_search|commit_search|branch_search|workflow_run_read|actions_list)(_|$)/i.test(name);
 }
+
+
+/** Write tools deliberately exposed by KYVORIX for this workflow. Other GitHub
+ * mutation tools (organization settings, secrets, repository deletion, etc.)
+ * remain unavailable even if the remote server advertises them.
+ */
+const SUPPORTED_GITHUB_MCP_WRITE_TOOLS = new Set([
+  "create_or_update_file",
+  "push_files",
+  "delete_file",
+  "create_branch",
+  "create_issue",
+  "issue_write",
+  "create_pull_request",
+  "merge_pull_request",
+]);
+
+export function isSupportedGitHubMcpWriteToolName(exposedName: string): boolean {
+  const name = originalMcpToolName(exposedName) ?? exposedName.replace(/^github_mcp_/, "");
+  return SUPPORTED_GITHUB_MCP_WRITE_TOOLS.has(name);
+}
