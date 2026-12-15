@@ -148,7 +148,7 @@ export function NexoCoder({
             ) : (
               <div className="rounded-xl border border-edge bg-panel/60 p-4">
                 <div className="flex items-center gap-2 text-cyan"><ShieldCheck className="h-4 w-4" /><h3 className="text-sm font-semibold">Review-ready source</h3></div>
-                <p className="mt-2 text-xs leading-5 text-ink-muted">No patch was included with this file. When a proposed edit is available, its additions and removals appear here before any approval step.</p>
+                <p className="mt-2 text-xs leading-5 text-ink-muted">No patch was included with this file. When a proposed edit is available, its additions and removals appear here before the chat permission step.</p>
                 <div className="mt-4 flex items-center gap-2 text-[11px] text-ink-faint"><FileText className="h-3.5 w-3.5" /> {fileName} · {language}</div>
               </div>
             )}
