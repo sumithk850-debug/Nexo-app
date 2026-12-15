@@ -97,6 +97,9 @@ export async function createGitHubMcpWriteApproval(userId: string, toolName: str
     .select("selected_repo").eq("user_id", userId).maybeSingle();
   if (connectionError || !connection?.selected_repo) throw new Error("No selected GitHub repository is connected.");
   const repo = validateWriteTarget(toolName, validation.args, connection.selected_repo);
+  if (Buffer.byteLength(stableJson(validation.args), "utf8") > 1_000_000) {
+    throw new Error("This GitHub write proposal exceeds the 1 MB approval payload limit. Split it into smaller changes.");
+  }
   const id = randomUUID();
   const now = new Date();
   const summary = approvalSummary(toolName, repo, validation.args);
