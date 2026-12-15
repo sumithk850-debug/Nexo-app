@@ -1122,12 +1122,17 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const callLimit = Math.min(MAX_TOOL_CALLS, capability.maxCalls);
       const availableCalls = Math.max(0, callLimit - totalCalls);
       const runnableCalls = calls.slice(0, availableCalls);
-      const skippedCalls = calls.slice(availableCalls);
-      totalCalls += runnableCalls.length;
-      // Calls in one provider response are independent by protocol. Only known read-only
-      // tools may run concurrently; development-task tools stay serialized.
-      const concurrency = runnableCalls.some((call) => COMMAND_TOOL_NAMES.has(call.name)) ? 1 : READ_CONCURRENCY;
-      const callResults = await mapWithConcurrency(runnableCalls, concurrency, async (call, callIndex) => {
+      const hasWriteCall = runnableCalls.some((call) => catalogEntry(call.name)?.risk === "approval_required");
+      // Only one mutation may be proposed in a provider round. This prevents multiple
+      // pending approvals from replacing each other or executing concurrently.
+      const selectedCalls = hasWriteCall
+        ? [runnableCalls.find((call) => catalogEntry(call.name)?.risk === "approval_required")!]
+        : runnableCalls;
+      const skippedCalls = [...calls.slice(availableCalls), ...runnableCalls.filter((call) => !selectedCalls.includes(call))];
+      totalCalls += selectedCalls.length + (hasWriteCall ? runnableCalls.length - selectedCalls.length : 0);
+      // Writes and development tasks are serialized; only read-only calls may run concurrently.
+      const concurrency = hasWriteCall || selectedCalls.some((call) => COMMAND_TOOL_NAMES.has(call.name)) ? 1 : READ_CONCURRENCY;
+      const callResults = await mapWithConcurrency(selectedCalls, concurrency, async (call, callIndex) => {
         if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
         const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars, signal: input.signal });
@@ -1135,10 +1140,16 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         if (liveCall) finishLiveToolCall({ emit: input.onActionEvent, call: liveCall, failed: guarded.failed, details: cardDetails(result), summary: guarded.summary });
         return { call, args: guarded.args, result };
       });
+      // A write proposal ends this tool round immediately. The model must ask for
+      // approval; no second tool call can be attempted before the user responds.
+      for (const item of callResults) executed.push({ name: item.call.name, args: item.args, result: item.result });
+      if (callResults.some((item) => {
+        const result = item.result && typeof item.result === "object" ? item.result as Record<string, unknown> : {};
+        return result.code === "approval_required";
+      })) return loopResult(executed, round + 1);
       // Preserve provider tool-call order even when independent reads completed out of order.
       const geminiParts: Array<Record<string, unknown>> = [];
       for (const item of callResults) {
-        executed.push({ name: item.call.name, args: item.args, result: item.result });
         if (!useGemini) openMessages.push({ role: "tool", tool_call_id: item.call.id, name: item.call.name, content: JSON.stringify(item.result) });
         else geminiParts.push({ functionResponse: { name: item.call.name, response: { result: item.result } } });
       }
