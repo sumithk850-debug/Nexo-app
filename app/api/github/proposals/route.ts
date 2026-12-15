@@ -134,12 +134,12 @@ export async function POST(req: NextRequest) {
     base_commit_sha: baseCommitSha,
     base_tree_sha: baseTreeSha,
     default_branch: repoData.default_branch,
-    commit_message: (typeof body.commitMessage === "string" && body.commitMessage.trim() ? body.commitMessage.trim() : "Approved repository update").slice(0, 500),
+    commit_message: (typeof body.commitMessage === "string" && body.commitMessage.trim() ? body.commitMessage.trim() : "Prepared repository update").slice(0, 500),
     files,
     target_mode: mode,
     target_branch: mode === "pr" ? body.branchName : null,
   }).select("id, expires_at").single();
-  if (error || !data) return json({ error: "The approved proposal could not be saved." }, 500);
+  if (error || !data) return json({ error: "The prepared proposal could not be saved." }, 500);
   return json({ proposalId: data.id, expiresAt: data.expires_at }, 201);
 }
 
