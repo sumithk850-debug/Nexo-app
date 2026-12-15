@@ -197,7 +197,7 @@ assert.equal(isKnownToolModel("some-new-model"), false);
 assert.equal(getModelToolCapability("some-new-model").maxCalls, 4, "unknown models get the conservative budget");
 assert.equal(getModelToolCapability("craft-v5").maxCalls, 8);
 
-assert.ok(tools.includes("READ_CONCURRENCY") && tools.includes("mapWithConcurrency(runnableCalls, concurrency"), "Independent reads run side by side; command tools stay sequential");
+assert.ok(tools.includes("READ_CONCURRENCY") && tools.includes("mapWithConcurrency(selectedCalls, concurrency") && tools.includes("hasWriteCall"), "Independent reads run side by side; GitHub writes and command tools stay sequential");
 assert.ok(tools.includes("fetchProviderWithRetry") && tools.includes("retry-after"), "Provider calls retry once on 429/5xx");
 assert.ok(tools.includes("geminiContents.push({ role: \"user\", parts: geminiParts })"), "Gemini answers are one turn with N parts");
 console.log("Revision 2 tool-brain checks passed.");
