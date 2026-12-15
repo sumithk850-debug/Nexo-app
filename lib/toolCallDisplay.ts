@@ -31,7 +31,7 @@ export function getActionStatusLabel(phase: ActionPhase): string {
   if (phase === "succeeded") return "verified";
   if (phase === "failed") return "failed";
   if (phase === "cancelled") return "cancelled";
-  if (phase === "needs_approval") return "approval required";
+  if (phase === "needs_approval") return "waiting for chat reply";
   if (phase === "needs_connection") return "connection required";
   return "planned";
 }
