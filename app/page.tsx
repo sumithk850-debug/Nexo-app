@@ -1176,69 +1176,69 @@ export default function ChatPage() {
     if (!pending || !user || repositoryPushLockRef.current) return;
     repositoryPushLockRef.current = true;
     try {
-    const chatId = await ensureChat();
-    const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: userText };
-    const assistantId = crypto.randomUUID();
-    const initial = decision === "approve"
-      ? "Chat permission received. Rechecking the saved change and pushing the verified feature branch…"
-      : "Okay. The pending repository change is being cancelled. Nothing will be pushed.";
-    setMessages((previous) => [...previous, userMessage, { id: assistantId, role: "assistant", content: initial }]);
-    setInput("");
-    if (chatId) {
-      await saveMessage(chatId, "user", userText);
-    }
-    const savedAssistantId = chatId ? await saveMessage(chatId, "assistant", initial) : undefined;
-    if (decision === "refuse") {
-      cancelledProposalPreparationRef.current.add(pending.messageId);
-      if (pending.proposalId) {
-        await authenticatedFetch("/api/github/proposals", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId }),
-        }).catch(() => null);
+      const chatId = await ensureChat();
+      const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: userText };
+      const assistantId = crypto.randomUUID();
+      const initial = decision === "approve"
+        ? "Chat permission received. Rechecking the saved change and pushing the verified feature branch…"
+        : "Okay. The pending repository change is being cancelled. Nothing will be pushed.";
+      setMessages((previous) => [...previous, userMessage, { id: assistantId, role: "assistant", content: initial }]);
+      setInput("");
+      if (chatId) {
+        await saveMessage(chatId, "user", userText);
       }
-      setPendingApproval({ ...pending, status: "rejected" });
-      const message = "Change cancelled. No files were pushed and no pull request was created.";
-      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
-      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
-      return;
-    }
-    if (!pending.proposalId || !pending.branchName || pending.status !== "pending") {
-      const message = "The change is not ready to push yet. No repository action was performed.";
-      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
-      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
-      return;
-    }
-    setPendingApproval({ ...pending, status: "approving" });
-    try {
-      const response = await authenticatedFetch("/api/github/commit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId, approvalMessage: userText }),
-      });
-      const data = await response.json().catch(() => ({}));
-      const verified = response.ok && data.success === true && typeof data.commitUrl === "string";
-      if (!verified) throw new Error(data.error ?? "GitHub did not confirm the push.");
-      setPendingApproval({ ...pending, status: "approved" });
-      const report = [
-        "### Push completed",
-        `- Repository: ${selectedRepo ?? "Selected GitHub repository"}`,
-        `- Branch: ${data.branch ?? pending.branchName}`,
-        `- Commit: ${data.commitSha ?? "verified"}`,
-        `- Pull request: ${typeof data.prHtmlUrl === "string" ? data.prHtmlUrl : "Branch pushed; GitHub did not return a PR link."}`,
-        `- Commit URL: ${data.commitUrl}`,
-        "",
-        "GitHub confirmed the push. The pull request has not been merged.",
-      ].join("\n");
-      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
-      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "GitHub could not confirm the push.";
-      setPendingApproval({ ...pending, status: "error" });
-      const report = `### Push not completed\n\n${message}\n\nNo successful push was confirmed. Review the repository state before retrying.`;
-      setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
-      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
-    }
+      const savedAssistantId = chatId ? await saveMessage(chatId, "assistant", initial) : undefined;
+      if (decision === "refuse") {
+        cancelledProposalPreparationRef.current.add(pending.messageId);
+        if (pending.proposalId) {
+          await authenticatedFetch("/api/github/proposals", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId }),
+          }).catch(() => null);
+        }
+        setPendingApproval({ ...pending, status: "rejected" });
+        const message = "Change cancelled. No files were pushed and no pull request was created.";
+        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
+        if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
+        return;
+      }
+      if (!pending.proposalId || !pending.branchName || pending.status !== "pending") {
+        const message = "The change is not ready to push yet. No repository action was performed.";
+        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
+        if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
+        return;
+      }
+      setPendingApproval({ ...pending, status: "approving" });
+      try {
+        const response = await authenticatedFetch("/api/github/commit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.id, proposalId: pending.proposalId, approvalMessage: userText }),
+        });
+        const data = await response.json().catch(() => ({}));
+        const verified = response.ok && data.success === true && typeof data.commitUrl === "string";
+        if (!verified) throw new Error(data.error ?? "GitHub did not confirm the push.");
+        setPendingApproval({ ...pending, status: "approved" });
+        const report = [
+          "### Push completed",
+          `- Repository: ${selectedRepo ?? "Selected GitHub repository"}`,
+          `- Branch: ${data.branch ?? pending.branchName}`,
+          `- Commit: ${data.commitSha ?? "verified"}`,
+          `- Pull request: ${typeof data.prHtmlUrl === "string" ? data.prHtmlUrl : "Branch pushed; GitHub did not return a PR link."}`,
+          `- Commit URL: ${data.commitUrl}`,
+          "",
+          "GitHub confirmed the push. The pull request has not been merged.",
+        ].join("\n");
+        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
+        if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "GitHub could not confirm the push.";
+        setPendingApproval({ ...pending, status: "error" });
+        const report = `### Push not completed\n\n${message}\n\nNo successful push was confirmed. Review the repository state before retrying.`;
+        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
+        if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
+      }
     } finally {
       repositoryPushLockRef.current = false;
     }
