@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
 import { getGitHubMcpToolDefinitions, callGitHubMcpTool } from "@/lib/githubMcp.server";
-import { isMcpWriteToolName } from "@/lib/githubMcpSchema";
+import { isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "@/lib/githubMcpSchema";
 import { validateToolCall } from "@/lib/toolCallGuard";
 
 export interface PendingGitHubMcpWriteApproval {
@@ -86,7 +86,7 @@ function approvalSummary(toolName: string, repo: string, args: Record<string, un
 }
 
 export async function createGitHubMcpWriteApproval(userId: string, toolName: string, rawArgs: Record<string, unknown>) {
-  if (!isMcpWriteToolName(toolName)) throw new Error("This GitHub MCP tool is not classified as a write operation.");
+  if (!isMcpWriteToolName(toolName) || !isSupportedGitHubMcpWriteToolName(toolName)) throw new Error("This GitHub MCP write tool is not allow-listed.");
   const definitions = await getGitHubMcpToolDefinitions(userId);
   const definition = definitions.find((item) => item.name === toolName);
   if (!definition) throw new Error("This GitHub MCP write tool is not available for the connected account.");
@@ -199,7 +199,7 @@ export async function executeApprovedGitHubMcpWrite(input: {
   }
   const definitions = await getGitHubMcpToolDefinitions(input.userId);
   const definition = definitions.find((item) => item.name === row.tool_name);
-  if (!definition || !isMcpWriteToolName(row.tool_name)) throw new Error("The approved GitHub tool is no longer available.");
+  if (!definition || !isMcpWriteToolName(row.tool_name) || !isSupportedGitHubMcpWriteToolName(row.tool_name)) throw new Error("The approved GitHub tool is no longer available.");
   const validation = validateToolCall(definition, row.arguments);
   if (!validation.valid) throw new Error("The approved GitHub action no longer passes schema validation.");
   validateWriteTarget(row.tool_name, validation.args, row.repo_full_name);
