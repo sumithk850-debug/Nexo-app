@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   const verified = await requireVerifiedUser(req, body.userId);
   if (verified.response) return verified.response;
   const mode = body.mode ?? "pr";
-  if (mode !== "direct" && mode !== "pr") return json({ error: "Unsupported commit mode." }, 400);
+  if (mode !== "pr") return json({ error: "Repository pushes must target an isolated feature branch and pull request." }, 400);
   if (mode === "pr" && (!body.branchName || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,98}$/.test(body.branchName))) return json({ error: "Provide a valid pull request branch." }, 400);
 
   const files: ProposalFile[] = [];
