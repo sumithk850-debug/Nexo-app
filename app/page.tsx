@@ -1170,7 +1170,7 @@ export default function ChatPage() {
     if (!pending.proposalId || !pending.branchName || pending.status !== "pending") {
       const message = "The change is not ready to push yet. No repository action was performed.";
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: message } : item));
-      if (chatId) await updateSavedMessage(chatId, assistantId, message);
+      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, message);
       return;
     }
     setPendingApproval({ ...pending, status: "approving" });
@@ -1201,7 +1201,7 @@ export default function ChatPage() {
       setPendingApproval({ ...pending, status: "error" });
       const report = `### Push not completed\n\n${message}\n\nNo successful push was confirmed. Review the repository state before retrying.`;
       setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: report } : item));
-      if (chatId) await updateSavedMessage(chatId, assistantId, report);
+      if (chatId && savedAssistantId) await updateSavedMessage(chatId, savedAssistantId, report);
     }
   }
 
@@ -2299,7 +2299,7 @@ export default function ChatPage() {
 
     const nextMessages = [...messages, userMsg];
     const conversationForApi = [...messages, { ...userMsg, content: enrichedPrompt }];
-    if (!pendingApproval) setPendingApproval(null);
+    if (!pendingApproval || pendingApproval.status !== "pending") setPendingApproval(null);
 
     // Do not fabricate a frontend “I will read this” reply. The selected model
     // receives prepared attachment context and produces its own acknowledgement.
