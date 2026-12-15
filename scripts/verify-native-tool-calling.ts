@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 const tools = readFileSync("lib/nativeTools.server.ts", "utf8") + "\n" + readFileSync("lib/nativeToolIntent.ts", "utf8") + "\n" + readFileSync("lib/nativeToolDefinitions.ts", "utf8");
 const route = readFileSync("app/api/chat/route.ts", "utf8");
 const page = readFileSync("app/page.tsx", "utf8");
+const commit = readFileSync("app/api/github/commit/route.ts", "utf8");
 const selector = readFileSync("components/CoderModelSelector.tsx", "utf8");
 const providers = readFileSync("lib/coderModels.ts", "utf8");
 const display = readFileSync("lib/toolCallDisplay.ts", "utf8");
