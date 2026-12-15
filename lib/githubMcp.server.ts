@@ -5,7 +5,8 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { mapMcpToolDefinition, originalMcpToolName } from "@/lib/githubMcpSchema";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
-import { validateToolCall } from "@/lib/toolCallGuard";\nimport { isMcpWriteToolName } from "@/lib/githubMcpSchema";
+import { validateToolCall } from "@/lib/toolCallGuard";
+import { isMcpWriteToolName } from "@/lib/githubMcpSchema";
 
 const ENDPOINT = "https://api.githubcopilot.com/mcp/";
 const TOOL_CACHE_TTL_MS = 60_000;
@@ -54,7 +55,6 @@ async function withClient<T>(
       headers: {
         Authorization: `Bearer ${token}`,
         "X-MCP-Toolsets": "all",
-        "X-MCP-Readonly": "true",
         "X-MCP-Lockdown": "true",
       },
       signal: request.signal,
@@ -104,8 +104,11 @@ export async function getGitHubMcpToolDefinitions(userId: string): Promise<Nativ
 }
 
 export async function callGitHubMcpTool(
-  userId: string, exposedName: string, args: Record<string, unknown>, signal?: AbortSignal,
+  userId: string, exposedName: string, args: Record<string, unknown>, signal?: AbortSignal, approvedWrite = false,
 ): Promise<unknown> {
+  if (isMcpWriteToolName(exposedName) && !approvedWrite) {
+    throw new Error("GitHub MCP write tools require a separate, verified chat approval.");
+  }
   const originalName = originalMcpToolName(exposedName);
   if (!originalName) throw new Error("This GitHub MCP tool name is invalid.");
   let callArgs: Record<string, unknown> = args;
