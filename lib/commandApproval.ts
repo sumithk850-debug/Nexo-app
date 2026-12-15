@@ -33,6 +33,7 @@ export function classifyApprovalReply(text: unknown): ApprovalReply {
   // A question ("can you run it?") is not permission.
   if (/\?\s*$/.test(value)) return "unclear";
   if (value.length <= MAX_WEAK_CHARS && WEAK.test(value)) return "approve";
+  if (PUSH_PERMISSION.test(value)) return "approve";
   const strong = STRONG.exec(value);
   if (!strong) return "unclear";
   // "not approved", "I haven't confirmed": the permission words are there, the permission is not.
