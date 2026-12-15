@@ -825,6 +825,8 @@ export default function ChatPage() {
       return;
     }
     void prepareRepositoryProposal(lastAssistantMsg.id, parsed.fileActions, parsed.commitMessage || "");
+  // The helper is declared in this component and reads the current verified connection state.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, isStreaming, user?.id, githubIntegrationEnabled, selectedRepo]);
 
   async function loadChats(sid: string) {
