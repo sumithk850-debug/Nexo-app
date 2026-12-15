@@ -51,6 +51,8 @@ assert.equal(isMcpWriteToolName("github_mcp_create_issue"), true);
 assert.equal(isMcpWriteToolName("github_mcp_merge_pull_request"), true);
 assert.equal(isMcpWriteToolName("github_mcp_unclassified_future_tool"), true, "unknown MCP tools fail closed as writes");
 assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_push_files"), true);
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_create_branch"), true);
+assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_issue_write"), true);
 assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_merge_pull_request"), true);
 assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_delete_repository"), false, "repository-level destructive tools are not exposed");
 assert.equal(isSupportedGitHubMcpWriteToolName("github_mcp_create_secret"), false, "secret-management tools are not exposed");
