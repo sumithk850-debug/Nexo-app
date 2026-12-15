@@ -105,27 +105,21 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid commit request." }, 400);
   }
 
-  let { userId, files, commitMessage, mode = "direct", branchName, proposalId } = requestBody as {
+  const { userId, proposalId, approvalMessage } = requestBody as {
     userId?: string;
-    files?: CommitFile[];
-    commitMessage?: string;
-    mode?: "direct" | "pr";
-    branchName?: string;
     proposalId?: string;
     approvalMessage?: string;
   };
+  let files: CommitFile[] = [];
+  let commitMessage = "";
+  let mode: "pr" = "pr";
+  let branchName: string | undefined;
 
   if (!userId || !proposalId || !/^[0-9a-f-]{36}$/i.test(proposalId)) {
     return json({ error: "A valid prepared repository proposal is required before pushing." }, 403);
   }
-  if (classifyApprovalReply((requestBody as { approvalMessage?: unknown }).approvalMessage) !== "approve") {
+  if (classifyApprovalReply(approvalMessage) !== "approve") {
     return json({ error: "A clear approval in the chat is required before pushing. No repository changes were made." }, 403);
-  }
-  if (mode !== "direct" && mode !== "pr") {
-    return json({ error: "Unsupported commit mode." }, 400);
-  }
-  if (mode === "pr" && (!branchName || !isSafeBranchName(branchName))) {
-    return json({ error: "Provide a valid branch name for a pull request." }, 400);
   }
 
   const verified = await requireVerifiedUser(req, userId);
