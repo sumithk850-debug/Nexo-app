@@ -135,6 +135,14 @@ export function MissionControlHeader({
     statusDot = "bg-emerald-400";
   }
 
+  const hasMissionWork = Boolean(
+    needsAttention || waitingForApproval || applyingApprovedChange || attachmentState ||
+    searching || actions.length || runningTool ||
+    toolEvents.some((event) => event.operation !== "narration")
+  );
+  // Mission Control is reserved for actual tool/approval/attachment missions, not ordinary chat generation.
+  if (!hasMissionWork) return null;
+
   const activeSignals = Number(Boolean(searching)) + actions.length + Number(Boolean(attachmentState));
   const displayedModel = activeModelLabel ?? (isCoderMode ? "Coder Agent" : selectedModel);
   const Icon = StatusIcon;

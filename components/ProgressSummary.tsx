@@ -114,7 +114,11 @@ export function ProgressSummary({ progress, streaming, actionEvents = NO_EVENTS 
     if (list) list.scrollTop = list.scrollHeight;
   }, [open, streaming, stepCount, progress.steps]);
 
-  if (stepCount === 0 && !progress.headline && !progress.thoughtSummary && actionEvents.length === 0) return null;
+  const meaningfulStepCount = progress.steps.filter((step) =>
+    !["send", "plan", "read", "context", "connect", "answer"].includes(step.key)
+  ).length;
+  // Do not surface a status chip for routine chat setup or model-generated filler.
+  if (meaningfulStepCount === 0 && actionEvents.length === 0) return null;
 
   return (
     <>

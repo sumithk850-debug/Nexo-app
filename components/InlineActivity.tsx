@@ -59,8 +59,8 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
 }
 
 /**
- * The chat's live activity block: "Worked for 4m 12s", a vertical timeline of narration lines, grouped command / read /
- * search cards, and an honest outcome. It fills in while the answer is still being worked on and stays with the message.
+ * Compact chat-native activity: narration stays in the conversation, while verified work details are expandable.
+ * The timeline is collapsed by default so it never overwhelms a normal chat reply.
  */
 export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }: { progress?: MessageProgress; actionEvents?: readonly ActionEvent[]; streaming: boolean }) {
   const lang = progress?.lang ?? "en";
@@ -77,11 +77,19 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
 
   const rows = useMemo(() => buildActivityRows(progress, actionEvents, { thinking: ui.thought }), [progress, actionEvents, ui.thought]);
   const items = useMemo(() => groupActivityRows(rows), [rows]);
-  if (rows.length === 0) return null;
+  // Routine transport/setup steps are not useful progress for a simple greeting or one-line chat.
+  // Keep the existing progress engine, but surface activity only when real work or user-facing narration exists.
+  const meaningfulRows = rows.filter((row) =>
+    row.kind !== "thinking" && row.kind !== "note" &&
+    !/^(reading your message|loading your preferences and notes|connecting to the model|writing the answer|sending your request|planning the task|ඔබේ පණිවිඩය කියවමින්|ඔබේ මතකය සහ සටහන් ගනිමින්|මොඩල් එකට සම්බන්ධ වෙමින්|පිළිතුර ලියමින්|ඔබේ ඉල්ලීම යවමින්|කාර්යය සැලසුම් කරමින්)$/i.test(row.title.trim())
+  );
+  const hasMeaningfulActivity = meaningfulRows.length > 0 || actionEvents.length > 0;
+  if (rows.length === 0 || !hasMeaningfulActivity) return null;
 
   const outcome = timelineOutcome(rows, streaming);
   const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
-  const open = override ?? (streaming || items.length <= 8 || outcome === "issues");
+  // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
+  const open = override ?? outcome === "issues";
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
 
   return (
@@ -101,7 +109,7 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
           {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.workingFor : ui.workedFor} {elapsed}</span>
+          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.working : ui.workedFor} {elapsed}</span>
           {current && <span className="block truncate text-xs leading-4 text-ink-faint">{current.title}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
