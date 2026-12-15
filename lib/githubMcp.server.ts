@@ -72,7 +72,7 @@ async function withClient<T>(
   }
 }
 
-/** Discover every toolset exposed by GitHub's official remote MCP server, with server-enforced read-only mode. */
+/** Discover every toolset exposed by GitHub's official remote MCP server; writes are gated by KYVORIX approval. */
 export async function getGitHubMcpToolDefinitions(userId: string): Promise<NativeToolDefinition[]> {
   const { repository, token } = await githubCredential(userId);
   const tokenFingerprint = createHash("sha256").update(token).digest("hex").slice(0, 16);
