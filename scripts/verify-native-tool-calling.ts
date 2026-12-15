@@ -91,7 +91,9 @@ assert.ok(display.includes("Tool call · "), "Tool activity must use the readabl
 assert.ok(!display.includes("call-tool ("), "Tool activity titles must not look like code");
 assert.ok(route.includes("requestedLockedCoderModel") && route.includes("coder_model_locked"), "Paid Craft V3/V4 server lock must remain active");
 assert.ok(route.includes("requireVerifiedUser"), "Protected integration access must require verified auth");
-assert.ok(page.includes("proposalId: proposalData.proposalId"), "GitHub writes must keep the explicit proposal approval flow");
+assert.ok(page.includes("proposalId: data.proposalId") && page.includes("approvalMessage: userText") && page.includes("classifyApprovalReply(text)"), "GitHub writes must use server-verified chat permission for the exact prepared proposal");
+assert.ok(!page.includes("ApprovalCard") && !page.includes("handleApproveChanges"), "The Human Approval Card workflow must be removed from chat");
+assert.ok(commit.includes("classifyApprovalReply") && commit.includes("A clear approval in the chat"), "The server must reject GitHub pushes without a clear chat approval");
 assert.ok(selector.includes("Craft V3 & V4 are locked"), "Paid Craft upgrade notice must remain visible");
 assert.ok(page.includes("craftV5Available={Boolean(craftV5Trial)}"), "Craft V5 must remain visible after its launch window");
 assert.ok(page.includes("if (coderModel === \"craft-v5\" && !data.trial)"), "Only never-activated Craft V5 accounts should fall back to Lite");
