@@ -62,7 +62,7 @@ export function finishLiveToolCall(input: {
   if (!emit || !call) return;
   try {
     if (input.needsApproval) {
-      safeEmit(emit, transitionAction(call.event, "needs_approval", { phase: "needs_approval", summary: input.summary, ...(input.details ? { details: input.details } : {}) }));
+      safeEmit(emit, transitionAction(call.event, "queued", { phase: "queued", summary: "Ready for your chat reply: " + input.summary, ...(input.details ? { details: input.details } : {}) }));
       return;
     }
     if (input.failed) {
