@@ -303,7 +303,7 @@ export async function POST(req: NextRequest) {
   }
   const defaultBranch = repositoryData.default_branch;
   if (!defaultBranch) return json({ error: "GitHub did not provide a default branch for this repository." }, 400);
-  if (mode === "pr" && branchName === defaultBranch) {
+  if (branchName === defaultBranch) {
     return json({ error: "A pull request branch must be different from the repository default branch." }, 400);
   }
   if (repositoryData.permissions?.push !== true) {
