@@ -13,7 +13,7 @@ for (const model of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "cr
 }
 assert.ok(capabilities.includes("supportsToolCalling: true"));
 assert.ok(native.includes("server stores the exact arguments") && native.includes("Never render or wait for a Human Approval Card"));
-assert.ok(protocol.includes("Craft file format consumed by KYVORIX"));
+assert.ok(protocol.includes("Use the Craft file-action format only as a fallback") && protocol.includes("A clear yes in chat authorizes only the exact prepared push"));
 assert.ok(protocol.includes("clear reply in the chat") && protocol.includes("Never render or request a Human Approval Card"));
 assert.ok(install.includes("readFile(join(process.cwd(), TEMPLATE_FILE)"));
 assert.ok(!install.includes("TEMPLATE_REPOSITORY"));
