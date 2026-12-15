@@ -11,7 +11,7 @@ const REFUSAL = /\b(?:no|nope|nah|don'?t|do not|dont|stop|cancel|abort|never|wai
 
 /** Clear statements of permission. Accepted in a longer message. */
 const STRONG = /\b(?:approved?|go ahead|do it|run it|proceed|confirmed?|permission granted|i (?:give|grant) (?:you )?(?:permission|approval|access)|you (?:have|got) (?:my )?(?:permission|approval))\b|අවසරය? (?:ලබා )?දෙනවා|අවසරය? (?:ලබා )?දෙන්න|අවසරය? තියෙනවා|අනුමත|ඉදිරියට|run කරන්න|රන් කරන්න|push කරන්න|පුෂ් කරන්න/i;
-const PUSH_PERMISSION = /\b(?:yes|yep|yeah|ok|okay|sure)[, ]+(?:please )?(?:push|commit)(?: (?:it|this|the changes))?\b/i;
+const PUSH_PERMISSION = /^\s*(?:yes|yep|yeah|ok|okay|sure)[, ]+(?:please )?(?:push|commit)(?: (?:it|this|the changes))?(?: now)?(?: please)?[.! ]*$/i;
 
 /** Short answers. Only accepted when they are (nearly) the whole message. */
 const PAD = "[\\s.,!~-]*";
