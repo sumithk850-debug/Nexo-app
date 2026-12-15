@@ -50,8 +50,11 @@ function validateWriteTarget(toolName: string, args: Record<string, unknown>, se
     if (/^(main|master)$/i.test(branch.trim())) throw new Error("Direct file writes to main/master are blocked. Create or select a feature branch first.");
   }
   if (/^create_branch$/i.test(original)) {
-    const branch = typeof args.branch_name === "string" ? args.branch_name : "";
+    const branch = typeof args.branch === "string" ? args.branch : "";
     if (!branch || /^(main|master)$/i.test(branch)) throw new Error("Create a named feature branch; main/master cannot be recreated.");
+  }
+  if (/^issue_write$/i.test(original) && args.method !== "create") {
+    throw new Error("The GitHub MCP issue_write tool is limited to issue creation in this workflow; issue updates are not enabled.");
   }
   return targetRepo;
 }
@@ -138,7 +141,7 @@ export async function cancelPendingGitHubMcpWriteApprovals(userId: string): Prom
     .update({ consumed_at: new Date().toISOString() }).eq("user_id", userId).is("consumed_at", null);
 }
 
-async function verifyMergePreconditions(userId: string, args: Record<string, unknown>): Promise<void> {
+async function verifyMergePreconditions(userId: string, args: Record<string, unknown>): Promise<string> {
   const rawNumber = [args.pullNumber, args.pull_number, args.pr_number, args.number].find((value) => typeof value === "number" || typeof value === "string");
   const pullNumber = Number(rawNumber);
   if (!Number.isInteger(pullNumber) || pullNumber < 1) throw new Error("A valid pull request number is required for merge.");
@@ -161,19 +164,23 @@ async function verifyMergePreconditions(userId: string, args: Record<string, unk
   if (!sha) throw new Error("GitHub did not return the pull request head SHA.");
   const [checksResponse, statusesResponse] = await Promise.all([
     fetch(base + "/commits/" + sha + "/check-runs?per_page=100", { headers: { ...headers, Accept: "application/vnd.github+json" }, cache: "no-store", signal: AbortSignal.timeout(12_000) }),
-    fetch(base + "/commits/" + sha + "/status", { headers, cache: "no-store", signal: AbortSignal.timeout(12_000) }),
+    fetch(base + "/commits/" + sha + "/status?per_page=100", { headers, cache: "no-store", signal: AbortSignal.timeout(12_000) }),
   ]);
   if (!checksResponse.ok || !statusesResponse.ok) throw new Error("GitHub checks could not be verified. Merge was blocked.");
   const checks = await checksResponse.json() as { total_count?: number; check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null }> };
-  const statuses = await statusesResponse.json() as { state?: string; statuses?: Array<{ context?: string; state?: string }> };
+  const statuses = await statusesResponse.json() as { state?: string; total_count?: number; statuses?: Array<{ context?: string; state?: string }> };
   if (typeof checks.total_count === "number" && checks.total_count > (checks.check_runs ?? []).length) {
     throw new Error("Not all GitHub check runs could be verified. Merge was blocked.");
+  }
+  if (typeof statuses.total_count === "number" && statuses.total_count > (statuses.statuses ?? []).length) {
+    throw new Error("Not all GitHub commit statuses could be verified. Merge was blocked.");
   }
   const badCheck = (checks.check_runs ?? []).find((check) => check.status !== "completed" || !["success", "neutral", "skipped"].includes(String(check.conclusion)));
   const badStatus = (statuses.statuses ?? []).find((status) => status.state !== "success");
   if (badCheck || badStatus || (statuses.statuses?.length && statuses.state !== "success")) {
     throw new Error("Required GitHub checks are pending or failing. Resolve them before requesting a merge.");
   }
+  return sha;
 }
 
 export async function executeApprovedGitHubMcpWrite(input: {
@@ -203,10 +210,17 @@ export async function executeApprovedGitHubMcpWrite(input: {
   const validation = validateToolCall(definition, row.arguments);
   if (!validation.valid) throw new Error("The approved GitHub action no longer passes schema validation.");
   validateWriteTarget(row.tool_name, validation.args, row.repo_full_name);
-  if (/merge_pull_request/i.test(row.tool_name)) await verifyMergePreconditions(input.userId, validation.args);
+  const executionArgs = { ...validation.args };
+  if (/merge_pull_request/i.test(row.tool_name)) {
+    const expectedHeadSha = await verifyMergePreconditions(input.userId, validation.args);
+    if (!Object.prototype.hasOwnProperty.call(definition.parameters.properties ?? {}, "expectedHeadSha")) {
+      throw new Error("The GitHub MCP merge tool does not support an expected head SHA; merge was blocked.");
+    }
+    executionArgs.expectedHeadSha = expectedHeadSha;
+  }
   const { data: consumed, error: consumeError } = await admin.from("github_mcp_write_approvals")
     .update({ consumed_at: new Date().toISOString() }).eq("id", row.id).eq("user_id", input.userId)
     .is("consumed_at", null).select("id");
   if (consumeError || !Array.isArray(consumed) || consumed.length !== 1) throw new Error("This approval was already consumed. No action was performed.");
-  return await callGitHubMcpTool(input.userId, row.tool_name, validation.args, input.signal, true);
+  return await callGitHubMcpTool(input.userId, row.tool_name, executionArgs, input.signal, true);
 }
