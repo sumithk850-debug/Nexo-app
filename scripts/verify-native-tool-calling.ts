@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 const tools = readFileSync("lib/nativeTools.server.ts", "utf8") + "\n" + readFileSync("lib/nativeToolIntent.ts", "utf8") + "\n" + readFileSync("lib/nativeToolDefinitions.ts", "utf8");
 const route = readFileSync("app/api/chat/route.ts", "utf8");
 const page = readFileSync("app/page.tsx", "utf8");
+const commit = readFileSync("app/api/github/commit/route.ts", "utf8");
 const selector = readFileSync("components/CoderModelSelector.tsx", "utf8");
 const providers = readFileSync("lib/coderModels.ts", "utf8");
 const display = readFileSync("lib/toolCallDisplay.ts", "utf8");
@@ -56,7 +57,7 @@ assert.ok(tools.includes("getWikipediaEnabled"), "Wikipedia tool must respect th
 assert.ok(tools.includes("readPublicPage") && readFileSync("lib/urlReader.server.ts", "utf8").includes("if (!(await isSafeUrl(url)))"), "Web fetching must reuse the SSRF-protected page reader");
 assert.ok(tools.includes("readPublicPage(url, context.signal)") && readFileSync("lib/urlReader.server.ts", "utf8").includes('signal?.addEventListener("abort", abortFromCaller'), "Public page fetches must inherit request cancellation.");
 assert.ok(tools.includes("isReadableWebPageResult(content)"), "Web-fetch failures must not be reported as successful reads");
-assert.ok(tools.includes("valid ? rawArgs : null") && tools.includes("call.validArguments, {"), "Malformed provider arguments must be rejected before execution");
+assert.ok(tools.includes("valid ? normalizedArgs : null") && tools.includes("call.validArguments, {") && tools.includes('typeof rawArgs.input_json === "string"'), "Malformed provider arguments, including Gemini JSON envelopes, must be normalized and rejected before execution when invalid");
 assert.ok(tools.includes('functionCallingConfig: { mode: forced ? "ANY" : "AUTO" }'), "Gemini must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('tool_choice: forced ? "required" : "auto"'), "OpenRouter must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
@@ -91,7 +92,10 @@ assert.ok(display.includes("Tool call · "), "Tool activity must use the readabl
 assert.ok(!display.includes("call-tool ("), "Tool activity titles must not look like code");
 assert.ok(route.includes("requestedLockedCoderModel") && route.includes("coder_model_locked"), "Paid Craft V3/V4 server lock must remain active");
 assert.ok(route.includes("requireVerifiedUser"), "Protected integration access must require verified auth");
-assert.ok(page.includes("proposalId: proposalData.proposalId"), "GitHub writes must keep the explicit proposal approval flow");
+assert.ok(page.includes("proposalId: data.proposalId") && page.includes("approvalMessage: userText") && page.includes("classifyApprovalReply(text)"), "GitHub writes must use server-verified chat permission for the exact prepared proposal");
+assert.ok(!page.includes("ApprovalCard") && !page.includes("handleApproveChanges"), "The Human Approval Card workflow must be removed from chat");
+assert.ok(commit.includes("classifyApprovalReply") && commit.includes("A clear approval in the chat"), "The server must reject GitHub pushes without a clear chat approval");
+assert.ok(page.includes("hasStructuredReview") && route.includes('headed exactly "### AI Diff Review"'), "The client must block push proposals until the AI provides a structured diff review");
 assert.ok(selector.includes("Craft V3 & V4 are locked"), "Paid Craft upgrade notice must remain visible");
 assert.ok(page.includes("craftV5Available={Boolean(craftV5Trial)}"), "Craft V5 must remain visible after its launch window");
 assert.ok(page.includes("if (coderModel === \"craft-v5\" && !data.trial)"), "Only never-activated Craft V5 accounts should fall back to Lite");
@@ -163,8 +167,8 @@ for (const modelId of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8", "
   assert.match(capabilitySource, new RegExp('"' + modelId + '"\\s*:'), `Tool capability must be registered for ${modelId}`);
 }
 assert.match(capabilitySource, /supportsToolCalling: true/, "Shared model capability registry enables tool calling");
-assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /file mutations are prepared as Craft file-action blocks[\s\S]*existing Approval Card workflow/, "All models receive the shared approval-card format");
-assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /Approval Card creates a server-side proposal/, "Native read tools point to the explicit write approval workflow");
+assert.match(readFileSync("app/api/chat/route.ts", "utf8"), /Prefer the connected GitHub MCP toolset[\s\S]*clear yes in a later user turn[\s\S]*Use the Craft file-action format only as a fallback[\s\S]*Never render or request a Human Approval Card/, "All models prefer approved GitHub MCP writes with chat-only proposal fallback");
+assert.match(readFileSync("lib/nativeTools.server.ts", "utf8"), /GitHub MCP writes must first produce the server-side approval summary[\s\S]*clear yes in a later chat turn/, "Native GitHub MCP writes require explicit chat approval");
 
 // Parallel calls of the same tool without ids (or with a repeated id) each get their own id and a matching echoed tool_call.
 const dupMessage = { role: "assistant", content: null, tool_calls: [
@@ -197,7 +201,7 @@ assert.equal(isKnownToolModel("some-new-model"), false);
 assert.equal(getModelToolCapability("some-new-model").maxCalls, 4, "unknown models get the conservative budget");
 assert.equal(getModelToolCapability("craft-v5").maxCalls, 8);
 
-assert.ok(tools.includes("READ_CONCURRENCY") && tools.includes("mapWithConcurrency(runnableCalls, concurrency"), "Independent reads run side by side; command tools stay sequential");
+assert.ok(tools.includes("READ_CONCURRENCY") && tools.includes("mapWithConcurrency(selectedCalls, concurrency") && tools.includes("hasWriteCall"), "Independent reads run side by side; GitHub writes and command tools stay sequential");
 assert.ok(tools.includes("fetchProviderWithRetry") && tools.includes("retry-after"), "Provider calls retry once on 429/5xx");
 assert.ok(tools.includes("geminiContents.push({ role: \"user\", parts: geminiParts })"), "Gemini answers are one turn with N parts");
 console.log("Revision 2 tool-brain checks passed.");

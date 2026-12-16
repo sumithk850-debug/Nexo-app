@@ -39,8 +39,8 @@ export async function POST(req: NextRequest) {
   }
   const verified = await requireVerifiedUser(req, body.userId);
   if (verified.response) return verified.response;
-  const mode = body.mode ?? "direct";
-  if (mode !== "direct" && mode !== "pr") return json({ error: "Unsupported commit mode." }, 400);
+  const mode = body.mode ?? "pr";
+  if (mode !== "pr") return json({ error: "Repository pushes must target an isolated feature branch and pull request." }, 400);
   if (mode === "pr" && (!body.branchName || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,98}$/.test(body.branchName))) return json({ error: "Provide a valid pull request branch." }, 400);
 
   const files: ProposalFile[] = [];
@@ -134,11 +134,30 @@ export async function POST(req: NextRequest) {
     base_commit_sha: baseCommitSha,
     base_tree_sha: baseTreeSha,
     default_branch: repoData.default_branch,
-    commit_message: (typeof body.commitMessage === "string" && body.commitMessage.trim() ? body.commitMessage.trim() : "Approved repository update").slice(0, 500),
+    commit_message: (typeof body.commitMessage === "string" && body.commitMessage.trim() ? body.commitMessage.trim() : "Prepared repository update").slice(0, 500),
     files,
     target_mode: mode,
     target_branch: mode === "pr" ? body.branchName : null,
   }).select("id, expires_at").single();
-  if (error || !data) return json({ error: "The approved proposal could not be saved." }, 500);
+  if (error || !data) return json({ error: "The prepared proposal could not be saved." }, 500);
   return json({ proposalId: data.id, expiresAt: data.expires_at }, 201);
+}
+
+export async function DELETE(req: NextRequest) {
+  const body = await req.json().catch(() => null) as { userId?: string; proposalId?: string } | null;
+  if (!body?.userId || typeof body.proposalId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.proposalId)) {
+    return json({ error: "A valid proposal identifier is required." }, 400);
+  }
+  const verified = await requireVerifiedUser(req, body.userId);
+  if (verified.response) return verified.response;
+  const { data, error } = await db().from("github_write_proposals")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", body.proposalId)
+    .eq("user_id", verified.user.id)
+    .is("consumed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) return json({ error: "The pending proposal could not be cancelled." }, 500);
+  if (!data) return json({ error: "The proposal is expired, already used, or unavailable." }, 409);
+  return json({ cancelled: true });
 }

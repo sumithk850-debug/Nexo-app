@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
-import { mapMcpToolDefinition, originalMcpToolName } from "@/lib/githubMcpSchema";
+import { mapMcpToolDefinition, originalMcpToolName, isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "@/lib/githubMcpSchema";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
 import { validateToolCall } from "@/lib/toolCallGuard";
 
@@ -54,7 +54,6 @@ async function withClient<T>(
       headers: {
         Authorization: `Bearer ${token}`,
         "X-MCP-Toolsets": "all",
-        "X-MCP-Readonly": "true",
         "X-MCP-Lockdown": "true",
       },
       signal: request.signal,
@@ -72,7 +71,7 @@ async function withClient<T>(
   }
 }
 
-/** Discover every toolset exposed by GitHub's official remote MCP server, with server-enforced read-only mode. */
+/** Discover every toolset exposed by GitHub's official remote MCP server; writes are gated by KYVORIX approval. */
 export async function getGitHubMcpToolDefinitions(userId: string): Promise<NativeToolDefinition[]> {
   const { repository, token } = await githubCredential(userId);
   const tokenFingerprint = createHash("sha256").update(token).digest("hex").slice(0, 16);
@@ -87,7 +86,8 @@ export async function getGitHubMcpToolDefinitions(userId: string): Promise<Nativ
       const response = await client.listTools();
       return response.tools.map((tool) => mapMcpToolDefinition({
         name: tool.name, description: tool.description, inputSchema: tool.inputSchema,
-      })).filter((tool): tool is NativeToolDefinition => Boolean(tool));
+      })).filter((tool): tool is NativeToolDefinition => Boolean(tool))
+        .filter((tool) => !isMcpWriteToolName(tool.name) || isSupportedGitHubMcpWriteToolName(tool.name));
     }, 8_000);
     failedDiscoveryCache.delete(key);
     if (toolCache.size >= 100) {
@@ -104,8 +104,11 @@ export async function getGitHubMcpToolDefinitions(userId: string): Promise<Nativ
 }
 
 export async function callGitHubMcpTool(
-  userId: string, exposedName: string, args: Record<string, unknown>, signal?: AbortSignal,
+  userId: string, exposedName: string, args: Record<string, unknown>, signal?: AbortSignal, approvedWrite = false,
 ): Promise<unknown> {
+  if (isMcpWriteToolName(exposedName) && (!approvedWrite || !isSupportedGitHubMcpWriteToolName(exposedName))) {
+    throw new Error("This GitHub MCP write tool is not allow-listed or lacks a separate, verified chat approval.");
+  }
   const originalName = originalMcpToolName(exposedName);
   if (!originalName) throw new Error("This GitHub MCP tool name is invalid.");
   let callArgs: Record<string, unknown> = args;
@@ -134,5 +137,5 @@ export async function callGitHubMcpTool(
     }
     if (result.structuredContent) return { ok: true, result: result.structuredContent };
     return { ok: true, content: textBlocks.slice(0, 20).map((item) => item.slice(0, 8_000)) };
-  });
+  }, isMcpWriteToolName(exposedName) ? 45_000 : 18_000);
 }

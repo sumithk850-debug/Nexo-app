@@ -21,7 +21,6 @@ import type { ActionEvent } from "@/lib/actionEngine";
 import { getActionStatusLabel, getToolCallLabel, latestActionEvents } from "@/lib/toolCallDisplay";
 import type { FileAction, SearchingAction } from "@/lib/craftParser";
 
-type ApprovalState = "pending" | "approving" | "approved" | "rejected" | "error";
 type AttachmentState = "preparing" | "error" | null;
 type PhaseState = "waiting" | "active" | "complete" | "error";
 type Phase = { id: string; label: string; detail: string; state: PhaseState };
@@ -73,7 +72,6 @@ export function RealityDrawer({
   actions,
   searching,
   attachmentState,
-  approvalState,
   modelLabel,
   actionEvents,
   repoFullName,
@@ -85,7 +83,6 @@ export function RealityDrawer({
   actions: FileAction[];
   searching?: SearchingAction | null;
   attachmentState?: AttachmentState;
-  approvalState?: ApprovalState | null;
   modelLabel: string;
   taskSummary?: string | null;
   actionEvents: ActionEvent[];
@@ -95,34 +92,32 @@ export function RealityDrawer({
 }) {
   const [open, setOpen] = useState(false);
   const touchStartY = useRef<number | null>(null);
-  const hasExecution = Boolean(attachmentState || searching || researchProgress || actions.length > 0 || actionEvents.length > 0 || approvalState);
+  const hasExecution = Boolean(attachmentState || searching || researchProgress || actions.length > 0 || actionEvents.length > 0);
 
-  const hasVerification = actionEvents.some((event) => event.verification !== "none" || event.phase === "succeeded") || approvalState === "approved";
-  const hasError = attachmentState === "error" || approvalState === "error" || researchProgress?.stage === "failed" || actionEvents.some((event) => event.phase === "failed" || event.phase === "cancelled");
+  const hasVerification = actionEvents.some((event) => event.verification !== "none" || event.phase === "succeeded");
+  const hasError = attachmentState === "error" || researchProgress?.stage === "failed" || actionEvents.some((event) => event.phase === "failed" || event.phase === "cancelled");
   const latestToolEvents = latestActionEvents(actionEvents).filter((event) => event.operation !== "narration");
   const activeTool = latestToolEvents.find((event) => event.phase === "running" || event.phase === "verifying");
   const track = phases({ streaming, hasExecution, hasVerification, hasError });
   const activeAction = actions[actions.length - 1];
   // The model's one-sentence task summary, when it wrote one, leads the dashboard.
-  const currentLabel = taskSummary?.trim() || (approvalState === "pending"
-    ? "Waiting for your approval"
-    : approvalState === "approving"
-      ? "Applying approved repository change"
-      : researchProgress
-        ? researchProgress.message
-        : searching
-          ? (streaming ? "Gathering research context" : "Research context gathered")
+  const currentLabel = taskSummary?.trim() || (
+    researchProgress
+      ? researchProgress.message
+      : searching
+        ? (streaming ? "Gathering research context" : "Research context gathered")
         : attachmentState === "preparing"
           ? "Preparing attached context"
           : activeAction
             ? actionDescription(activeAction)
             : activeTool
               ? `${getToolCallLabel(activeTool.operation)} · ${getActionStatusLabel(activeTool.phase)}`
-            : hasError
-              ? "Action needs attention"
-              : streaming
-                ? "Preparing the next step"
-                : "Execution complete");
+              : hasError
+                ? "Action needs attention"
+                : streaming
+                  ? "Preparing the next step"
+                  : "Execution complete"
+  );
   const statusLabel = hasError ? "needs attention" : streaming ? "working" : "ready";
 
   useEffect(() => {
@@ -203,7 +198,6 @@ export function RealityDrawer({
 
               {latestToolEvents.length > 0 && <section aria-labelledby="reality-verification-title"><h3 id="reality-verification-title" className="text-[10px] font-semibold text-ink-faint">Tool activity</h3><div className="mt-2 space-y-1.5">{latestToolEvents.slice(-5).map((event) => <div key={event.id} className="flex min-w-0 items-start gap-2 rounded-lg border border-edge bg-void/30 px-2.5 py-2 text-[10px]"><ShieldCheck className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${event.phase === "succeeded" ? "text-emerald-400" : event.phase === "failed" || event.phase === "cancelled" ? "text-rose-400" : "text-cyan"}`} /><span className="min-w-0"><span className="block font-semibold text-ink-muted">{getToolCallLabel(event.operation)}</span><span className="mt-0.5 block truncate text-ink-faint">{getActionStatusLabel(event.phase)} · {event.summary}</span></span></div>)}</div></section>}
 
-              {approvalState && <section aria-labelledby="reality-approval-title"><h3 id="reality-approval-title" className="text-[10px] font-semibold text-ink-faint">Approval status</h3><div className={`mt-2 flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs ${approvalState === "error" ? "border-rose-400/30 bg-rose-400/10 text-rose-200" : approvalState === "approved" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" : "border-amber-300/30 bg-amber-300/10 text-amber-200"}`}><ShieldCheck className="h-4 w-4 shrink-0" /><span>{approvalState === "pending" ? "Approval required — no repository change has been applied yet." : approvalState === "approving" ? "Applying the approved repository change." : approvalState === "approved" ? "Approved change completed." : approvalState === "rejected" ? "Approval declined — no change applied." : "Approved action needs attention."}</span></div></section>}
 
               {repoFullName && <div className="flex items-center gap-2 border-t border-edge/60 pt-3 text-[10px] text-ink-faint"><Github className="h-3.5 w-3.5" /><span className="truncate font-mono">{repoFullName}</span></div>}
             </div>

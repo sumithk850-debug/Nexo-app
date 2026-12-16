@@ -88,14 +88,14 @@ export function ProjectFilesWorkspace({ actions, status }: { actions: FileAction
                 <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-4">
                   <Trash2 className="h-5 w-5 text-rose-300" />
                   <p className="mt-2 text-sm font-semibold text-ink">This file will be deleted</p>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">Review the deletion in the approval card before pushing. The repository is unchanged until you approve.</p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">Review the deletion summary in chat before replying yes. The repository remains unchanged until you give chat permission.</p>
                 </div>
               ) : selected.diffRaw ? (
                 <pre className="overflow-auto rounded-xl border border-edge bg-void p-3 font-mono text-[11px] leading-5 text-ink"><code>{selected.diffRaw}</code></pre>
               ) : selected.newContent ? (
                 <pre className="overflow-auto rounded-xl border border-edge bg-void p-3 font-mono text-[11px] leading-5 text-ink"><code>{selected.newContent}</code></pre>
               ) : (
-                <div className="rounded-xl border border-dashed border-edge p-4 text-xs leading-relaxed text-ink-muted">No file content is attached to this action. Open the approval card for the available details. Do not push until the intended change is clear.</div>
+                <div className="rounded-xl border border-dashed border-edge p-4 text-xs leading-relaxed text-ink-muted">No file content is attached to this action. Check the change summary in chat. Do not push until the intended change is clear.</div>
               )}
             </>
           ) : null}
@@ -104,7 +104,7 @@ export function ProjectFilesWorkspace({ actions, status }: { actions: FileAction
 
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-edge bg-panel-raised/40 px-3 py-2.5 text-[10px] text-ink-faint sm:px-4">
         <span className="flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> Review-only workspace</span>
-        <span className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5 text-cyan" /> Push is controlled from the approval card</span>
+        <span className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5 text-cyan" /> Push is controlled by your chat permission</span>
       </footer>
     </section>
   );

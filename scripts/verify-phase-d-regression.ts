@@ -29,15 +29,20 @@ assert.match(chatRoute, /coder_model_locked/);
 assert.match(chatRoute, /Craft V3 Lite remains available for free users/);
 assert.match(coderSelector, /Craft V3 & V4 are locked/);
 
-// 2. GitHub writes must stay behind a verified, explicit, single-use proposal.
+// 2. GitHub writes must stay behind a verified, explicit, single-use chat-approved proposal.
 // The approved repository base must still match before any commit is written.
 assert.match(page, /\/api\/github\/proposals/);
-assert.match(page, /proposalId: proposalData\.proposalId/);
+assert.match(page, /proposalId: data\.proposalId/);
+assert.match(page, /approvalMessage: userText/);
+assert.match(page, /hasStructuredReview/);
+assert.doesNotMatch(page, /ApprovalCard/);
 assert.match(githubProposals, /requireVerifiedUser/);
 assert.match(githubProposals, /github_write_proposals/);
 assert.match(githubProposals, /base_commit_sha/);
 assert.match(githubProposals, /expires_at/);
 assert.match(githubCommit, /requireVerifiedUser/);
+assert.match(githubCommit, /classifyApprovalReply/);
+assert.match(githubCommit, /proposal\.target_mode !== "pr"/);
 assert.match(githubCommit, /!userId \|\| !proposalId/);
 assert.match(githubCommit, /\.eq\("id", proposalId\)/);
 assert.match(githubCommit, /\.eq\("user_id", verified\.user\.id\)/);

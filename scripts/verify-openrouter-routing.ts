@@ -87,7 +87,7 @@ assert(chatRoute.includes("This Craft model is locked until the Kyvorix Pro plan
 assert(chatRouting.includes('coderModel === "craft-v3-lite"'), "Craft V3 Lite must use its dedicated Coder Agent route");
 assert(chatRoute.includes('activeCoderModel === "craft-v5"'), "Craft V5 selection must remain explicit and server-side");
 assert(chatRoute.includes('const quotaMode: IntelligenceMode = isCoderMode ? "coder"') && chatRoute.includes("CODER_DAILY_TOKEN_LIMIT"), "Craft V5 must use the shared 15,000-token Coder reservation");
-assert(chatPage.includes("proposalId: proposalData.proposalId"), "GitHub writes must continue through the server-approved proposal flow");
+assert(chatPage.includes("setPendingApproval({ messageId, actions, commitMessage, proposalId: data.proposalId, branchName, status: \"pending\" })") && chatPage.includes("approvalMessage: userText"), "GitHub writes must continue through the server-approved chat proposal flow");
 
 {
   const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");

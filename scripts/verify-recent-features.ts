@@ -42,7 +42,9 @@ assert.match(page, /draftScope \? `\$\{draftScope\}:\$\{draftId\}`/);
 // Activity and recovery contracts: displayed entries must be driven by live request state.
 assert.match(page, /<AgentTimeline/);
 assert.match(timeline, /streaming/);
-assert.match(timeline, /approvalState/);
+assert.doesNotMatch(timeline, /approvalState|approvalLabel/);
+assert.doesNotMatch(realityDrawer, /Approval status|approvalState/);
+assert.doesNotMatch(missionControl, /approvalState|waitingForApproval/);
 assert.match(timeline, /attachments/);
 assert.match(timeline, /search/);
 assert.match(timeline, /Execution plan/);

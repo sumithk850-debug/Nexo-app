@@ -1,4 +1,5 @@
 // KYVORIX AI — one metadata contract for every native tool (Revision 2, section 26).
+import { isMcpWriteToolName } from "./githubMcpSchema";
 // A tool is only offered to the model when it is listed here; relevance selection then exposes only the
 // domains the request is about, so unrelated tools (and their prompt cost and risk) never appear.
 // Pure and dependency-free so it can be verified directly.
@@ -50,7 +51,8 @@ export function isCataloguedTool(name: string): boolean {
 export function catalogEntry(name: string): ToolCatalogEntry | null {
   if (Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return TOOL_CATALOG[name];
   if (/^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name)) {
-    return { version: 1, domain: "github", tags: ["github", "mcp", "repository"], risk: "read_only", connection: "github", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["ok"] };
+    const write = isMcpWriteToolName(name);
+    return { version: 1, domain: "github", tags: ["github", "mcp", "repository", ...(write ? ["write"] : ["read"])], risk: write ? "approval_required" : "read_only", connection: "github", timeoutMs: write ? 30_000 : 20_000, concurrencyGroup: write ? "command" : "read", idempotent: !write, evidence: ["ok"] };
   }
   return null;
 }

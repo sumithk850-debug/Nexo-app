@@ -10,7 +10,8 @@ export type ApprovalReply = "approve" | "refuse" | "unclear";
 const REFUSAL = /\b(?:no|nope|nah|don'?t|do not|dont|stop|cancel|abort|never|wait|hold on|not yet|later)\b|එපා|නැහැ|නෑ|නවත්වන්න|නවත්තන්න|ටිකක් ඉන්න|අවසර නැ/i;
 
 /** Clear statements of permission. Accepted in a longer message. */
-const STRONG = /\b(?:approved?|go ahead|do it|run it|proceed|confirmed?|permission granted|i (?:give|grant) (?:you )?(?:permission|approval|access)|you (?:have|got) (?:my )?(?:permission|approval))\b|අවසරය? (?:ලබා )?දෙනවා|අවසරය? තියෙනවා|අනුමත|ඉදිරියට|run කරන්න|රන් කරන්න|push කරන්න|පුෂ් කරන්න/i;
+const STRONG = /\b(?:approved?|go ahead|do it|run it|proceed|confirmed?|permission granted|i (?:give|grant) (?:you )?(?:permission|approval|access)|you (?:have|got) (?:my )?(?:permission|approval))\b|අවසරය? (?:ලබා )?දෙනවා|අවසරය? (?:ලබා )?දෙන්න|අවසරය? තියෙනවා|අනුමත|ඉදිරියට|run කරන්න|රන් කරන්න|push කරන්න|පුෂ් කරන්න/i;
+const PUSH_PERMISSION = /^\s*(?:yes|yep|yeah|ok|okay|sure)[, ]+(?:please )?(?:push|commit)(?: (?:it|this|the changes))?(?: now)?(?: please)?[.! ]*$/i;
 
 /** Short answers. Only accepted when they are (nearly) the whole message. */
 const PAD = "[\\s.,!~-]*";
@@ -33,6 +34,7 @@ export function classifyApprovalReply(text: unknown): ApprovalReply {
   // A question ("can you run it?") is not permission.
   if (/\?\s*$/.test(value)) return "unclear";
   if (value.length <= MAX_WEAK_CHARS && WEAK.test(value)) return "approve";
+  if (PUSH_PERMISSION.test(value)) return "approve";
   const strong = STRONG.exec(value);
   if (!strong) return "unclear";
   // "not approved", "I haven't confirmed": the permission words are there, the permission is not.

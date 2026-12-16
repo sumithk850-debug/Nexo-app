@@ -98,7 +98,7 @@ assert.match(context, /VERIFIED WRITE ACCESS/, "Verified write access is exposed
 assert.match(context, /READ-ONLY ACCESS/, "Read-only connections are not described as writable");
 assert.match(context, /existing proposal workflow/, "The model is directed to the existing user-approved write workflow");
 assert.match(read("app/api/chat/route.ts"), /GITHUB_REPOSITORY_EXECUTION_PROTOCOL/, "Every model receives the shared GitHub write protocol");
-assert.ok(read("app/api/chat/route.ts").includes("do not commit/push until the user approves that exact card"), "The model must preserve proposal approval");
+assert.ok(read("app/api/chat/route.ts").includes("clear reply in the chat") && read("app/api/chat/route.ts").includes("Never wait for or render a Human Approval Card"), "The model must request push permission only in normal chat text");
 assert.match(native, /isRepositoryQuestion\(latest\)/, "Repository questions (including Sinhala) reach the repository tools");
 assert.match(native, /\[\\u0D80-\\u0DFF\]\/\.test\(value\) && isRepositoryQuestion\(value\)/);
 

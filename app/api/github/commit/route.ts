@@ -9,6 +9,7 @@ import {
   resolveGithubOAuthToken,
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { classifyApprovalReply } from "@/lib/commandApproval";
 
 export const runtime = "nodejs";
 
@@ -92,8 +93,8 @@ function isSafeBranchName(branchName: string): boolean {
 /**
  * POST /api/github/commit
  *
- * This endpoint is reachable only after the user approves the repository change
- * proposal in the client. It uses a verified server-held per-user credential
+ * This endpoint accepts only a clear approval reply supplied from the user's chat.
+ * It uses a verified server-held per-user credential
  * (an installed GitHub App when available, otherwise the user's OAuth token),
  * never a browser-supplied token, and makes one atomic multi-file commit using
  * GitHub's Git Data API.
@@ -104,23 +105,20 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid commit request." }, 400);
   }
 
-  let { userId, files, commitMessage, mode = "direct", branchName, proposalId } = requestBody as {
+  const { userId, proposalId, approvalMessage } = requestBody as {
     userId?: string;
-    files?: CommitFile[];
-    commitMessage?: string;
-    mode?: "direct" | "pr";
-    branchName?: string;
     proposalId?: string;
+    approvalMessage?: string;
   };
+  let files: CommitFile[] = [];
+  let commitMessage = "";
+  let branchName: string | undefined;
 
   if (!userId || !proposalId || !/^[0-9a-f-]{36}$/i.test(proposalId)) {
-    return json({ error: "A valid server-approved repository proposal is required before committing." }, 403);
+    return json({ error: "A valid prepared repository proposal is required before pushing." }, 403);
   }
-  if (mode !== "direct" && mode !== "pr") {
-    return json({ error: "Unsupported commit mode." }, 400);
-  }
-  if (mode === "pr" && (!branchName || !isSafeBranchName(branchName))) {
-    return json({ error: "Provide a valid branch name for a pull request." }, 400);
+  if (classifyApprovalReply(approvalMessage) !== "approve") {
+    return json({ error: "A clear approval in the chat is required before pushing. No repository changes were made." }, 403);
   }
 
   const verified = await requireVerifiedUser(req, userId);
@@ -134,15 +132,17 @@ export async function POST(req: NextRequest) {
     .eq("user_id", verified.user.id)
     .maybeSingle();
   if (proposalError || !proposal || proposal.consumed_at || new Date(proposal.expires_at).getTime() <= Date.now()) {
-    return json({ error: "This repository approval has expired or was already used. Review the change again." }, 409);
+    return json({ error: "This repository proposal has expired or was already used. Prepare the change again." }, 409);
+  }
+  if (proposal.target_mode !== "pr" || typeof proposal.target_branch !== "string" || !isSafeBranchName(proposal.target_branch)) {
+    return json({ error: "Repository pushes must use the verified feature-branch pull-request workflow. No files were pushed." }, 409);
   }
   if (!Array.isArray(proposal.files)) {
-    return json({ error: "The server-approved repository proposal is invalid." }, 409);
+    return json({ error: "The prepared repository proposal is invalid." }, 409);
   }
   files = proposal.files as CommitFile[];
   commitMessage = proposal.commit_message;
-  mode = proposal.target_mode as "direct" | "pr";
-  branchName = proposal.target_branch ?? undefined;
+  branchName = proposal.target_branch;
   const approvedRepo = proposal.repo_full_name;
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES_PER_COMMIT) {
     return json({ error: `Provide between 1 and ${MAX_FILES_PER_COMMIT} files to commit.` }, 400);
@@ -303,7 +303,7 @@ export async function POST(req: NextRequest) {
   }
   const defaultBranch = repositoryData.default_branch;
   if (!defaultBranch) return json({ error: "GitHub did not provide a default branch for this repository." }, 400);
-  if (mode === "pr" && branchName === defaultBranch) {
+  if (branchName === defaultBranch) {
     return json({ error: "A pull request branch must be different from the repository default branch." }, 400);
   }
   if (repositoryData.permissions?.push !== true) {
@@ -413,46 +413,34 @@ export async function POST(req: NextRequest) {
   const newCommit = JSON.parse(newCommitResponse.text) as { sha?: string };
   if (!newCommit.sha) return json({ error: "GitHub did not return the approved commit." }, 400);
 
-  let targetBranch = defaultBranch;
+  const targetBranch = branchName!;
   let prHtmlUrl: string | null = null;
   let prWarning: string | null = null;
 
-  if (mode === "pr") {
-    targetBranch = branchName!;
-    const newRefResponse = await githubRequest(api("git/refs"), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: newCommit.sha }),
-    });
-    if (!newRefResponse.response.ok) {
-      return json({ error: `GitHub could not create the pull-request branch, so no changes were applied. The approval is still valid, so you can try again: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
-    }
+  const newRefResponse = await githubRequest(api("git/refs"), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: newCommit.sha }),
+  });
+  if (!newRefResponse.response.ok) {
+    return json({ error: `GitHub could not create the pull-request branch, so no changes were applied. The proposal remains available for a safe retry: ${safeGitHubMessage(newRefResponse.text)}` }, 409);
+  }
 
-    const pullRequestResponse = await githubRequest(api("pulls"), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        title: message,
-        head: targetBranch,
-        base: defaultBranch,
-        body: "This pull request was created from an approved Kyvorix repository change. Please review before merging.",
-      }),
-    });
-    if (pullRequestResponse.response.ok) {
-      const pullRequest = JSON.parse(pullRequestResponse.text) as { html_url?: string };
-      prHtmlUrl = pullRequest.html_url ?? null;
-    } else {
-      prWarning = `The branch was created, but GitHub could not open the pull request: ${safeGitHubMessage(pullRequestResponse.text)}`;
-    }
+  const pullRequestResponse = await githubRequest(api("pulls"), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      title: message,
+      head: targetBranch,
+      base: defaultBranch,
+      body: "This pull request was created from a chat-approved KYVORIX repository change. Please review before merging.",
+    }),
+  });
+  if (pullRequestResponse.response.ok) {
+    const pullRequest = JSON.parse(pullRequestResponse.text) as { html_url?: string };
+    prHtmlUrl = pullRequest.html_url ?? null;
   } else {
-    const updateRefResponse = await githubRequest(api(`git/refs/heads/${encodedDefaultBranch}`), {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ sha: newCommit.sha, force: false }),
-    });
-    if (!updateRefResponse.response.ok) {
-      return json({ error: `GitHub could not update ${defaultBranch}, so no changes were applied. If the branch moved, review the change again; otherwise you can try again: ${safeGitHubMessage(updateRefResponse.text)}` }, 409);
-    }
+    prWarning = `The feature branch was pushed, but GitHub could not open the pull request: ${safeGitHubMessage(pullRequestResponse.text)}`;
   }
 
   const { error: consumeError } = await supabase
@@ -475,6 +463,6 @@ export async function POST(req: NextRequest) {
     branch: targetBranch,
     prHtmlUrl,
     prWarning,
-    mode,
+    mode: "pr",
   });
 }

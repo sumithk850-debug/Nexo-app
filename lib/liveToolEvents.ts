@@ -54,12 +54,17 @@ export function finishLiveToolCall(input: {
   emit: LiveEmit | undefined;
   call: LiveToolCall | null;
   failed: boolean;
+  needsApproval?: boolean;
   summary: string;
   details?: Record<string, string | number | boolean | null>;
 }): void {
   const { emit, call } = input;
   if (!emit || !call) return;
   try {
+    if (input.needsApproval) {
+      safeEmit(emit, transitionAction(call.event, "needs_approval", { phase: "needs_approval", summary: "Waiting for your chat reply: " + input.summary, ...(input.details ? { details: input.details } : {}) }));
+      return;
+    }
     if (input.failed) {
       safeEmit(emit, transitionAction(call.event, "failed", { phase: "failed", summary: input.summary, verification: "none", ...(input.details ? { details: input.details } : {}) }));
       return;
