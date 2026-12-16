@@ -2381,7 +2381,8 @@ export default function ChatPage() {
     }
 
     progressSeededRef.current = assistantId;
-    const webResearchToken = text && attachedFiles.length === 0 ? await runWebResearch(text, controller.signal, assistantId) : null;
+    // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
+    const webResearchToken = null;
     const nativeToolToken = text ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken)) : null;
     await streamResponse(chatId, conversationForApi, assistantId, undefined, prepared.imagePayloads, controller, initialAssistantContent, 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
   }
@@ -2539,7 +2540,8 @@ export default function ChatPage() {
     }
 
     progressSeededRef.current = assistantId;
-    const webResearchToken = await runWebResearch(text, controller.signal, assistantId);
+    // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
+    const webResearchToken = null;
     const nativeToolToken = await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));
     await streamResponse(chatId, nextMessages, assistantId, undefined, undefined, controller, "", 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
   }

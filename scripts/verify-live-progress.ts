@@ -557,7 +557,7 @@ async function main() {
     assert.match(page, /withoutLocalSendStep\(previous\)/, "A refused request must clear the sending placeholder");
     assert.match(page, /progressSeededRef\.current = assistantId;/, "Send flows must keep their browser-side steps");
     assert.equal((page.match(/progressSeededRef\.current = assistantId;/g) ?? []).length, 2, "Both send flows must seed the summary");
-    assert.match(page, /runWebResearch\(text, controller\.signal, assistantId\)/);
+    assert.match(page, /Web research is now selected by the model through the native tool catalog/);
     assert.match(page, /progressStatusForPhase\(incoming\.phase\)/, "Tool events from /api/native-tools must become steps");
     assert.match(page, /clearTimeout\(umbrellaTimer\)/, "The tool-preparation timer must never leak");
     assert.match(bubble, /<InlineActivity/, "The reply shows its live activity inline");

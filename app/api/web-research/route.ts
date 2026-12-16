@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { searchAndReadWithTavily } from "@/lib/tavily.server";
-import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { signWebResearchContext } from "@/lib/webResearchSignature.server";
 
 export const runtime = "nodejs";
@@ -18,9 +17,6 @@ export async function POST(request: NextRequest) {
 
     const verified = await requireVerifiedUser(request, userId);
     if (verified.response) return verified.response;
-    if (!shouldUseWebResearchIntent(query)) {
-      return Response.json({ error: "This message does not need a web research run." }, { status: 400 });
-    }
     if (!process.env.TAVILY_API_KEY) {
       return Response.json({ error: "Tavily is not configured yet. Add TAVILY_API_KEY in Vercel Environment Variables." }, { status: 503 });
     }

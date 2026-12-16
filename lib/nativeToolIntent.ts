@@ -7,6 +7,11 @@ import { classifyCommandIntent } from "./commandExecutionIntent";
 export function shouldUseNativeTools(text: string): boolean {
   const value = text.trim();
   if (!value || value.length > 12_000) return false;
+  if (/(?:\b(?:translate|translation|write\s+(?:a|an)\s+(?:poem|story)|creative\s+writing)\b|^\s*[\d\s()+\-*/.=]+(?:\?|=)|[\d\s()+\-*/.=]+\s*කීයද)/i.test(value)) return false;
+  // Tool availability is a model decision, not a keyword decision. For a substantive user turn,
+  // enter the tool-capable model round and let it decide whether any tool is relevant. Keep only
+  // obvious greetings/acknowledgements out to avoid spending a tool round on small talk.
+  if (value.length >= 8 && !/^(?:hi|hello|hey|thanks?|thank you|okay|ok|hello\s+how are you|how are you|හරි|ස්තූතියි|ආයුබෝවන්)[.!?\s]*$/i.test(value)) return true;
   // "Clone the repo and run the tests" and similar requests must reach the
   // command tool. This runs before the code/debug exclusion below, which would
   // otherwise swallow them.

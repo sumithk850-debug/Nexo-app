@@ -73,8 +73,8 @@ assert.ok(chatRoute.includes("verifyWebResearchContext(body.webResearchToken"), 
 assert.ok(chatRoute.includes("webResearchAlreadyDone: Boolean(webResearchContext)"), "Chat must avoid a duplicate web search after pre-research.");
 assert.ok(native.includes('name: "tavily_web_research"'), "Tavily must remain available to the shared native tool registry.");
 assert.ok(native.includes("searchAndReadWithTavily(query)"), "Native model tool calls must route through Tavily.");
-assert.ok(native.includes('definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)'), "Tavily must not be offered to models for ordinary questions or unrelated integration tasks.");
-assert.ok(native.includes("shouldUseWebResearchIntent(latest)"), "Native research must use the shared intent classifier.");
+assert.ok(native.includes('input.webResearchAlreadyDone && definition.name === "tavily_web_research"'), "Previously completed research is not duplicated.");
+assert.ok(!native.includes('definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)'), "Tavily exposure must not depend on keyword intent.");
 assert.ok(/isDeepResearchRequest \? Boolean\(researchTopic\) : shouldSearchWikipedia\(latestUserText\)/.test(chatRoute), "Deep Research must retain its explicit research path.");
 assert.ok(/function shouldSearchWikipedia\(query: string\): boolean[\s\S]*?search\(\?: the\)\? wikipedia/.test(chatRoute), "Automatic Wikipedia search must require an explicit source request.");
 assert.ok(native.includes("personalResourceQuery") && native.includes("directFileOperation"), "Connected tools must require an explicit operation or a clear request about the user’s connected resources.");

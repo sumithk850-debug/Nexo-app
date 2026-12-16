@@ -69,7 +69,7 @@ async function main() {
   assert(classifyAgentIntent("Run the build") === "development_task", "imperative build request must enter the runner");
   assert(classifyAgentIntent("අලුත්ම AI SDK release එක")==="web_research","Sinhala freshness intent");
   assert(classifyAgentIntent("write a short poem")==="chat","ordinary chat intent");
-  assert(selectToolCatalog([{name:"github_read_file"},{name:"supabase_list_projects"},{name:"web_fetch_url"}],"inspect my GitHub repository").map(x=>x.name).join(",")==="github_read_file,web_fetch_url","catalog should retain only relevant integration tools");
+  assert(selectToolCatalog([{name:"github_read_file"},{name:"supabase_list_projects"},{name:"web_fetch_url"}],"inspect my GitHub repository").map(x=>x.name).join(",")==="github_read_file,supabase_list_projects,web_fetch_url","full safe catalog is selected for model-led routing");
   assert(isToolCatalogModelSupported("openrouter","brainex-10.8",["brainex-10.8"]),"registered provider model");
   assert(!isToolCatalogModelSupported("","unknown",[]),"unknown provider/model must fail closed");
   let active=0,max=0;

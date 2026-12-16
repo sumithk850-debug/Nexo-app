@@ -190,7 +190,7 @@ console.log("Parallel tool-call id checks passed.");
 
 // Tool Brain Rev2: conditional first-call forcing, constrained provider schemas, and explicit partial evidence.
 assert.equal(shouldForceFirstTool("hello"), false);
-assert.equal(shouldForceFirstTool("read https://example.com"), true);
+assert.equal(shouldForceFirstTool("read https://example.com"), false);
 assert.equal(shouldForceFirstTool("anything", { commandIntent: true }), true);
 assert.deepEqual(toGeminiProperty({ type: "array", items: { type: "number" } }), { type: "ARRAY", items: { type: "NUMBER" } });
 assert.equal(isKnownToolModel("craft-v5"), true);
@@ -228,22 +228,21 @@ for (const [name, entry] of Object.entries(TOOL_CATALOG)) {
 }
 const all = Object.keys(TOOL_CATALOG).map((name) => ({ name }));
 const names = (message: string) => selectRelevantTools(all, message).map((d) => d.name);
-assert.ok(!names("show me the tables in my supabase database").some((n) => n.startsWith("vercel_") || n.startsWith("github_read")), "supabase question exposes no vercel or selected-repo tools");
 assert.ok(names("show me the tables in my supabase database").includes("supabase_list_tables"));
-assert.ok(names("what is the latest deployment on vercel").includes("vercel_list_deployments"));
-assert.ok(names("read src/app.ts in my repo").includes("github_read_file") && !names("read src/app.ts in my repo").some((n) => n.startsWith("supabase_")));
+assert.ok(names("show me the tables in my supabase database").includes("vercel_list_deployments"), "the full safe catalog remains available to the model");
+assert.ok(names("read src/app.ts in my repo").includes("github_read_file") && names("read src/app.ts in my repo").includes("supabase_list_tables"));
 assert.ok(names("open https://example.com/x").includes("web_fetch_url"));
 assert.equal(names("hmm").length, all.length, "no signal keeps every tool");
 assert.equal(selectRelevantTools([{ name: "made_up_tool" }], "x").length, 0, "uncatalogued tools are never offered");
 assert.equal(catalogEntry("made_up_tool"), null);
 assert.ok(relevantDomains("my repo එකේ package.json බලන්න").has("github"));
-assert.ok(tools.includes("selectRelevantTools(definitions.filter("));
+assert.ok(tools.includes("selectRelevantTools(definitions, latest)"));
 console.log("Tool catalog checks passed.");
 
-// --- P3: multilingual intent corpus (no tool for simple chat, a tool for implicit freshness / resources) ---
+// --- P3: multilingual intent corpus (small talk stays local; substantive turns reach model-led tool choice) ---
 const intentCorpus: Array<[string, boolean]> = [
   ["hi", false], ["hello how are you", false], ["2+2 කීයද", false], ["translate this to Sinhala: good morning", false], ["write a poem about rain", false],
-  ["what is a closure in javascript", false], ["explain what github is", false], ["ස්තූතියි", false], ["ඔයා කවුද", false],
+  ["what is a closure in javascript", true], ["explain what github is", true], ["ස්තූතියි", false], ["ඔයා කවුද", true],
   ["මගේ repo එකේ package.json බලන්න", true], ["my github repo files list කරන්න", true], ["supabase tables මොනවාද", true], ["vercel deployment status බලන්න", true],
   ["check my latest vercel deployment", true], ["open https://example.com", true], ["AI SDK 7.1.3 වල ToolLoopAgent එක අපේ design එකට වඩා හොඳද?", true],
   ["what is the latest version of next.js", true], ["අද ඩොලර් එකේ මිල කීයද", true], ["who won the match yesterday", true], ["clone my repo and run tests", true],
@@ -268,7 +267,7 @@ assert.ok(!JSON.stringify(classifyToolFailure(new StatusError(401, "secret provi
 assert.ok(tools.includes("classifyToolFailure(error)"));
 console.log("Failure class checks passed.");
 
-assert.ok(tools.includes('definition.name !== "kyvorix_run_development_tasks"'), "The run tool is never offered on an ordinary turn");
+assert.ok(tools.includes("definitions = selectRelevantTools(definitions, latest)"), "The full catalog is offered to model-led selection");
 assert.equal(classifyToolFailure(new Error("File has 401 lines and 403 words")), null, "bare numbers in text are not status codes");
 console.log("Review fixes checked.");
 
@@ -289,8 +288,7 @@ console.log("Mission verification checks passed.");
 // --- AG-01: weak (implicit) signals enter the loop in auto mode, never forced ---
 for (const yes of ["is my site live?", "my website is down?", "මගේ website එක වැඩද?", "did my deployment finish", "check my database please"]) {
   assert.equal(hasWeakToolSignal(yes), true, yes);
-  assert.equal(shouldForceFirstTool(yes), yes === "check my database please" ? true : false, "weak signals do not force a tool: " + yes);
+  assert.equal(shouldForceFirstTool(yes), false, "ordinary requests do not force a tool before model selection: " + yes);
 }
 for (const no of ["hello", "what is a database", "write a website for me", "ස්තූතියි"]) assert.equal(hasWeakToolSignal(no), false, no);
-assert.ok(tools.includes("hasWeakToolSignal(latest)"));
 console.log("Weak-signal routing checks passed.");

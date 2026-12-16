@@ -1,7 +1,7 @@
 // KYVORIX AI — one metadata contract for every native tool (Revision 2, section 26).
 import { isMcpWriteToolName } from "./githubMcpSchema";
-// A tool is only offered to the model when it is listed here; relevance selection then exposes only the
-// domains the request is about, so unrelated tools (and their prompt cost and risk) never appear.
+// A tool is only offered to the model when it is listed here. The model receives the full safe catalog and
+// decides which tool is relevant from the user's meaning; deterministic keyword routing is not authoritative.
 // Pure and dependency-free so it can be verified directly.
 
 export type ToolRisk = "read_only" | "approval_required";
@@ -66,7 +66,7 @@ const DOMAIN_HINTS: Array<[ToolDomain, RegExp]> = [
   ["web", /https?:\/\/|www\.|search|latest|news|current|today|price|release|web\b|google|සොයන්න|අලුත්ම|පුවත්/i],
 ];
 
-/** Domains the message is about. Empty = no clear signal, so every available tool stays offered. */
+/** Legacy diagnostic helper. Tool selection no longer relies on keyword-derived domains. */
 export function relevantDomains(message: string): Set<ToolDomain> {
   const text = String(message ?? "").slice(0, 4_000);
   const found = new Set<ToolDomain>();
@@ -75,16 +75,11 @@ export function relevantDomains(message: string): Set<ToolDomain> {
 }
 
 /**
- * Keeps only catalogued tools, and (when the message clearly names domains) only those domains.
- * A URL always keeps web_fetch_url, and web research always keeps its public-GitHub navigation neighbours.
+ * Keeps only catalogued tools. Relevance is decided by the model from the full safe catalog rather than by
+ * matching words in the user's message. This preserves the catalog allowlist without semantic blind spots.
  */
 export function selectRelevantTools<T extends { name: string }>(definitions: T[], message: string): T[] {
   const known = definitions.filter((definition) => isCataloguedTool(definition.name));
-  const domains = relevantDomains(message);
-  if (domains.size === 0) return known;
-  if (domains.has("web") && !domains.has("github")) domains.add("github");
-  if (domains.has("github")) domains.add("web");
-  const picked = known.filter((definition) => { const entry = catalogEntry(definition.name); return Boolean(entry && domains.has(entry.domain)); });
-  // Never end up with nothing: a wrong guess must not remove the model's ability to act.
-  return picked.length > 0 ? picked : known;
+  void message;
+  return known;
 }

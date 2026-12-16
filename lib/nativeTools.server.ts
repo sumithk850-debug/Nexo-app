@@ -84,8 +84,7 @@ import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
 import { readPublicPage } from "@/lib/urlReader.server";
 import { githubPublicRepo, githubSearchRepositories } from "@/lib/githubPublic.server";
 import { shouldUseWebBrowseIntent } from "@/lib/webBrowseIntent";
-import { shouldUseNativeTools, hasWeakToolSignal } from "@/lib/nativeToolIntent";
-import { isRepositoryQuestion } from "@/lib/githubRepoHeuristics";
+import { shouldUseNativeTools } from "@/lib/nativeToolIntent";
 import { searchAndReadWithTavily } from "@/lib/tavily.server";
 import { echoAssistantToolCalls, isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "@/lib/nativeToolParsing";
 import { createActionEvent, transitionAction, type ActionEvent, type ActionProvider } from "@/lib/actionEngine";
@@ -100,7 +99,6 @@ import { sanitizeToolResult } from "@/lib/toolResultSanitizer";
 import { selectRelevantTools, catalogEntry } from "@/lib/toolCatalog";
 import { shouldForceFirstTool } from "@/lib/toolChoicePolicy";
 import { getModelToolCapability } from "@/lib/modelToolCapabilities";
-import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { queueCommandExecutionForUser, CommandExecutionError } from "@/lib/commandExecution.server";
 import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
@@ -972,22 +970,18 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   const approvingPending = Boolean(pendingApproval && approvalReply === "approve");
   if (approvingPending && input.userId) await cancelPendingGitHubMcpWriteApprovals(input.userId);
   const commandIntent = approvingPending || classifyCommandIntent(latest) === "run";
-  if (!approvingPending && !shouldUseNativeTools(latest) && !shouldUseWebResearchIntent(latest) && !hasWeakToolSignal(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
-  const needsConnectedIntegration = commandIntent || hasWeakToolSignal(latest) || /github|repository|repo|supabase|database|schema|tables?|vercel|deployment|wikipedia|https?:\/\//i.test(latest) || shouldUseWebBrowseIntent(latest) || isRepositoryQuestion(latest);
-  if (input.webResearchAlreadyDone && !needsConnectedIntegration) return { contextBlock: "", usedTools: [], rounds: 0 };
-  if (!process.env.TAVILY_API_KEY && !needsConnectedIntegration && !shouldUseWebBrowseIntent(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
+  if (!approvingPending && !shouldUseNativeTools(latest)) return { contextBlock: "", usedTools: [], rounds: 0 };
   const capability = getModelToolCapability(input.capabilityModelId ?? input.model);
   if (!capability.supportsToolCalling) return { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0 };
   const forceFirstTool = shouldForceFirstTool(latest, { commandIntent, approvingPending });
-  let definitions = selectToolCatalog((await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research") && (definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest))), latest, commandIntent);
+  let definitions = selectToolCatalog((await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research")), latest, commandIntent);
   // A request to run tasks is served by the command tools only, so the forced
   // first tool call can never be a different (read) tool.
   if (commandIntent) definitions = definitions.filter((definition) => COMMAND_TOOL_NAMES.has(definition.name));
-  // Only catalogued tools, and only the domains this request is about (an unrelated tool is never offered).
+  // The full catalog is intentionally available. The model decides relevance from the user's meaning;
+  // catalog allowlisting, provider validation, approval checks and server-side ownership checks remain enforced.
   else {
-    // Starting work is only offered when the user actually asked for it (commandIntent above); text read from a
-    // repository or webpage can therefore never make the model start a task on an ordinary turn.
-    definitions = selectRelevantTools(definitions.filter((definition) => definition.name !== "kyvorix_run_development_tasks"), latest);
+    definitions = selectRelevantTools(definitions, latest);
   }
   if (definitions.length === 0) return { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0 };
 <<<<<<< HEAD
