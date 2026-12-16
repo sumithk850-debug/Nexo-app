@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 8
+# kyvorix-runner-version: 9
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -87,7 +87,7 @@ jobs:
           node <<'NODE'
           const id = process.env.KYVORIX_JOB_ID || "";
           const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
-          const allowed = new Set(["clone","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","screenshot","command","push"]);
+          const allowed = new Set(["clone","audit","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","screenshot","command","push"]);
           if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
           if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
             throw new Error("Invalid or unsupported task list.");

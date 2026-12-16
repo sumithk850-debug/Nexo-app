@@ -37,6 +37,8 @@ const ABILITY_SI = /පුළුවන්\s*ද|පුලුවන්\s*ද|හ�
 const TOOL_WORDS = "(?:npm|pnpm|yarn|bun|npx|pip3?|python3?|pytest|node|deno|go|cargo|make|cmake|git|docker|curl|wget|bash|sh|ls|cat|grep|find|echo|mkdir|touch|tsc|eslint|prettier|jest|vitest)";
 
 const EN_ACTIONS: RegExp[] = [
+  /\b(?:audit|security\s+(?:audit|scan|review)|dependency\s+audit)\b[^.?!\n]{0,80}\b(?:repo(?:sitory)?|project|codebase|app|dependencies|packages|security|code)\b/i,
+  /\b(?:run|perform|do)\b[^.?!\n]{0,30}\b(?:a\s+)?(?:security\s+audit|dependency\s+audit|audit)\b/i,
   // A concrete command in backticks, or a well-known tool name, after "run/execute".
   /\b(?:run|execute)\b[^.?!\n]{0,60}`[^`\n]{2,}`/i,
   new RegExp(`\\b(?:run|execute)\\b[^.?!\\n]{0,30}\\b${TOOL_WORDS}\\b`, "i"),
@@ -64,6 +66,7 @@ function hasSinhalaAction(text: string): boolean {
   if (new RegExp(`${SI_COMMAND}[^\\n]{0,40}${SI_RUN}|${SI_RUN}[^\\n]{0,30}${SI_COMMAND}`, "i").test(text)) return true;
   if (new RegExp(`${SI_PUSH}\\s*(?:කරන්න|කරලා|කරමු)`, "i").test(text) && /[඀-෿]/.test(text) && new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b|වෙනස්කම්|කෝඩ්|branch|main`, "i").test(text)) return true;
   if (/(?:screenshots?|ස්ක්‍රීන්\s?ෂොට්)/i.test(text) && /(?:ඇප්|\bapp\b|\bsite\b|සයිට්|පේජ්|\bpages?\b|\bUI\b|\brepo\b)/i.test(text) && /(?:ගන්න|අරන්|ගන්නවා|\btake\b|\bcapture\b|බලන්න)/i.test(text)) return true;
+  if (/(?:audit|security\s*(?:audit|scan|review)|ඕඩිට්|ආරක්ෂක\s*පරීක්ෂා)/i.test(text) && new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b|කෝඩ්|ප්‍රොජෙක්ට්`, "i").test(text)) return true;
   const cloneWord = /ක්ලෝන්|\bclone\b/i.test(text);
   const repoWord = new RegExp(`${SI_REPO}|\\b${EN_REPO}\\b`, "i").test(text);
   if (cloneWord && repoWord) return true;

@@ -152,6 +152,11 @@ if (spawnSync("go", ["version"]).status === 0) {
   assert.equal(conclusionOf(result.steps, "Run tests"), "success");
 }
 dir = makeRepo({ "notes.txt": "hello" });
+result = await runStepIn(dir, { KYVORIX_TASKS: "audit" });
+assert.equal(result.code, 0, result.stdout);
+assert.match(result.log, /Tracked files: 1/);
+assert.equal(conclusionOf(result.steps, "Audit repository"), "success");
+assert.equal(result.output, "", "a read-only audit must not prepare a push patch");
 result = await runStepIn(dir, { KYVORIX_TASKS: "install" });
 assert.equal(result.code, 0, "a repository with nothing to install is not a failed run");
 assert.match(result.log, /No supported dependency manifest/);
@@ -273,6 +278,7 @@ function validate(env) {
   return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", scriptPath], { env: { PATH: process.env.PATH, HOME: process.env.HOME, KYVORIX_JOB_ID: "11111111-1111-4111-8111-111111111111", ...env }, encoding: "utf8" });
 }
 assert.equal(validate({ KYVORIX_TASKS: "clone,install,screenshot" }).status, 0, "screenshot is an allowed task");
+assert.equal(validate({ KYVORIX_TASKS: "clone,audit" }).status, 0, "audit is an allowed task");
 assert.equal(validate({ KYVORIX_TASKS: "clone,install,screenshot", KYVORIX_COMMAND: "/\n/login\n/pricing" }).status, 0);
 assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "/a\n/b\n/c\n/d" }).status, 0, "more than three pages");
 assert.notEqual(validate({ KYVORIX_TASKS: "screenshot", KYVORIX_COMMAND: "//evil.example.com" }).status, 0, "no host");

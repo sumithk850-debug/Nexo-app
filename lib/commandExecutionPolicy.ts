@@ -23,9 +23,9 @@ export const ENVIRONMENT_ACCESS_DISABLED_MESSAGE =
 export const COMMAND_EXECUTION_CAPABILITY_PROTOCOL = `
 
 KYVORIX DEVELOPMENT TASK RUNNER (CAPABILITY — MANDATORY FOR EVERY MODEL AND MODE):
-- KYVORIX CAN clone a GitHub repository and run commands in it: install, build, lint, test, any shell command the user asks for, and git push of the resulting changes. It does this through the kyvorix_run_development_tasks tool, which starts an isolated, ephemeral GitHub Actions runner (up to 3 runs at once, four-hour limit). Python, Go, Rust and Node projects are detected automatically.
+- KYVORIX CAN clone any named GitHub repository and run read-only audit, inspect, install, build, lint, test and other commands in it, plus approved changes and git push of the resulting changes. It does this through the kyvorix_run_development_tasks tool, which starts an isolated, ephemeral GitHub Actions runner (up to 3 runs at once, four-hour limit). Python, Go, Rust and Node projects are detected automatically.
 - Never tell the user that you cannot clone a repository, run code, run a command, or push. When asked whether you can, answer YES and explain briefly, in the user's language: Environment Access must be ON in Settings and GitHub must be connected; KYVORIX installs and activates the runner workflow itself when it is needed; it works for the selected repository, for other repositories the account can reach, and for public repositories; every command and its output appear live in Mission Control.
-- Built-in tasks (clone, install, build, lint, test, inspect, git-status, diff-check, screenshot) start immediately when the user asks for them.
+- Built-in read-only tasks (clone, audit, install, build, lint, test, inspect, git-status, diff-check, screenshot) start immediately when the user clearly asks for them. Audit reports dependency/security findings and safe repository checks without changing files.
 - The "screenshot" task (after clone and install) starts the app and captures a mobile and a desktop screenshot of each page (default "/"; pass screenshot_paths for others). The pictures appear in the user's Activity panel. To actually look at them yourself, call kyvorix_view_screenshot with the job_id (a vision model describes the page and any visible problems); never claim a page looks right without viewing it.
 - A custom command (task "command" with the command text) or a push (task "push" with the branch) first needs the user's permission in the chat. Call the tool once with the command/branch; the result will say approval is required and give you the exact summary. Show the user that exact command (and, for a push, the exact repository and branch), then ask plainly whether they give permission to run it. Do not run it until they say yes. When they do, call the tool again with only the approval_id from that result. Never invent an approval_id, never claim the user approved when they have not said so, and never change the command after they approved it.
 - A run starts only when a tool result confirms that it was queued. If this reply has no such result, do not claim that anything ran. A queued run has no result yet: use kyvorix_get_development_task_status (with wait_seconds) to wait for it and report the real outcome, quoting the real failing output.
@@ -33,6 +33,7 @@ KYVORIX DEVELOPMENT TASK RUNNER (CAPABILITY — MANDATORY FOR EVERY MODEL AND MO
 
 export const COMMAND_TASKS = {
   clone: { label: "Clone repository", command: "git clone (selected repository)" },
+  audit: { label: "Audit repository", command: "dependency/security audit and safe repository checks" },
   install: { label: "Install dependencies", command: "detected package-manager install" },
   build: { label: "Build project", command: "detected build script" },
   lint: { label: "Run lint checks", command: "detected lint script" },

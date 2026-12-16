@@ -123,7 +123,7 @@ export async function queueCommandExecutionForUser(input: {
 }) {
   let tasks = normalizeCommandTasks(input.tasks);
   if (!tasks && !input.approvalId) {
-    throw new CommandExecutionError("Choose one or more valid task IDs (clone, install, build, lint, test, inspect, git-status, diff-check, screenshot, command, push).", 400);
+    throw new CommandExecutionError("Choose one or more valid task IDs (clone, audit, install, build, lint, test, inspect, git-status, diff-check, screenshot, command, push).", 400);
   }
   let targetRef = normalizeTargetRef(input.ref);
   let command = normalizeCommandText(input.command);
@@ -235,7 +235,11 @@ export async function queueCommandExecutionForUser(input: {
   }
 
   // ---- Where does the runner live? ---------------------------------------------
-  const writable = access.source === "connection" && canWrite(access.payload, !viaConnection.ok ? false : viaConnection.appOnly);
+  // A stored fine-grained token may intentionally be the write credential for a
+  // named repository. Read-only stored tokens remain in host mode and cannot
+  // push; only the explicit push approval can use this capability.
+  const writable = (access.source === "connection" && canWrite(access.payload, !viaConnection.ok ? false : viaConnection.appOnly))
+    || (access.source === "stored-token" && canWrite(access.payload, false));
   let host: string;
   let hostToken: string;
   let hostDefaultBranch: string;

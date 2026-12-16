@@ -245,22 +245,26 @@ async function main() {
   assert.equal(db.command_execution_jobs.length, 0);
   assert.ok(!calls.some((call) => call.method === "PUT"), "nothing is installed before access is proven");
 
-  // 8. Same repo with a stored token: host mode, token handed over as an encrypted secret.
+  // 8. A stored write-capable token can host the target repository itself; the token is still sealed.
   reset({ selected: "me/runner" });
-  repos["acme/secret"] = { private: true, default_branch: "main", tokens: ["pat-acme"] };
+  repos["acme/secret"] = { private: true, default_branch: "main", permissions: { push: true }, tokens: ["pat-acme"] };
   storedTokens["acme/secret"] = "pat-acme";
   result = await queue({ repository: "acme/secret" });
-  assert.equal(result.runner.mode, "host");
-  assert.equal(secrets.length, 1);
-  assert.equal(secrets[0].repo, "me/runner");
-  assert.equal(secrets[0].name, "KYVORIX_TARGET_TOKEN");
-  assert.ok(!JSON.stringify(secrets[0].body).includes("pat-acme"), "the secret is sent encrypted");
-  const opened = sodium.crypto_box_seal_open(new Uint8Array(Buffer.from(secrets[0].body.encrypted_value, "base64")), pair.publicKey, pair.privateKey);
-  assert.equal(Buffer.from(opened).toString(), "pat-acme");
-  assert.equal(dispatches[0].body.inputs.use_target_token, "true");
-  assert.equal(dispatches[0].body.inputs.target_repo, "acme/secret");
+  assert.equal(result.runner.mode, "in-repo");
+  assert.equal(secrets.length, 0, "an in-repo runner does not need to copy its own token into secrets");
+  assert.equal(dispatches[0].body.inputs.use_target_token, undefined);
+  assert.equal(dispatches[0].body.inputs.target_repo, undefined);
   assert.ok(!JSON.stringify(dispatches[0].body).includes("pat-acme"), "the token never travels in dispatch inputs");
   assert.ok(!JSON.stringify(db.command_execution_jobs).includes("pat-acme"), "the token is never stored in the job row");
+
+  // 8b. A stored read-only token may audit through the host, but cannot be used for a push.
+  reset({ selected: "me/runner" });
+  repos["acme/readonly-token"] = { private: true, default_branch: "main", permissions: { push: false, pull: true }, tokens: ["pat-read"] };
+  storedTokens["acme/readonly-token"] = "pat-read";
+  result = await queue({ repository: "acme/readonly-token", tasks: ["audit"] });
+  assert.equal(result.runner.mode, "host");
+  error = await failure({ repository: "acme/readonly-token", tasks: ["command", "push"], command: "echo change", pushBranch: "main" });
+  assert.equal(error.code, "push_needs_write");
 
   // 9. A stored token that GitHub no longer accepts is not used.
   reset({ selected: "me/runner" });

@@ -21,6 +21,7 @@ assert.ok(ENVIRONMENT_ACCESS_DISABLED_MESSAGE.includes("Settings → Environment
 
 assert.deepEqual(normalizeCommandTasks(["clone", "install", "build"]), ["clone", "install", "build"]);
 assert.deepEqual(normalizeCommandTasks(["inspect", "test"]), ["inspect", "test"]);
+assert.deepEqual(normalizeCommandTasks(["clone", "audit"]), ["clone", "audit"]);
 assert.equal(normalizeCommandTasks([]), null);
 assert.equal(normalizeCommandTasks(["build", "build"]), null);
 assert.equal(normalizeCommandTasks(["build; rm -rf /"]), null);

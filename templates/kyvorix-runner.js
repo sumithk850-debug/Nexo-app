@@ -257,6 +257,27 @@ async function install() {
   return unsupported("dependency manifest");
 }
 
+async function audit() {
+  const eco = ecosystem();
+  let code = 0;
+  if (eco === "node" && (has("package-lock.json") || has("npm-shrinkwrap.json"))) {
+    log("Running npm audit (read-only; repository files are not changed).\n");
+    code = await exec("npm", ["audit", "--audit-level=high"], "npm audit --audit-level=high");
+  } else if (eco === "go") {
+    log("Go dependency inventory: go.mod and go.sum are present. A vulnerability scanner is not installed on this runner, so no files are changed.\n");
+  } else if (eco === "rust") {
+    log("Rust dependency inventory: Cargo.toml/Cargo.lock are present. A vulnerability scanner is not installed on this runner, so no files are changed.\n");
+  } else if (eco === "python") {
+    log("Python dependency manifest detected. No package installation or vulnerability database download is performed by this read-only audit.\n");
+  } else {
+    log("No supported dependency manifest was found; continuing with safe repository checks.\n");
+  }
+  await exec("bash", ["-euo", "pipefail", "-c", "count=$(git ls-files | wc -l); printf 'Tracked files: %s\\n' \"$count\""], "git ls-files | wc -l (tracked-file inventory)");
+  const status = await exec("git", ["status", "--short"], "git status --short (audit)");
+  const whitespace = await exec("git", ["diff", "--check"], "git diff --check (audit)");
+  return code !== 0 ? code : status !== 0 ? status : whitespace;
+}
+
 async function preparePush() {
   if (!patchPath) { log("Internal error: no patch location was provided.\n"); return 1; }
   const staged = await exec("git", ["add", "-A"]);
@@ -431,7 +452,8 @@ async function screenshots() {
 }
 
 const definitions = {
-  clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null], ["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
+  clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null],["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
+  audit: { name: "Audit repository", display: "dependency/security audit and safe repository checks", run: audit },
   install: { name: "Install dependencies", display: "detected install command", run: install },
   build: { name: "Build project", display: "detected build command", run: () => runScript("build") },
   lint: { name: "Run lint checks", display: "detected lint command", run: () => runScript("lint") },

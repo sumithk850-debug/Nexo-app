@@ -38,7 +38,7 @@ export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
   supabase_read_rows: { version: 1, domain: "supabase", tags: ["database", "rows", "sample"], risk: "read_only", connection: "supabase", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "table", "rows"] },
   vercel_list_projects: { version: 1, domain: "vercel", tags: ["deploy", "projects"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["projects"] },
   vercel_list_deployments: { version: 1, domain: "vercel", tags: ["deploy", "deployments", "status"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "deployments"] },
-  kyvorix_run_development_tasks: { version: 1, domain: "command", tags: ["clone", "install", "build", "test", "run", "push"], risk: "approval_required", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: false, evidence: ["job"] },
+  kyvorix_run_development_tasks: { version: 1, domain: "command", tags: ["clone", "audit", "install", "build", "test", "run", "push"], risk: "approval_required", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: false, evidence: ["job"] },
   kyvorix_view_screenshot: { version: 1, domain: "command", tags: ["screenshot", "vision", "ui", "design"], risk: "read_only", connection: "github", timeoutMs: 45_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "views"] },
   kyvorix_get_development_task_status: { version: 1, domain: "command", tags: ["status", "task", "progress"], risk: "read_only", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "steps"] },
 };
@@ -61,7 +61,7 @@ const DOMAIN_HINTS: Array<[ToolDomain, RegExp]> = [
   ["github", /github|repo(?:sitory|sitories|s)?\b|\bcommit|branch|pull request|\bpr\b|readme|package\.json|source code|\.(?:ts|tsx|js|py|md|json)\b|ගිට්|රිපෝ|ෆයිල්/i],
   ["supabase", /supabase|database|\bdb\b|\bsql\b|schema|tables?\b|columns?\b|rows?\b|ඩේටාබේස්|ටේබල්/i],
   ["vercel", /vercel|deploy(?:ment|ments|ed)?\b|\bhosting|production url|ඩිප්ලෝයි/i],
-  ["command", /\b(?:clone|install|build|lint|test|run|npm|pnpm|yarn|pip|cargo|push|task|command)\b|රන්|බිල්ඩ්|ටෙස්ට්|ක්ලෝන්/i],
+  ["command", /\b(?:clone|audit|security|install|build|lint|test|run|npm|pnpm|yarn|pip|cargo|push|task|command)\b|රන්|බිල්ඩ්|ටෙස්ට්|ක්ලෝන්|ඕඩිට්/i],
   ["wikipedia", /wikipedia|wiki\b|විකිපීඩියා/i],
   ["web", /https?:\/\/|www\.|search|latest|news|current|today|price|release|web\b|google|සොයන්න|අලුත්ම|පුවත්/i],
 ];
