@@ -3028,7 +3028,6 @@ export default function ChatPage() {
           window.localStorage.setItem("nexo_github_integration_enabled", String(enabled));
           if (!enabled) {
             setPendingApproval(null);
-            setCommitErrorDetail(null);
           }
         }}
       />

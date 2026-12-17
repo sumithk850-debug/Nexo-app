@@ -188,7 +188,8 @@ async function main() {
   assert.equal(result.body.commitSha, "commit2");
   assert.equal(result.body.branch, "kyvorix/test");
   assert.equal(result.body.prHtmlUrl, "https://github.com/acme/project/pull/7");
-  assert.ok(state.consumed && typeof state.consumed.consumed_at === "string", "A: proposal must be consumed after success");
+  const consumed = state.consumed as Record<string, unknown> | null;
+  assert.ok(consumed && typeof consumed.consumed_at === "string", "A: proposal must be consumed after success");
   assert.ok(state.calls.every((c) => !c.url.endsWith("/")), "A: no GitHub URL may end with a trailing slash");
   assert.ok(state.calls.some((c) => c.method === "GET" && c.url === API), "A: the repository must be read at the exact repository URL");
 
