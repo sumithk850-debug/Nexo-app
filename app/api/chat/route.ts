@@ -1936,6 +1936,55 @@ Structure your review with clear sections and use code examples where helpful.`;
             }
           }
 
+          // A provider may close its SSE body without terminating the final
+          // event with a newline. Flush the decoder and process that last frame
+          // before deciding that the upstream stream ended prematurely.
+          buffer += decoder.decode();
+          const trailingLine = buffer.trim();
+          if (trailingLine.startsWith("data:")) {
+            const trailingData = trailingLine.slice(5).trim();
+            if (trailingData === "[DONE]") {
+              sawDoneSignal = true;
+            } else {
+              try {
+                const json = JSON.parse(trailingData);
+                const normalizedUsage = normalizeProviderUsage(json, activeProvider);
+                if (normalizedUsage) {
+                  providerActualTokens = normalizedUsage.totalTokens;
+                }
+
+                const delta =
+                  activeProvider === "gemini"
+                    ? json.candidates?.[0]?.content?.parts
+                        ?.map((part: { text?: string }) => part.text ?? "")
+                        .join("")
+                    : json.choices?.[0]?.delta?.content;
+
+                const providerFinishReason =
+                  activeProvider === "gemini"
+                    ? json.candidates?.[0]?.finishReason
+                    : json.choices?.[0]?.finish_reason;
+                if (typeof providerFinishReason === "string" && providerFinishReason.length > 0) {
+                  sawProviderFinish = true;
+                }
+                if (
+                  activeProvider === "gemini"
+                    ? providerFinishReason === "MAX_TOKENS"
+                    : providerFinishReason === "length"
+                ) {
+                  needsContinuation = true;
+                }
+
+                if (delta) {
+                  responseText += delta;
+                  controller.enqueue(encoder.encode(delta));
+                }
+              } catch {
+                // Ignore malformed final keep-alive or partial frames as above.
+              }
+            }
+          }
+
           if (!sawDoneSignal && !sawProviderFinish) {
             throw new Error("UPSTREAM_STREAM_ENDED_EARLY");
           }
