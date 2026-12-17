@@ -95,34 +95,114 @@ export function clampSubAgentCount(count: number, min = MIN_PARALLEL_SUB_AGENTS,
   return Math.max(min, Math.min(max, Math.round(count)));
 }
 
-export function buildDeterministicSubTasks(prompt: string, requestedCount = DEFAULT_PARALLEL_SUB_AGENTS): SubAgentTask[] {
+export interface SubAgentConversationTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export function sanitizeSubAgentConversationHistory(
+  history?: SubAgentConversationTurn[],
+  maxTurns = 8,
+  maxCharsPerTurn = 1_200,
+): SubAgentConversationTurn[] {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const clean: SubAgentConversationTurn[] = [];
+  for (const item of history.slice(-maxTurns)) {
+    if (!item || typeof item !== "object") continue;
+    const role = item.role === "assistant" ? "assistant" : item.role === "user" ? "user" : null;
+    const content = typeof item.content === "string" ? item.content.trim().slice(0, maxCharsPerTurn) : "";
+    if (!role || !content) continue;
+    clean.push({ role, content });
+  }
+  return clean;
+}
+
+export function formatSubAgentConversationContext(
+  history?: SubAgentConversationTurn[],
+  maxChars = 3_500,
+): string {
+  const turns = sanitizeSubAgentConversationHistory(history);
+  if (turns.length === 0) return "";
+  const combined = turns
+    .map((turn) => `${turn.role === "assistant" ? "Assistant" : "User"}: ${turn.content}`)
+    .join("\n\n");
+  return combined.length > maxChars ? combined.slice(-maxChars) : combined;
+}
+
+export interface SubAgentSynthesisBudgetInput {
+  maxUsageTokens: number;
+  nativeTokensUsed: number;
+  systemPromptChars: number;
+  userPromptChars: number;
+  minOutputTokens?: number;
+  maxOutputTokens?: number;
+}
+
+export interface SubAgentSynthesisBudgetResult {
+  shouldSynthesize: boolean;
+  remainingQuota: number;
+  estimatedPromptTokens: number;
+  maxOutputTokens: number;
+}
+
+export function computeSubAgentSynthesisBudget(
+  input: SubAgentSynthesisBudgetInput,
+): SubAgentSynthesisBudgetResult {
+  const minOutput = input.minOutputTokens ?? 64;
+  const maxOutputCap = input.maxOutputTokens ?? 1_600;
+  const remainingQuota = Math.floor(input.maxUsageTokens - input.nativeTokensUsed);
+  const totalPromptChars = Math.max(0, input.systemPromptChars) + Math.max(0, input.userPromptChars);
+  const estimatedPromptTokens = Math.ceil(totalPromptChars / 3.5) + 48;
+  const availableOutputTokens = remainingQuota - estimatedPromptTokens;
+
+  if (remainingQuota <= 0 || availableOutputTokens < minOutput) {
+    return {
+      shouldSynthesize: false,
+      remainingQuota: Math.max(0, remainingQuota),
+      estimatedPromptTokens,
+      maxOutputTokens: 0,
+    };
+  }
+
+  return {
+    shouldSynthesize: true,
+    remainingQuota,
+    estimatedPromptTokens,
+    maxOutputTokens: Math.min(maxOutputCap, availableOutputTokens),
+  };
+}
+
+export function buildDeterministicSubTasks(prompt: string, requestedCount = DEFAULT_PARALLEL_SUB_AGENTS, conversationContext?: string): SubAgentTask[] {
   const count = clampSubAgentCount(requestedCount);
   const clippedPrompt = prompt.trim().slice(0, 1400);
+  const contextSnippet = typeof conversationContext === "string" && conversationContext.trim()
+    ? `\n\nPrior conversation context:\n${conversationContext.trim().slice(-1200)}`
+    : "";
   const templates: Array<{ title: string; focus: string; instruction: string }> = [
     {
       title: "Core Architecture & Primary Evidence",
       focus: "Inspect the core structure, primary files, or foundational sources relevant to the request.",
-      instruction: `Focus on the primary architecture, core files, or main factual sources for this request. Gather concrete evidence (paths, symbols, or cited sources) first.\n\nUser request:\n${clippedPrompt}`,
+      instruction: `Focus on the primary architecture, core files, or main factual sources for this request. Gather concrete evidence (paths, symbols, or cited sources) first.\n\nUser request:\n${clippedPrompt}${contextSnippet}`,
     },
     {
       title: "Deep Implementation & Functional Analysis",
       focus: "Analyze detailed logic, data flow, APIs, comparative aspects, or technical trade-offs.",
-      instruction: `Focus on detailed implementation mechanics, data flow, APIs, comparisons, and functional accuracy for this request without repeating surface summaries.\n\nUser request:\n${clippedPrompt}`,
+      instruction: `Focus on detailed implementation mechanics, data flow, APIs, comparisons, and functional accuracy for this request without repeating surface summaries.\n\nUser request:\n${clippedPrompt}${contextSnippet}`,
     },
     {
       title: "Security, Edge Cases & Verification",
       focus: "Check risks, failure modes, edge cases, performance constraints, and practical recommendations.",
-      instruction: `Focus on security risks, failure modes, edge cases, missing checks, and concrete actionable recommendations for this request.\n\nUser request:\n${clippedPrompt}`,
+      instruction: `Focus on security risks, failure modes, edge cases, missing checks, and concrete actionable recommendations for this request.\n\nUser request:\n${clippedPrompt}${contextSnippet}`,
     },
     {
       title: "Integration & Cross-System Impact",
       focus: "Trace upstream/downstream dependencies, external integrations, and operational constraints.",
-      instruction: `Focus on cross-module dependencies, database/deployment impact, and operational constraints relevant to this request.\n\nUser request:\n${clippedPrompt}`,
+      instruction: `Focus on cross-module dependencies, database/deployment impact, and operational constraints relevant to this request.\n\nUser request:\n${clippedPrompt}${contextSnippet}`,
     },
     {
       title: "Synthesis Angles & Verification Checklist",
       focus: "Verify claims against available evidence and prepare a crisp verification checklist.",
-      instruction: `Verify key claims, highlight any unverified assumptions or gaps, and summarize concrete verification steps for this request.\n\nUser request:\n${clippedPrompt}`,
+      instruction: `Verify key claims, highlight any unverified assumptions or gaps, and summarize concrete verification steps for this request.\n\nUser request:\n${clippedPrompt}${contextSnippet}`,
     },
   ];
 
@@ -135,8 +215,8 @@ export function buildDeterministicSubTasks(prompt: string, requestedCount = DEFA
   }));
 }
 
-export function normalizePlannedSubTasks(raw: unknown, prompt: string, maxCount = MAX_PARALLEL_SUB_AGENTS): SubAgentTask[] {
-  if (!Array.isArray(raw)) return buildDeterministicSubTasks(prompt, DEFAULT_PARALLEL_SUB_AGENTS);
+export function normalizePlannedSubTasks(raw: unknown, prompt: string, maxCount = MAX_PARALLEL_SUB_AGENTS, conversationContext?: string): SubAgentTask[] {
+  if (!Array.isArray(raw)) return buildDeterministicSubTasks(prompt, DEFAULT_PARALLEL_SUB_AGENTS, conversationContext);
   const clean: SubAgentTask[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
@@ -155,7 +235,7 @@ export function normalizePlannedSubTasks(raw: unknown, prompt: string, maxCount 
     });
     if (clean.length >= maxCount) break;
   }
-  return clean.length >= MIN_PARALLEL_SUB_AGENTS ? clean : buildDeterministicSubTasks(prompt, DEFAULT_PARALLEL_SUB_AGENTS);
+  return clean.length >= MIN_PARALLEL_SUB_AGENTS ? clean : buildDeterministicSubTasks(prompt, DEFAULT_PARALLEL_SUB_AGENTS, conversationContext);
 }
 
 export function computeSubAgentBudget(totalBudgetTokens: number, workerCount: number): number {

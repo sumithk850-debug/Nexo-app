@@ -1424,9 +1424,23 @@ Structure your review with clear sections and use code examples where helpful.`;
     let parallelResult: Awaited<ReturnType<typeof runParallelSubAgents>> | null = null;
     if (useParallelSubAgents) {
       progress.skip("tools");
+      let latestUserIndex = -1;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i]?.role === "user") {
+          latestUserIndex = i;
+          break;
+        }
+      }
+      const priorConversationHistory = latestUserIndex > 0
+        ? messages.slice(Math.max(0, latestUserIndex - 8), latestUserIndex).map((m) => ({
+            role: m.role,
+            content: m.content.slice(0, 1_200),
+          }))
+        : [];
       parallelResult = await runParallelSubAgents({
         originUrl: req.url,
         prompt: latestResearchQuery,
+        conversationHistory: priorConversationHistory,
         mode: isCoderMode ? "coder" : (body.isDeepResearch === true || webResearchContext) ? "research" : "chat",
         modelId,
         coderModel: isCoderMode ? activeCoderModel : undefined,

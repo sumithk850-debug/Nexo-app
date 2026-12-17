@@ -4,6 +4,8 @@ import {
   buildDeterministicSubTasks,
   clampSubAgentCount,
   computeSubAgentBudget,
+  computeSubAgentSynthesisBudget,
+  formatSubAgentConversationContext,
   formatSubAgentRunningStatus,
   MAX_PARALLEL_SUB_AGENTS,
   MIN_PARALLEL_SUB_AGENTS,
@@ -96,5 +98,45 @@ for (const uiFile of [
 ]) {
   assert.ok(read(uiFile).includes("Sub-agent is running"), `${uiFile} must render English 'Sub-agent is running' status`);
 }
+
+
+// 6. Conversation context preservation & synthesis quota capping (Codex review fixes)
+const convContext = formatSubAgentConversationContext([
+  { role: "user", content: "Inspect sumithk850-debug/Nexo-app PR 89" },
+  { role: "assistant", content: "PR 89 adds parallel sub-agents." },
+]);
+assert.ok(convContext.includes("sumithk850-debug/Nexo-app PR 89"));
+const followUpTasks = buildDeterministicSubTasks("Check edge cases in that PR", 3, convContext);
+assert.ok(followUpTasks.every((t) => t.instruction.includes("sumithk850-debug/Nexo-app PR 89")), "Fallback tasks must preserve prior conversation context");
+
+const exhaustedBudget = computeSubAgentSynthesisBudget({
+  maxUsageTokens: 400,
+  nativeTokensUsed: 420,
+  systemPromptChars: 300,
+  userPromptChars: 400,
+});
+assert.equal(exhaustedBudget.shouldSynthesize, false);
+assert.equal(exhaustedBudget.maxOutputTokens, 0);
+
+const tightBudget = computeSubAgentSynthesisBudget({
+  maxUsageTokens: 400,
+  nativeTokensUsed: 250,
+  systemPromptChars: 350,
+  userPromptChars: 450,
+});
+assert.equal(tightBudget.shouldSynthesize, false);
+
+const boundedBudget = computeSubAgentSynthesisBudget({
+  maxUsageTokens: 1_500,
+  nativeTokensUsed: 500,
+  systemPromptChars: 350,
+  userPromptChars: 700,
+});
+assert.equal(boundedBudget.shouldSynthesize, true);
+assert.ok(boundedBudget.maxOutputTokens > 0 && boundedBudget.maxOutputTokens + boundedBudget.estimatedPromptTokens <= 1_000);
+
+assert.ok(chatRoute.includes("conversationHistory: priorConversationHistory"), "Chat route must pass prior conversation history to parallel sub-agents");
+assert.ok(orchestrator.includes("conversationContext"), "Orchestrator must pass conversation context to planner and workers");
+assert.ok(subAgentRoute.includes("computeSubAgentSynthesisBudget") && !subAgentRoute.includes("Math.max(450,"), "Sub-agent route must cap synthesis strictly to remaining worker quota");
 
 console.log("Parallel Sub-Agents checks passed: activation, task splitting, English 'Sub-agent is running' UI, HMAC worker auth, Chat/Coder/Research/Mission integration.");

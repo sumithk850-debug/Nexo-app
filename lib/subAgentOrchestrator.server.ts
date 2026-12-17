@@ -15,12 +15,15 @@ import {
   clampSubAgentCount,
   computeSubAgentBudget,
   DEFAULT_PARALLEL_SUB_AGENTS,
+  formatSubAgentConversationContext,
   formatSubAgentRunningStatus,
   MAX_PARALLEL_SUB_AGENTS,
   normalizePlannedSubTasks,
   SUB_AGENT_MISSION_WORKER_TIMEOUT_MS,
   SUB_AGENT_STAGGER_MS,
   SUB_AGENT_WORKER_SOFT_TIMEOUT_MS,
+  sanitizeSubAgentConversationHistory,
+  type SubAgentConversationTurn,
   type SubAgentResult,
   type SubAgentTask,
   type SubAgentWorkflowMode,
@@ -40,6 +43,7 @@ export interface ParallelOrchestrationInput {
   userId?: string;
   sessionId: string;
   githubEnabled: boolean;
+  conversationHistory?: SubAgentConversationTurn[];
   sharedContext?: string;
   languageHint?: "si" | "en";
   totalTokenBudget: number;
@@ -78,6 +82,8 @@ function parseJsonArrayFromText(raw: string): unknown {
 
 async function callFastPlanner(input: {
   prompt: string;
+  conversationContext?: string;
+  sharedContext?: string;
   mode: SubAgentWorkflowMode;
   modelId: NexoModelId;
   requestedWorkers?: number;
@@ -92,6 +98,7 @@ async function callFastPlanner(input: {
   const systemPrompt = [
     "You are KYVORIX Parallel Task Planner.",
     `Split the user's request into 3 to ${MAX_PARALLEL_SUB_AGENTS} independent, non-overlapping sub-tasks that can execute simultaneously in parallel sub-agent workers.`,
+    "If prior conversation context is supplied, resolve any follow-up references (such as 'it', 'that PR', 'those files') from it so every worker instruction is self-contained and unambiguous.",
     "Return ONLY a JSON array of objects, each with string keys:",
     '- "title": short 3-7 word English task label (shown live beside "Sub-agent is running")',
     '- "focus": one concise sentence explaining this worker slice',
@@ -99,7 +106,19 @@ async function callFastPlanner(input: {
     "Do not include markdown fences or extra text.",
   ].join("\n");
 
-  const userPrompt = `Mode: ${input.mode}\nPreferred sub-agent count: ${targetCount}\n\nUser request:\n${input.prompt.slice(0, 2800)}`;
+  const userPrompt = [
+    `Mode: ${input.mode}`,
+    `Preferred sub-agent count: ${targetCount}`,
+    input.conversationContext
+      ? `Recent conversation context (prior turns — resolve follow-up references from this):\n${input.conversationContext}`
+      : "",
+    input.sharedContext
+      ? `Shared workspace/research context (summary):\n${input.sharedContext.slice(0, 1500)}`
+      : "",
+    `Latest user request:\n${input.prompt.slice(0, 2800)}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const config: ProviderConfig =
     input.mode === "mission"
@@ -178,7 +197,7 @@ async function callFastPlanner(input: {
       const parsed = parseJsonArrayFromText(rawText);
       if (Array.isArray(parsed) && parsed.length >= 2) {
         return {
-          tasks: normalizePlannedSubTasks(parsed, input.prompt, MAX_PARALLEL_SUB_AGENTS),
+          tasks: normalizePlannedSubTasks(parsed, input.prompt, MAX_PARALLEL_SUB_AGENTS, input.conversationContext),
           tokensUsed: usage?.totalTokens ?? 0,
         };
       }
@@ -188,7 +207,7 @@ async function callFastPlanner(input: {
   }
 
   return {
-    tasks: buildDeterministicSubTasks(input.prompt, targetCount),
+    tasks: buildDeterministicSubTasks(input.prompt, targetCount, input.conversationContext),
     tokensUsed: 0,
   };
 }
@@ -203,14 +222,18 @@ function resolveWorkerUrl(originUrl: string): string {
 
 export async function runParallelSubAgents(input: ParallelOrchestrationInput): Promise<ParallelOrchestrationOutput> {
   const startedAt = Date.now();
+  const conversationHistory = sanitizeSubAgentConversationHistory(input.conversationHistory);
+  const conversationContext = formatSubAgentConversationContext(conversationHistory, 3_500);
   const remainingOverall = input.softDeadlineAt ? Math.max(15_000, input.softDeadlineAt - startedAt) : SUB_AGENT_WORKER_SOFT_TIMEOUT_MS;
   const planBudgetMs = Math.min(11_000, Math.floor(remainingOverall * 0.25));
 
   const planned =
     input.mode === "mission" && remainingOverall < 28_000
-      ? { tasks: buildDeterministicSubTasks(input.prompt, clampSubAgentCount(input.requestedWorkers ?? 3, 2, 3)), tokensUsed: 0 }
+      ? { tasks: buildDeterministicSubTasks(input.prompt, clampSubAgentCount(input.requestedWorkers ?? 3, 2, 3), conversationContext), tokensUsed: 0 }
       : await callFastPlanner({
           prompt: input.prompt,
+          conversationContext,
+          sharedContext: input.sharedContext,
           mode: input.mode,
           modelId: input.modelId,
           requestedWorkers: input.requestedWorkers,
@@ -312,6 +335,7 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
               modelId: input.modelId,
               coderModel: input.coderModel,
               githubEnabled: input.githubEnabled,
+              ...(conversationHistory.length > 0 ? { conversationHistory } : {}),
               sharedContext: input.sharedContext,
               languageHint: input.languageHint ?? "en",
               maxUsageTokens: workerBudgetTokens,
