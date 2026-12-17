@@ -1,5 +1,5 @@
 export const RESPONSE_CONTINUATION_MARKER = "[KYVORIX:CONTINUE_RESPONSE]";
-export const MAX_AUTOMATIC_RESPONSE_CONTINUATIONS = 6;
+export const MAX_AUTOMATIC_RESPONSE_CONTINUATIONS = 10;
 
 // Network/edge interruptions are recovered separately from model token-limit continuations.
  // Keep recovery bounded so a persistent outage cannot create an endless retry loop.
