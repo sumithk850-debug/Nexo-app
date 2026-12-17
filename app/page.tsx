@@ -91,7 +91,7 @@ import { LIVE_PROGRESS_REQUEST_HEADER, resolveLiveProgressResponse } from "@/lib
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
 import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
-import { Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
+import { ArrowDown, Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
 function getUnlockedTiers(plan?: string): string[] {
   const normalized = (plan ?? "").toLowerCase();
@@ -727,6 +727,8 @@ export default function ChatPage() {
     : getActiveModelDisplayName({ selectedModel, coderModel, isCoderMode });
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   async function loadSavedDefaultModel(settingsUserId: string) {
     const { data, error } = await supabase
@@ -831,8 +833,32 @@ export default function ChatPage() {
     return () => window.removeEventListener("message", handleBrowserMessage);
   }, [user?.id]);
 
-  useEffect(() => {
+  function handleTranscriptScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom <= 88;
+    shouldAutoScrollRef.current = nearBottom;
+    setShowJumpToLatest(!nearBottom && messages.length > 0 && el.scrollHeight > el.clientHeight + 120);
+  }
+
+  function jumpToLatest() {
+    shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }
+
+  useEffect(() => {
+    if (messages.length === 0) {
+      shouldAutoScrollRef.current = true;
+      setShowJumpToLatest(false);
+      return;
+    }
+    if (!shouldAutoScrollRef.current) return;
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: isStreaming ? "instant" : "smooth",
+    });
   }, [messages, isStreaming]);
 
   // Parse repository changes from every model, then prepare an immutable server-side proposal.
@@ -2506,6 +2532,8 @@ export default function ChatPage() {
 
   async function handleSend() {
     const text = input.trim();
+    shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     if ((!text && attachedFiles.length === 0) || isStreaming || streamingLockRef.current || attachmentPreparationLockRef.current || repositoryPushLockRef.current) return;
     if (pendingApproval && text && attachedFiles.length === 0) {
       const approvalReply = classifyApprovalReply(text);
@@ -3024,7 +3052,8 @@ export default function ChatPage() {
 
         <div className="flex flex-1 flex-col overflow-hidden xl:flex-row">
           <div className={`flex min-h-0 flex-1 flex-col transition-all duration-500 ${isCoderMode && lastExtractedCode ? 'w-full xl:w-1/2' : 'w-full'}`}>
-            <div ref={scrollRef} className="flex-1 overflow-y-auto scroll-smooth custom-scrollbar">
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div ref={scrollRef} onScroll={handleTranscriptScroll} className="flex-1 overflow-y-auto custom-scrollbar">
               <div className="mx-auto max-w-3xl px-4 py-8">
                 {browserCardVisible && (
                   <BrowserConnectionCard
@@ -3159,6 +3188,26 @@ export default function ChatPage() {
                   </div>
                 )}
               </div>
+              </div>
+              {showJumpToLatest && messages.length > 0 && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-4">
+                  <button
+                    type="button"
+                    onClick={jumpToLatest}
+                    aria-label="Jump to latest message"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-edge/90 bg-panel/90 px-3.5 py-1.5 text-xs font-medium text-ink shadow-[0_8px_24px_rgba(0,0,0,0.22)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:border-cyan/50 hover:text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 motion-safe:animate-[kvx-jump-in_0.2s_ease-out]"
+                  >
+                    {isStreaming && (
+                      <span className="relative flex h-2 w-2" aria-hidden="true">
+                        <span className="absolute inline-flex h-full w-full rounded-full bg-cyan opacity-75 motion-safe:animate-ping motion-reduce:animate-none" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-cyan" />
+                      </span>
+                    )}
+                    <span>{isStreaming ? "Streaming · Jump to latest" : "Jump to latest"}</span>
+                    <ArrowDown className="h-3.5 w-3.5 text-cyan" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <AgentStatusLine streaming={isStreaming} events={timelineEvents} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Clock3, Loader2 } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Clock3, Layers, Loader2 } from "lucide-react";
 import type { ActionEvent } from "@/lib/actionEngine";
 import {
   buildActivityRows, formatTimelineDuration, groupActivityRows, groupSubtitle, groupTitle, timelineElapsedMs, timelineOutcome,
@@ -91,6 +91,10 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
   // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
   const open = override ?? outcome === "issues";
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
+  const subagentRows = useMemo(() => rows.filter((row) => row.kind === "subagent"), [rows]);
+  const runningSubagents = subagentRows.filter((row) => row.status === "running").length;
+  const doneSubagents = subagentRows.filter((row) => row.status === "done").length;
+  const failedSubagents = subagentRows.filter((row) => row.status === "failed").length;
 
   return (
     <section
@@ -118,6 +122,108 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
+
+      {subagentRows.length > 0 && (
+        <div
+          className={`mt-2 space-y-2 pl-7 ${FADE_IN}`}
+          aria-label="Parallel sub-agent worker lanes"
+          data-subagent-lanes={subagentRows.length}
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+              <Layers className="h-3.5 w-3.5 text-cyan" aria-hidden="true" />
+              <span>
+                {runningSubagents > 0
+                  ? `Sub-agent is running · ${runningSubagents}/${subagentRows.length} active`
+                  : failedSubagents > 0
+                    ? `${doneSubagents}/${subagentRows.length} workers completed · ${failedSubagents} failed`
+                    : `${doneSubagents}/${subagentRows.length} parallel workers completed`}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setOverride(!open)}
+              className="text-[11px] font-medium text-cyan/90 transition hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
+            >
+              {open ? ui.hideDetails : ui.openDetails}
+            </button>
+          </div>
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(5, Math.max(1, subagentRows.length))}, minmax(0, 1fr))` }}>
+            {subagentRows.slice(0, 5).map((lane) => {
+              const laneRunning = lane.status === "running" && streaming;
+              const laneDone = lane.status === "done";
+              const laneFailed = lane.status === "failed";
+              return (
+                <div
+                  key={`bar-${lane.id}`}
+                  title={lane.target || lane.title}
+                  className="relative h-1.5 overflow-hidden rounded-full bg-edge/70"
+                >
+                  <div
+                    className={`h-full w-full rounded-full transition-colors duration-300 ${
+                      laneDone
+                        ? "bg-emerald-400"
+                        : laneFailed
+                          ? "bg-rose-400"
+                          : laneRunning
+                            ? "bg-cyan/35"
+                            : "bg-ink-faint/35"
+                    }`}
+                  />
+                  {laneRunning && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-transparent via-cyan to-transparent motion-safe:animate-[kvx-lane-shimmer_1.35s_ease-in-out_infinite] motion-reduce:hidden"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <ul className="space-y-1">
+            {subagentRows.slice(0, 5).map((lane) => {
+              const laneRunning = lane.status === "running" && streaming;
+              const laneDone = lane.status === "done";
+              const laneFailed = lane.status === "failed";
+              const laneElapsed =
+                lane.endedAt !== undefined
+                  ? formatTimelineDuration(Math.max(0, lane.endedAt - lane.startedAt))
+                  : laneRunning
+                    ? formatTimelineDuration(Math.max(0, clock - lane.startedAt))
+                    : null;
+              return (
+                <li
+                  key={`lane-${lane.id}`}
+                  className={`flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-xs transition-colors ${
+                    laneRunning
+                      ? "bg-cyan/[0.06] text-ink"
+                      : laneFailed
+                        ? "bg-rose-500/[0.06] text-rose-200"
+                        : "bg-panel/45 text-ink-muted"
+                  }`}
+                >
+                  {laneRunning ? (
+                    <Loader2 className="h-3 w-3 shrink-0 text-cyan motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : laneDone ? (
+                    <Check className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
+                  ) : laneFailed ? (
+                    <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" aria-hidden="true" />
+                  ) : (
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-ink-faint/50" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {lane.target || lane.title}
+                  </span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
+                    {laneElapsed ?? (laneDone ? "Done" : laneFailed ? "Failed" : "Queued")}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
 
       {open && (
         <ol className="relative mt-3 space-y-3 pl-8">
