@@ -15,6 +15,7 @@ const TOOL_LABELS: Record<string, string> = {
   supabase_read_rows: "Supabase read rows",
   vercel_list_projects: "Vercel list projects",
   vercel_list_deployments: "Vercel list deployments",
+  sub_agent_worker: "Sub-agent worker",
 };
 
 export function getToolDisplayLabel(operation: string): string {

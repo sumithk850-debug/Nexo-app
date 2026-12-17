@@ -25,6 +25,7 @@ export type ProgressStepKey =
   | "news"
   | "tools"
   | "tool"
+  | "subagent"
   | "connect"
   | "answer";
 
@@ -83,6 +84,7 @@ const FIXED_LABELS: Record<Exclude<ProgressStepKey, "tool">, Record<ProgressLang
   wikipedia: { en: "Searching Wikipedia", si: "Wikipedia සොයමින්" },
   news: { en: "Preparing today's news", si: "අද පුවත් සූදානම් කරමින්" },
   tools: { en: "Checking which tools are needed", si: "අවශ්‍ය මෙවලම් පරීක්ෂා කරමින්" },
+  subagent: { en: "Sub-agent is running", si: "Sub-agent is running" },
   connect: { en: "Connecting to the model", si: "මොඩල් එකට සම්බන්ධ වෙමින්" },
   answer: { en: "Writing the answer", si: "පිළිතුර ලියමින්" },
 };
@@ -258,7 +260,7 @@ const STATUSES = new Set<string>(["running", "done", "failed", "waiting"]);
 const BACKGROUND_STATUSES = new Set<BackgroundExecutionStatus>(["running", "completed", "failed", "stopped"]);
 const KEYS = new Set<string>([
   "send", "plan", "read", "continue", "research", "links", "images", "preview", "github",
-  "context", "wikipedia", "news", "tools", "tool", "connect", "answer",
+  "context", "wikipedia", "news", "tools", "tool", "subagent", "connect", "answer",
 ]);
 
 export function createProgressMarker(snapshot: ProgressSnapshot): string {
@@ -575,6 +577,11 @@ export function summarizeProgress(
   const meta = steps.length ? ui.stepsDone(steps.length, seconds) : undefined;
   if (failed) return { label: headline ?? ui.failed, state: "failed", count: steps.length, ...(meta ? { meta } : {}) };
   if (streaming) {
+    const runningSubagent = [...steps].reverse().find((step) => step.status === "running" && step.key === "subagent");
+    if (runningSubagent) {
+      const taskPart = runningSubagent.detail ? ` · ${runningSubagent.detail}` : "";
+      return { label: `Sub-agent is running${taskPart}`, state: "running", count: steps.length, ...(meta ? { meta } : {}) };
+    }
     const running = [...steps].reverse().find((step) => step.status === "running") ?? steps[steps.length - 1];
     return { label: headline ?? (running ? labelFor(running) : ui.working), state: "running", count: steps.length, ...(meta ? { meta } : {}) };
   }

@@ -90,6 +90,7 @@ import {
 import { LIVE_PROGRESS_REQUEST_HEADER, resolveLiveProgressResponse } from "@/lib/liveProgress";
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
+import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
 import { Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
 function getUnlockedTiers(plan?: string): string[] {
@@ -239,6 +240,8 @@ export default function ChatPage() {
   const [deepResearchOpen, setDeepResearchOpen] = useState(false);
   const [projectArchitectOpen, setProjectArchitectOpen] = useState(false);
   const [deepResearchRunning, setDeepResearchRunning] = useState(false);
+  const [deepResearchSubAgentStatus, setDeepResearchSubAgentStatus] = useState<string | null>(null);
+  const [parallelAgentsEnabled, setParallelAgentsEnabled] = useState(false);
   const [nexoLiveOpen, setNexoLiveOpen] = useState(false);
   const [activePersona, setActivePersona] = useState("general");
   const [selectedModel, setSelectedModel] = useState<NexoModelId>("nexio-1.1");
@@ -1527,6 +1530,7 @@ export default function ChatPage() {
           ...(durableMessageId ? { durableMessageId } : {}),
           persistedModelId,
           ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
+          ...(parallelAgentsEnabled ? { parallelAgentsEnabled: true } : {}),
           ...(answerNow ? { answerNow: true } : {}),
           ...(checkpointResume ? { checkpointResume } : {}),
         }),
@@ -2172,15 +2176,16 @@ export default function ChatPage() {
     signal: AbortSignal
   ): Promise<string> {
     if (!sessionId) throw new Error("Your session is still initializing. Please try again in a moment.");
+    setDeepResearchSubAgentStatus(null);
     onProgress("sources");
     let report = "";
     let researchActionSummary = "";
     let pendingCheckpoint: CheckpointResumeSignal | undefined;
     for (let cycleIndex = 0; cycleIndex < MAX_CHECKPOINT_RESUME_CYCLES; cycleIndex += 1) {
       if (signal.aborted) break;
-      const response = await authenticatedFetch("/api/chat", {
+      const liveResearchRes = await authenticatedFetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [LIVE_PROGRESS_REQUEST_HEADER]: "1" },
         signal,
         body: JSON.stringify({
           modelId: selectedModel,
@@ -2195,9 +2200,20 @@ export default function ChatPage() {
           messages: [{ role: "user", content: request.prompt }],
           persona: "general",
           isDeepResearch: true,
+          parallelAgentsEnabled: true,
           researchTopic: request.topic,
           ...(pendingCheckpoint ? { checkpointResume: pendingCheckpoint } : {}),
         }),
+      });
+      const response = await resolveLiveProgressResponse(liveResearchRes, {
+        onProgress: (snapshot) => {
+          const runningSub = [...snapshot.steps].reverse().find((s) => s.key === "subagent" && s.status === "running");
+          if (runningSub) {
+            setDeepResearchSubAgentStatus(runningSub.detail ? `Sub-agent is running · ${runningSub.detail}` : "Sub-agent is running");
+          } else if (snapshot.headline && /sub-agent is running/i.test(snapshot.headline)) {
+            setDeepResearchSubAgentStatus(snapshot.headline);
+          }
+        },
       });
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
@@ -2245,6 +2261,7 @@ export default function ChatPage() {
       }
       break;
     }
+    setDeepResearchSubAgentStatus(null);
     const finalReport = (researchActionSummary + stripWikipediaChatMarkers(report)).trim();
     onReportUpdate(finalReport);
     return finalReport;
@@ -2601,7 +2618,13 @@ export default function ChatPage() {
     progressSeededRef.current = assistantId;
     // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
     const webResearchToken = null;
-    const nativeToolToken = text ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken)) : null;
+    const shouldUseParallelNow = Boolean(text) && shouldUseParallelSubAgents(text, {
+      explicitToggle: parallelAgentsEnabled,
+      mode: isCoderMode ? "coder" : "chat",
+    });
+    const nativeToolToken = text && !shouldUseParallelNow
+      ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken))
+      : null;
     await streamResponse(chatId, conversationForApi, assistantId, undefined, prepared.imagePayloads, controller, initialAssistantContent, 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
   }
 
@@ -2760,7 +2783,13 @@ export default function ChatPage() {
     progressSeededRef.current = assistantId;
     // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
     const webResearchToken = null;
-    const nativeToolToken = await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));
+    const shouldUseParallelNow = shouldUseParallelSubAgents(text, {
+      explicitToggle: parallelAgentsEnabled,
+      mode: isCoderMode ? "coder" : "chat",
+    });
+    const nativeToolToken = shouldUseParallelNow
+      ? null
+      : await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));
     await streamResponse(chatId, nextMessages, assistantId, undefined, undefined, controller, "", 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
   }
 
@@ -2886,6 +2915,7 @@ export default function ChatPage() {
           running={deepResearchRunning}
           onRunningChange={setDeepResearchRunning}
           sessionReady={Boolean(sessionId)}
+          subAgentStatus={deepResearchSubAgentStatus}
         />
       )}
 
@@ -3187,6 +3217,8 @@ export default function ChatPage() {
               onOpenLiveTalk={() => setNexoLiveOpen(true)}
               sessionId={sessionId}
               userId={user?.id}
+              parallelAgentsEnabled={parallelAgentsEnabled}
+              onToggleParallelAgents={() => setParallelAgentsEnabled((v) => !v)}
             />
           </div>
 

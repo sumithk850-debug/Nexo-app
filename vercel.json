@@ -5,6 +5,9 @@
     },
     "app/api/internal/mission-worker/route.ts": {
       "maxDuration": 55
+    },
+    "app/api/internal/sub-agent/route.ts": {
+      "maxDuration": 300
     }
   },
   "crons": [

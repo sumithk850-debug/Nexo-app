@@ -13,6 +13,8 @@ import {
 } from "@/lib/checkpointSupervisor";
 import { saveExecutionCheckpoint } from "@/lib/checkpointStore.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
+import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
+import { runParallelSubAgents } from "@/lib/subAgentOrchestrator.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 55;
@@ -248,7 +250,7 @@ async function saveCheckpoint(admin: Admin, job: MissionJob, stepIndex: number, 
   }
 }
 
-async function processClaimedJob(job: MissionJob, startedAt: number) {
+async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?: string) {
   const admin = getSupabaseAdmin();
 
   if (!Array.isArray(job.plan) || job.plan.length === 0) {
@@ -338,17 +340,100 @@ async function processClaimedJob(job: MissionJob, startedAt: number) {
   let toolRuns: StoredToolRun[] = [];
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error("The server-side AI provider is not configured.");
-  try {
-    const budget = Math.min(MISSION_TOOL_STEP_BUDGET_MS, remainingBudgetMs(startedAt));
-    const toolStep = await runMissionToolStep({
-      apiKey, modelId: MODEL_CANDIDATES[0], system, prompt, userId: job.user_id, maxSteps: 4, totalMs: budget,
-    });
-    output = toolStep.text;
-    toolRuns = toolStep.runs.map((run) => ({ name: run.name, failed: run.failed, status: run.status, summary: run.summary.slice(0, 300) }));
-    await persistToolRuns(job, job.current_step, toolStep.runs);
-  } catch (error) {
-    if (error instanceof ProviderQuotaError) throw error;
-    console.warn("[mission-worker:tool-step]", error instanceof Error ? error.message : "unknown error");
+
+  const isClosingReviewStep = job.current_step >= job.plan.length - 1;
+  const shouldParallelizeStep =
+    !isClosingReviewStep &&
+    Boolean(originUrl) &&
+    remainingBudgetMs(startedAt) >= 24_000 &&
+    shouldUseParallelSubAgents(step.instruction + "\n" + job.prompt, { mode: "mission" });
+
+  if (shouldParallelizeStep && originUrl) {
+    try {
+      await logEvent(job, "tool_run", job.current_step, {
+        status: "Sub-agent is running",
+        currentTask: step.title,
+        parallel: true,
+      });
+      const parallelBudgetMs = Math.min(26_000, remainingBudgetMs(startedAt) - 6_000);
+      const parallelOut = await runParallelSubAgents({
+        originUrl,
+        prompt: step.instruction + "\n\nOverall mission context:\n" + job.prompt.slice(0, 1200),
+        mode: "mission",
+        modelId: "spadec-3.5",
+        userId: job.user_id,
+        sessionId: "mission:" + job.id,
+        githubEnabled: true,
+        sharedContext: priorResults || undefined,
+        languageHint: "en",
+        totalTokenBudget: 6_000,
+        requestedWorkers: 3,
+        workerTimeoutMs: Math.min(21_000, parallelBudgetMs),
+        softDeadlineAt: Date.now() + parallelBudgetMs,
+      });
+
+      const quotaErr = parallelOut.results
+        .map((r) => r.error || "")
+        .find((err) => err.startsWith("QUOTA_EXHAUSTED:"));
+      if (quotaErr && parallelOut.succeededCount === 0) {
+        const seconds = Number(quotaErr.split(":")[1]) || 120;
+        throw new ProviderQuotaError(seconds);
+      }
+
+      const aggregatedRuns = parallelOut.results.flatMap((r) =>
+        r.toolRuns.map((run) => ({
+          name: run.name,
+          argsHash: outputSha256(r.subAgentId + ":" + run.name),
+          status: run.status,
+          failed: run.failed,
+          summary: ("[" + r.title + "] " + run.summary).slice(0, 300),
+          durationMs: r.durationMs,
+        })),
+      );
+      if (aggregatedRuns.length > 0) {
+        toolRuns = aggregatedRuns.map((run) => ({
+          name: run.name,
+          failed: run.failed,
+          status: run.status,
+          summary: run.summary,
+        }));
+        await persistToolRuns(job, job.current_step, aggregatedRuns);
+      }
+
+      if (parallelOut.succeededCount > 0) {
+        if (remainingBudgetMs(startedAt) >= 8_000) {
+          output = await callModel(
+            system,
+            prompt + "\n\n" + parallelOut.contextBlock,
+            1800,
+            startedAt,
+          );
+        } else {
+          output = parallelOut.results
+            .filter((r) => r.ok && r.output.trim().length > 0)
+            .map((r) => "### " + r.title + "\n" + r.output)
+            .join("\n\n");
+        }
+      }
+    } catch (error) {
+      if (error instanceof ProviderQuotaError) throw error;
+      console.warn("[mission-worker:parallel-subagents]", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+
+  if (output.trim().length < 40) {
+    try {
+      const budget = Math.min(MISSION_TOOL_STEP_BUDGET_MS, remainingBudgetMs(startedAt));
+      const toolStep = await runMissionToolStep({
+        apiKey, modelId: MODEL_CANDIDATES[0], system, prompt, userId: job.user_id, maxSteps: 4, totalMs: budget,
+      });
+      output = toolStep.text;
+      toolRuns = toolStep.runs.map((run) => ({ name: run.name, failed: run.failed, status: run.status, summary: run.summary.slice(0, 300) }));
+      await persistToolRuns(job, job.current_step, toolStep.runs);
+    } catch (error) {
+      if (error instanceof ProviderQuotaError) throw error;
+      console.warn("[mission-worker:tool-step]", error instanceof Error ? error.message : "unknown error");
+    }
   }
   if (output.trim().length < 40) {
     // The tool-using attempt produced nothing usable (timeout, model without tool support): fall back to a plain
@@ -453,7 +538,7 @@ async function handleWorker(req: NextRequest) {
 
     const startedAt = Date.now();
     try {
-      const outcome = await processClaimedJob(job, startedAt);
+      const outcome = await processClaimedJob(job, startedAt, req.url);
       const currentStepCount = "step" in outcome && typeof outcome.step === "number" ? outcome.step : job.current_step;
       const shouldAutoChain =
         (outcome.outcome === "planned" || outcome.outcome === "step_saved") &&

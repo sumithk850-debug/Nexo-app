@@ -6,7 +6,7 @@
 import type { ActionEvent } from "./actionEngine";
 import type { MessageProgress, ProgressStep } from "./progressSteps";
 
-export type ActivityKind = "thinking" | "step" | "read" | "search" | "database" | "deploy" | "web" | "command" | "answer" | "note";
+export type ActivityKind = "thinking" | "step" | "subagent" | "read" | "search" | "database" | "deploy" | "web" | "command" | "answer" | "note";
 export type ActivityStatus = "running" | "done" | "failed" | "waiting";
 export type ActivityFilter = "all" | "commands" | "issues";
 
@@ -40,6 +40,7 @@ export function isNarrationEvent(event: Pick<ActionEvent, "operation">): boolean
 
 export function kindForEvent(event: Pick<ActionEvent, "provider" | "operation">): ActivityKind {
   if (isNarrationEvent(event)) return "note";
+  if (event.operation === "sub_agent_worker") return "subagent";
   if (isCommandOperation(event.operation)) return "command";
   switch (event.provider) {
     case "github": return /read|list/.test(event.operation) ? "read" : "web";
@@ -60,6 +61,7 @@ function statusForPhase(phase: ActionEvent["phase"]): ActivityStatus {
 }
 
 function stepKind(step: ProgressStep): ActivityKind {
+  if (step.key === "subagent") return "subagent";
   if (step.key === "answer") return "answer";
   if (step.key === "research" || step.key === "wikipedia" || step.key === "news") return "search";
   if (step.key === "github") return "read";
@@ -88,7 +90,7 @@ export function buildActivityRows(progress: MessageProgress | undefined, events:
     const event = latest.get(step.id);
     if (event) used.add(event.actionId);
     rows.push(event ? rowFromEvent(event, step) : {
-      id: step.id, kind: stepKind(step), title: step.label, target: step.detail,
+      id: step.id, kind: stepKind(step), title: step.key === "subagent" && step.status !== "running" ? (step.status === "failed" ? "Sub-agent failed" : "Sub-agent completed") : step.label, target: step.detail,
       status: step.status, startedAt: step.startedAt, ...(step.endedAt !== undefined ? { endedAt: step.endedAt } : {}),
     });
   }
@@ -102,13 +104,18 @@ export function buildActivityRows(progress: MessageProgress | undefined, events:
 function rowFromEvent(event: ActionEvent, step?: ProgressStep): ActivityRow {
   if (isNarrationEvent(event)) return { id: event.actionId, kind: "note", title: event.summary, status: "done", startedAt: event.createdAt };
   const details = event.details ?? {};
+  const kind = kindForEvent(event);
+  const status = statusForPhase(event.phase);
+  const defaultTitle = kind === "subagent"
+    ? (status === "running" ? "Sub-agent is running" : status === "failed" ? "Sub-agent failed" : "Sub-agent completed")
+    : (step?.label ?? event.operation.replace(/_/g, " "));
   return {
     id: event.actionId,
-    kind: kindForEvent(event),
-    title: step?.label ?? event.operation.replace(/_/g, " "),
+    kind,
+    title: defaultTitle,
     target: event.target || undefined,
     result: event.summary || undefined,
-    status: statusForPhase(event.phase),
+    status,
     startedAt: step?.startedAt ?? event.createdAt,
     ...(step?.endedAt !== undefined ? { endedAt: step.endedAt } : {}),
     verification: event.verification,
