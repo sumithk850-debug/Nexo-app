@@ -144,6 +144,8 @@ export interface NativeToolLoopInput {
   onActionEvent?: (event: ActionEvent) => void;
   onTaskSummary?: (summary: string) => void;
   signal?: AbortSignal;
+  /** Optional parent wall-clock soft deadline (ms epoch) so tool rounds stop with enough time for checkpointing. */
+  softDeadlineAt?: number;
 }
 export interface GitHubNativeToolActivity {
   id: string;
@@ -158,6 +160,7 @@ export interface NativeToolLoopResult {
   contextBlock: string;
   usedTools: string[];
   rounds: number;
+  timedOutNearBudget?: boolean;
   githubActivities?: GitHubNativeToolActivity[];
   actionEvents?: ActionEvent[];
   /** Repositories (owner/name) for which the chat must show the secure token panel. */
@@ -1001,6 +1004,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let narrationsSent = 0;
   const MAX_NARRATIONS = 10;
 
+  const loopDeadlineAt = typeof input.softDeadlineAt === "number" && Number.isFinite(input.softDeadlineAt)
+    ? Math.min(turnStartedAt + TOOL_LOOP_BUDGET_MS, input.softDeadlineAt)
+    : turnStartedAt + TOOL_LOOP_BUDGET_MS;
+  let timedOutNearBudget = false;
   for (const candidate of candidates) {
     const candidateProvider = candidate === input.model ? input.provider : (input.geminiFallbackModels ?? []).includes(candidate) ? "gemini" : "openrouter";
     const useGroq = candidateProvider === "groq";
@@ -1015,7 +1022,12 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const forced = (executed.length === 0 && forceFirstTool) || developmentTaskWaiting;
       // Out of time for another model round: answer from what was already verified.
       if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
-      if (executed.length > 0 && Date.now() > turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS) break;
+      if (Date.now() > loopDeadlineAt - MODEL_ROUND_RESERVE_MS) {
+        if (executed.length > 0 || (typeof input.softDeadlineAt === "number" && Date.now() >= input.softDeadlineAt - MODEL_ROUND_RESERVE_MS)) {
+          timedOutNearBudget = true;
+          break;
+        }
+      }
       if (input.usageReservationManagedExternally && input.maxUsageTokens !== undefined && accumulatedProviderTokens >= input.maxUsageTokens) break;
       const providerUrl = useGemini
         ? GEMINI_API_BASE + "/" + encodeURIComponent(candidate) + ":generateContent?key=" + encodeURIComponent(apiKey)
@@ -1054,7 +1066,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
 
       let response: Response | null;
       try {
-        response = await fetchProviderWithRetry(providerUrl, providerInit, input.signal, turnStartedAt + TOOL_LOOP_BUDGET_MS - MODEL_ROUND_RESERVE_MS);
+        response = await fetchProviderWithRetry(providerUrl, providerInit, input.signal, loopDeadlineAt - MODEL_ROUND_RESERVE_MS);
       } catch (error) {
         if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
         if (input.signal?.aborted) throw error;
@@ -1158,7 +1170,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const callResults = await mapWithConcurrency(selectedCalls, concurrency, async (call, callIndex) => {
         if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
-        const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: turnStartedAt + TOOL_LOOP_BUDGET_MS, maxResultChars: capability.maxResultChars, signal: input.signal });
+        const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: loopDeadlineAt, maxResultChars: capability.maxResultChars, signal: input.signal });
         const result = guarded.result;
         const needsApproval = isRecord(result) && result.code === "approval_required";
         const liveSummary = needsApproval && typeof result.summary === "string" ? result.summary : guarded.summary;
@@ -1196,11 +1208,11 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       if (useGemini && geminiParts.length) geminiContents.push({ role: "user", parts: geminiParts });
       if (totalCalls >= Math.min(MAX_TOOL_CALLS, capability.maxCalls)) break;
     }
-    if (executed.length > 0) return loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS));
+    if (executed.length > 0) return { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS)), timedOutNearBudget };
   }
   return executed.length
-    ? loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS))
-    : { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0 };
+    ? { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS)), timedOutNearBudget }
+    : { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0, timedOutNearBudget };
 }
 
 /** One structured line per model round (no prompt text, no secrets): which model, how many tokens, how many tool calls. */

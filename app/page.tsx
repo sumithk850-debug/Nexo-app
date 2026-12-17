@@ -38,6 +38,14 @@ import type { CoderModelId } from "@/lib/coderModels";
 import { SecretDetectedModal } from "@/components/SecretDetectedModal";
 import { parseCraftResponse, parseCraftSegments, applyDiff, type FileAction } from "@/lib/craftParser";
 import { canAutomaticallyContinue, canRecoverInterruptedResponse, consumeResponseContinuationMarker, isRecoverableResponseStatus, isRecoverableStreamError } from "@/lib/responseContinuation";
+import {
+  CHECKPOINT_RESUME_COOLDOWN_MS,
+  CHECKPOINT_RESUME_MARKER_PREFIX,
+  MAX_CHECKPOINT_RESUME_CYCLES,
+  consumeCheckpointResumeMarkers,
+  consumeStreamingCheckpointResumeMarkers,
+  type CheckpointResumeSignal,
+} from "@/lib/checkpointSupervisor";
 import { getPublicModel, type NexoModelId } from "@/lib/models";
 import type { ChatMessage, WebResearchCardState } from "@/lib/types";
 import type { SupabaseTask } from "@/lib/supabaseTaskParser";
@@ -1258,7 +1266,8 @@ export default function ChatPage() {
     nativeToolToken?: string,
     responseRecoveryDepth = 0,
     persistedMessageId?: string,
-    answerNow = false
+    answerNow = false,
+    checkpointResume?: CheckpointResumeSignal
   ) {
     const effectiveModel = override
       ? override.modelId
@@ -1398,6 +1407,7 @@ export default function ChatPage() {
           webResearchToken,
           nativeToolToken,
           ...(answerNow ? { answerNow: true } : {}),
+          ...(checkpointResume ? { checkpointResume } : {}),
         }),
       });
       // Turns the live-progress stream back into the original Response (same
@@ -1506,6 +1516,8 @@ export default function ChatPage() {
       let progressMarkerBuffer = "";
       let summaryMarkerBuffer = "";
       let thoughtMarkerBuffer = "";
+      let checkpointMarkerBuffer = "";
+      let checkpointResumeSignal: CheckpointResumeSignal | null = null;
       let needsAutomaticContinuation = false;
       let lastCheckpointLength = accumulated.length;
 
@@ -1535,7 +1547,10 @@ export default function ChatPage() {
         if (toolMarker.events.length > 0) {
           setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: [...(m.actionEvents ?? []), ...toolMarker.events] } : m));
         }
-        const marker = consumeResponseContinuationMarker(toolMarker.content);
+        const checkpointMarker = consumeStreamingCheckpointResumeMarkers(checkpointMarkerBuffer + toolMarker.content);
+        checkpointMarkerBuffer = checkpointMarker.pending;
+        if (checkpointMarker.resume) checkpointResumeSignal = checkpointMarker.resume;
+        const marker = consumeResponseContinuationMarker(checkpointMarker.content);
         needsAutomaticContinuation ||= marker.shouldContinue;
         accumulated += marker.content;
         recordStreamText(marker.content);
@@ -1601,7 +1616,14 @@ export default function ChatPage() {
         );
       }
 
-      const completedMarker = consumeResponseContinuationMarker(accumulated);
+      if (checkpointMarkerBuffer && !checkpointMarkerBuffer.startsWith(CHECKPOINT_RESUME_MARKER_PREFIX)) {
+        accumulated += checkpointMarkerBuffer;
+        checkpointMarkerBuffer = "";
+      }
+      const completedCheckpoint = consumeCheckpointResumeMarkers(accumulated + checkpointMarkerBuffer);
+      checkpointMarkerBuffer = "";
+      if (completedCheckpoint.resume) checkpointResumeSignal = completedCheckpoint.resume;
+      const completedMarker = consumeResponseContinuationMarker(completedCheckpoint.content);
       needsAutomaticContinuation ||= completedMarker.shouldContinue;
       accumulated = completedMarker.content;
       accumulated = stripRawToolCallText(normalizeRepositoryReadClaims(accumulated, verifiedReadPaths));
@@ -1613,6 +1635,46 @@ export default function ChatPage() {
         setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, actionEvents: latestActionEvents([...(m.actionEvents ?? []), ...actionEvents]) } : m));
       }
 
+      if (
+        checkpointResumeSignal &&
+        checkpointResumeSignal.cycle < MAX_CHECKPOINT_RESUME_CYCLES &&
+        !controller.signal.aborted
+      ) {
+        if (chatId && accumulated.trim()) {
+          await persistAssistantContent(accumulated).catch(() => {});
+        }
+        await new Promise<void>((resolve) => {
+          if (controller.signal.aborted) return resolve();
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            controller.signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, CHECKPOINT_RESUME_COOLDOWN_MS);
+          controller.signal.addEventListener("abort", onAbort, { once: true });
+        });
+        if (!controller.signal.aborted) {
+          return streamResponse(
+            chatId,
+            conversationSoFar,
+            assistantId,
+            override,
+            uploadedImages,
+            controller,
+            accumulated,
+            liveToolDepth,
+            responseContinuationDepth + 1,
+            undefined,
+            undefined,
+            responseRecoveryDepth,
+            durableMessageId,
+            false,
+            checkpointResumeSignal
+          );
+        }
+      }
       if (
         needsAutomaticContinuation &&
         canAutomaticallyContinue(responseContinuationDepth) &&
@@ -1977,56 +2039,78 @@ export default function ChatPage() {
   ): Promise<string> {
     if (!sessionId) throw new Error("Your session is still initializing. Please try again in a moment.");
     onProgress("sources");
-    const response = await authenticatedFetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify({
-        modelId: selectedModel,
-        sessionId,
-        userId: user?.id,
-        userName: user?.fullName,
-        githubEnabled: false,
-        isCoderMode: false,
-        supabaseProjectId: null,
-        uploadedImages: [],
-        isAutomaticContinuation: false,
-        messages: [{ role: "user", content: request.prompt }],
-        persona: "general",
-        isDeepResearch: true,
-        researchTopic: request.topic,
-      }),
-    });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      throw new Error(errorData?.message || errorData?.error || "Deep Research could not start. Please try again.");
-    }
-    if (!response.body) throw new Error("The research service returned no response stream.");
-    const researchActionEvents = (() => {
-      try {
-        const raw = response.headers.get("X-Kyvorix-Action-Events");
-        return sanitizeActionEvents(raw ? JSON.parse(decodeURIComponent(raw)) : [], 48);
-      } catch {
-        return [];
-      }
-    })();
-    const researchActionSummary = researchActionEvents.length
-      ? "### Research actions\n" + researchActionEvents.map((event: { provider: string; operation: string; target?: string; phase: string; summary: string; verification?: string }) =>
-          `- **${event.provider} / ${event.operation}** — ${event.phase.replace(/_/g, " ")}${event.target ? ` (${event.target})` : ""}: ${event.summary}${event.verification && event.verification !== "none" ? ` _[${event.verification.replace(/_/g, " ")}]_ ` : ""}`
-        ).join("\n") + "\n\n"
-      : "";
-    onProgress("analysis");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
     let report = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      report += decoder.decode(value, { stream: true });
-      onProgress("writing");
-      onReportUpdate(researchActionSummary + stripWikipediaChatMarkers(report));
+    let researchActionSummary = "";
+    let pendingCheckpoint: CheckpointResumeSignal | undefined;
+    for (let cycleIndex = 0; cycleIndex < MAX_CHECKPOINT_RESUME_CYCLES; cycleIndex += 1) {
+      if (signal.aborted) break;
+      const response = await authenticatedFetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          modelId: selectedModel,
+          sessionId,
+          userId: user?.id,
+          userName: user?.fullName,
+          githubEnabled: false,
+          isCoderMode: false,
+          supabaseProjectId: null,
+          uploadedImages: [],
+          isAutomaticContinuation: cycleIndex > 0,
+          messages: [{ role: "user", content: request.prompt }],
+          persona: "general",
+          isDeepResearch: true,
+          researchTopic: request.topic,
+          ...(pendingCheckpoint ? { checkpointResume: pendingCheckpoint } : {}),
+        }),
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.message || errorData?.error || "Deep Research could not start. Please try again.");
+      }
+      if (!response.body) throw new Error("The research service returned no response stream.");
+      if (cycleIndex === 0) {
+        const researchActionEvents = (() => {
+          try {
+            const raw = response.headers.get("X-Kyvorix-Action-Events");
+            return sanitizeActionEvents(raw ? JSON.parse(decodeURIComponent(raw)) : [], 48);
+          } catch {
+            return [];
+          }
+        })();
+        researchActionSummary = researchActionEvents.length
+          ? "### Research actions\n" + researchActionEvents.map((event: { provider: string; operation: string; target?: string; phase: string; summary: string; verification?: string }) =>
+              `- **${event.provider} / ${event.operation}** — ${event.phase.replace(/_/g, " ")}${event.target ? ` (${event.target})` : ""}: ${event.summary}${event.verification && event.verification !== "none" ? ` _[${event.verification.replace(/_/g, " ")}]_ ` : ""}`
+            ).join("\n") + "\n\n"
+          : "";
+      }
+      onProgress("analysis");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let cycleResume: CheckpointResumeSignal | null = null;
+      let markerPending = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        const parsed = consumeStreamingCheckpointResumeMarkers(markerPending + chunk);
+        markerPending = parsed.pending;
+        if (parsed.resume) cycleResume = parsed.resume;
+        report += parsed.content;
+        onProgress("writing");
+        onReportUpdate(researchActionSummary + stripWikipediaChatMarkers(report));
+      }
+      const tailParsed = consumeCheckpointResumeMarkers(markerPending + decoder.decode());
+      if (tailParsed.resume) cycleResume = tailParsed.resume;
+      report += tailParsed.content;
+      if (cycleResume && cycleResume.cycle < MAX_CHECKPOINT_RESUME_CYCLES && !signal.aborted) {
+        pendingCheckpoint = cycleResume;
+        await new Promise((resolve) => setTimeout(resolve, CHECKPOINT_RESUME_COOLDOWN_MS));
+        continue;
+      }
+      break;
     }
-    report += decoder.decode();
     const finalReport = (researchActionSummary + stripWikipediaChatMarkers(report)).trim();
     onReportUpdate(finalReport);
     return finalReport;

@@ -22,6 +22,22 @@ import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
 import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
+import {
+  CHECKPOINT_SOFT_DEADLINE_MS,
+  MAX_CHECKPOINT_RESUME_CYCLES,
+  VERCEL_MAX_DURATION_SECONDS,
+  canResumeCheckpointCycle,
+  createCheckpointResumeMarker,
+  isCheckpointBudgetExceeded,
+  type CheckpointResumeSignal,
+  type ExecutionCheckpoint,
+} from "@/lib/checkpointSupervisor";
+import {
+  buildCheckpointResumePrompt,
+  loadExecutionCheckpoint,
+  saveExecutionCheckpoint,
+  summarizeExecutionCheckpoint,
+} from "@/lib/checkpointStore.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
 import { runNativeToolLoop } from "@/lib/nativeTools.server";
@@ -598,6 +614,9 @@ export async function POST(req: NextRequest) {
 }
 
 async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike): Promise<Response> {
+  const requestStartedAt = Date.now();
+  const softCheckpointAt = requestStartedAt + CHECKPOINT_SOFT_DEADLINE_MS;
+  const hardCeilingAt = requestStartedAt + (VERCEL_MAX_DURATION_SECONDS * 1000) - 3_000;
   try {
     const body = await req.json();
 
@@ -617,6 +636,16 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
     const isAutomaticContinuation =
       body.isAutomaticContinuation === true;
+    const checkpointResumeInput = (
+      body.checkpointResume &&
+      typeof body.checkpointResume === "object"
+        ? body.checkpointResume
+        : null
+    ) as CheckpointResumeSignal | null;
+    const activeCheckpointCycle =
+      checkpointResumeInput && Number.isInteger(checkpointResumeInput.cycle) && checkpointResumeInput.cycle >= 1
+        ? Math.min(MAX_CHECKPOINT_RESUME_CYCLES, checkpointResumeInput.cycle + 1)
+        : 1;
     // Set by the browser when a first attempt ended without any visible answer: reasoning is cut to the minimum.
     const answerNow = body.answerNow === true;
 
@@ -1242,6 +1271,19 @@ Structure your review with clear sections and use code examples where helpful.`;
         + webResearchContext
         + "\nEND WEB RESEARCH CONTEXT.";
     }
+    const checkpointOwnerScope = userId ? `user:${userId}` : `session:${sessionId}`;
+    let loadedCheckpoint: ExecutionCheckpoint | null = null;
+    if (checkpointResumeInput?.checkpointId && checkpointResumeInput.cycle < MAX_CHECKPOINT_RESUME_CYCLES) {
+      loadedCheckpoint = await loadExecutionCheckpoint({
+        userId,
+        ownerScope: checkpointOwnerScope,
+        checkpointId: checkpointResumeInput.checkpointId,
+        fallbackToken: checkpointResumeInput.fallbackToken,
+      });
+      if (loadedCheckpoint) {
+        systemPrompt += buildCheckpointResumePrompt(loadedCheckpoint);
+      }
+    }
 
     // Native provider tool calls are available to all unlocked profiles.
     // This preflight executes read-only tools only; all writes continue through
@@ -1352,6 +1394,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         ? (summary) => progress.setHeadline(summary)
         : undefined,
       signal: req.signal,
+      softDeadlineAt: softCheckpointAt - 20_000,
     });
 
     if (nativeToolResult.usedTools.length > 0) {
@@ -1400,8 +1443,66 @@ Structure your review with clear sections and use code examples where helpful.`;
     // provider response to whatever remains from this request's daily budget.
     requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
     const MAX_RETRIES_PER_MODEL = 0;
-    const UPSTREAM_REQUEST_TIMEOUT_MS = 240_000;
-    const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = 240_000;
+    if (
+      activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES &&
+      (nativeToolResult.timedOutNearBudget || isCheckpointBudgetExceeded(requestStartedAt, CHECKPOINT_SOFT_DEADLINE_MS - 12_000))
+    ) {
+      const checkpoint = await summarizeExecutionCheckpoint({
+        checkpointId: loadedCheckpoint?.checkpointId,
+        taskType: isCoderMode ? "coder" : "chat",
+        cycle: activeCheckpointCycle,
+        goalSummary: latestResearchQuery || "Continue ongoing task",
+        partialOutput: "",
+        toolContextSummary: nativeToolResult.contextBlock,
+        usedTools: nativeToolResult.usedTools,
+        openRouterApiKey,
+        geminiApiKey,
+        groqApiKey,
+        timeoutMs: Math.max(0, hardCeilingAt - Date.now() - 4_000),
+      });
+      const saved = await saveExecutionCheckpoint({
+        userId,
+        ownerScope: checkpointOwnerScope,
+        checkpoint,
+      });
+      if (intelligenceReservationId) {
+        await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
+        intelligenceReservationId = null;
+      }
+      if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
+        const preEncoder = new TextEncoder();
+        const preNonce = Math.random().toString(36).slice(2);
+        const preStream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const running = (nativeToolResult.actionEvents ?? []).filter((event) => event.phase === "running");
+            if (running.length > 0) {
+              controller.enqueue(preEncoder.encode(createToolCallStreamMarker(running, preNonce)));
+            }
+            controller.enqueue(
+              preEncoder.encode(
+                createCheckpointResumeMarker({
+                  checkpointId: checkpoint.checkpointId,
+                  cycle: activeCheckpointCycle,
+                  progressHash: checkpoint.progressHash,
+                  fallbackToken: saved.fallbackToken,
+                })
+              )
+            );
+            controller.close();
+          },
+        });
+        return new Response(preStream, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-cache",
+            ...(nativeToolResult.actionEvents?.length ? { "X-Kyvorix-Action-Events": encodeHeaderJson(nativeToolResult.actionEvents), "X-Kyvorix-Tool-Marker-Nonce": preNonce } : {}),
+          },
+        });
+      }
+    }
+    const remainingForUpstream = Math.max(15_000, softCheckpointAt - Date.now());
+    const UPSTREAM_REQUEST_TIMEOUT_MS = Math.min(240_000, remainingForUpstream);
+    const UPSTREAM_STREAM_IDLE_TIMEOUT_MS = Math.min(240_000, remainingForUpstream);
 
     let upstreamRes: Response | null = null;
     let lastProviderError: unknown = null;
@@ -1735,6 +1836,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         let continuationSent = false;
         let sawDoneSignal = false;
         let sawProviderFinish = false;
+        let checkpointTriggered = false;
 
         // The retry (answerNow) must never end empty: if the model still wrote nothing, show the verified results.
         let fallbackSent = false;
@@ -1774,44 +1876,40 @@ Structure your review with clear sections and use code examples where helpful.`;
 
         try {
           while (true) {
-            const {
-              done,
-              value,
-            } =
-              await new Promise<
-                ReadableStreamReadResult<Uint8Array>
-              >(
-                (resolve, reject) => {
-                  const idleTimer =
-                    setTimeout(
-                      () =>
-                        reject(
-                          new Error(
-                            "UPSTREAM_STREAM_IDLE_TIMEOUT"
-                          )
-                        ),
-                      UPSTREAM_STREAM_IDLE_TIMEOUT_MS
-                    );
-
-                  reader.read().then(
-                    (result) => {
-                      clearTimeout(
-                        idleTimer
-                      );
-
-                      resolve(result);
-                    },
-                    (error) => {
-                      clearTimeout(
-                        idleTimer
-                      );
-
-                      reject(error);
-                    }
-                  );
+            const remainingSoftMs = softCheckpointAt - Date.now();
+            if (remainingSoftMs <= 0 && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
+              checkpointTriggered = true;
+              break;
+            }
+            const readOutcome = await new Promise<
+              | { kind: "chunk"; result: ReadableStreamReadResult<Uint8Array> }
+              | { kind: "checkpoint" }
+            >((resolve, reject) => {
+              const idleTimer = setTimeout(
+                () => reject(new Error("UPSTREAM_STREAM_IDLE_TIMEOUT")),
+                UPSTREAM_STREAM_IDLE_TIMEOUT_MS
+              );
+              const checkpointTimer = activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES
+                ? setTimeout(() => resolve({ kind: "checkpoint" }), Math.max(100, remainingSoftMs))
+                : null;
+              reader.read().then(
+                (result) => {
+                  clearTimeout(idleTimer);
+                  if (checkpointTimer) clearTimeout(checkpointTimer);
+                  resolve({ kind: "chunk", result });
+                },
+                (error) => {
+                  clearTimeout(idleTimer);
+                  if (checkpointTimer) clearTimeout(checkpointTimer);
+                  reject(error);
                 }
               );
-
+            });
+            if (readOutcome.kind === "checkpoint") {
+              checkpointTriggered = true;
+              break;
+            }
+            const { done, value } = readOutcome.result;
             if (done) break;
 
             buffer += decoder.decode(
@@ -1985,6 +2083,51 @@ Structure your review with clear sections and use code examples where helpful.`;
             }
           }
 
+          if (checkpointTriggered && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
+            try {
+              await reader.cancel();
+            } catch {
+              // Upstream stream cancellation is best-effort.
+            }
+            const checkpoint = await summarizeExecutionCheckpoint({
+              checkpointId: loadedCheckpoint?.checkpointId,
+              taskType: isCoderMode ? "coder" : "chat",
+              cycle: activeCheckpointCycle,
+              goalSummary: latestResearchQuery || "Continue ongoing task",
+              partialOutput: responseText,
+              toolContextSummary: nativeToolResult.contextBlock,
+              usedTools: nativeToolResult.usedTools,
+              openRouterApiKey,
+              geminiApiKey,
+              groqApiKey,
+              timeoutMs: Math.max(0, hardCeilingAt - Date.now() - 4_000),
+            });
+            const saved = await saveExecutionCheckpoint({
+              userId,
+              ownerScope: checkpointOwnerScope,
+              checkpoint,
+            });
+            if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
+              controller.enqueue(
+                encoder.encode(
+                  createCheckpointResumeMarker({
+                    checkpointId: checkpoint.checkpointId,
+                    cycle: activeCheckpointCycle,
+                    progressHash: checkpoint.progressHash,
+                    fallbackToken: saved.fallbackToken,
+                  })
+                )
+              );
+            }
+            if (intelligenceReservationId && providerActualTokens === null) {
+              await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
+              intelligenceReservationId = null;
+            } else {
+              await persistTokenUsage();
+            }
+            controller.close();
+            return;
+          }
           if (!sawDoneSignal && !sawProviderFinish) {
             throw new Error("UPSTREAM_STREAM_ENDED_EARLY");
           }

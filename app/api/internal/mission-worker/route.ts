@@ -3,9 +3,15 @@ import { normalizeStep, reviewStep, buildStepContext, parseAcceptance, outputSha
 import { startSpan } from "@/lib/agentTrace";
 import { runMissionToolStep, ProviderQuotaError } from "@/lib/agentSdk.server";
 import { MISSION_MODEL_TIMEOUT_MS, MISSION_TOOL_STEP_BUDGET_MS, MISSION_MIN_FALLBACK_MS, MISSION_LEASE_SECONDS, remainingBudgetMs } from "@/lib/missionRuntimeContract";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
-import { verifyMissionWorkerSignature } from "@/lib/missionWorkerAuth";
+import { createMissionWorkerSignature, verifyMissionWorkerSignature } from "@/lib/missionWorkerAuth";
+import {
+  CHECKPOINT_RESUME_COOLDOWN_MS,
+  MAX_CHECKPOINT_RESUME_CYCLES,
+  computeProgressHash,
+} from "@/lib/checkpointSupervisor";
+import { saveExecutionCheckpoint } from "@/lib/checkpointStore.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
 export const runtime = "nodejs";
@@ -212,6 +218,33 @@ async function saveCheckpoint(admin: Admin, job: MissionJob, stepIndex: number, 
     }, { onConflict: "mission_id,step_index", ignoreDuplicates: true });
   } catch (error) {
     console.warn("[mission-worker:checkpoint]", error instanceof Error ? error.message : "unknown error");
+  }
+  try {
+    const remainingSteps = Array.isArray(job.plan)
+      ? job.plan.slice(stepIndex + 1).map((item) => item.title)
+      : [];
+    const completedSummary = `Completed mission step ${stepIndex + 1}: ${job.plan?.[stepIndex]?.title ?? "Step"}\n${output.slice(0, 2500)}`;
+    const partialTail = output.slice(-1000);
+    await saveExecutionCheckpoint({
+      userId: job.user_id,
+      ownerScope: `user:${job.user_id}`,
+      checkpoint: {
+        schemaVersion: 1,
+        checkpointId: `mission_${job.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36)}`,
+        taskType: "mission",
+        cycle: Math.min(MAX_CHECKPOINT_RESUME_CYCLES, stepIndex + 1),
+        maxCycles: MAX_CHECKPOINT_RESUME_CYCLES,
+        goalSummary: `${job.title}: ${job.prompt.slice(0, 600)}`,
+        completedWork: completedSummary,
+        pendingSteps: remainingSteps,
+        partialOutputTail: partialTail,
+        progressHash: computeProgressHash(completedSummary, partialTail, remainingSteps),
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      },
+    });
+  } catch (error) {
+    console.warn("[mission-worker:github-checkpoint]", error instanceof Error ? error.message : "unknown error");
   }
 }
 
@@ -421,6 +454,41 @@ async function handleWorker(req: NextRequest) {
     const startedAt = Date.now();
     try {
       const outcome = await processClaimedJob(job, startedAt);
+      const currentStepCount = "step" in outcome && typeof outcome.step === "number" ? outcome.step : job.current_step;
+      const shouldAutoChain =
+        (outcome.outcome === "planned" || outcome.outcome === "step_saved") &&
+        currentStepCount < MAX_CHECKPOINT_RESUME_CYCLES &&
+        Boolean(serviceRoleKey);
+      if (shouldAutoChain) {
+        const nextWorkerUrl = new URL("/api/internal/mission-worker", req.url).toString();
+        const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? "";
+        after(async () => {
+          await new Promise((resolve) => setTimeout(resolve, CHECKPOINT_RESUME_COOLDOWN_MS));
+          const nextTs = String(Math.floor(Date.now() / 1000)).padStart(10, "0");
+          const nextWorkerSig = createMissionWorkerSignature(nextTs, "{}", serviceRoleKey);
+          const nextDispatchSig = expected
+            ? createHmac("sha256", expected).update(`${nextTs}.{}`).digest("hex")
+            : "";
+          try {
+            await fetch(nextWorkerUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(expected ? { Authorization: `Bearer ${expected}` } : {}),
+                "x-mission-timestamp": nextTs,
+                "x-mission-worker-signature": nextWorkerSig,
+                ...(nextDispatchSig ? { "x-mission-signature": nextDispatchSig } : {}),
+                ...(bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {}),
+              },
+              body: "{}",
+              signal: AbortSignal.timeout(10_000),
+              cache: "no-store",
+            });
+          } catch (chainError) {
+            console.warn("[mission-worker:auto-chain]", chainError instanceof Error ? chainError.message : "unknown error");
+          }
+        });
+      }
       return NextResponse.json({ ok: true, claimed: true, jobId: job.id, ...outcome }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (error instanceof ProviderQuotaError) {
