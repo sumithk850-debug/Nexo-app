@@ -541,7 +541,7 @@ async function main() {
     const types = read("lib/types.ts");
     assert.match(route, /buffer \+= decoder\.decode\(\)/, "The chat stream must flush the decoder after upstream EOF");
     assert.match(route, /const trailingLine = buffer\.trim\(\)/, "The final SSE frame must be processed even without a trailing newline");
-    assert.match(route, /trailingData === "\\[DONE\\]"/, "A final [DONE] frame without a newline must complete normally");
+    assert.match(route, /trailingData === "\[DONE\]"/, "A final [DONE] frame without a trailing newline must complete normally");
     assert.match(route, /trailingLine\.startsWith\("data:"\)/, "A final provider finish/usage frame without a newline must be parsed");
 
     assert.match(route, /withLiveProgress\(req, \(progress\) => handleChatRequest\(req, progress\)\)/, "POST must be wrapped by withLiveProgress");
