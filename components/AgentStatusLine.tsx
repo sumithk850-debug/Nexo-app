@@ -6,7 +6,8 @@ import { getActionStatusLabel, getToolCallLabel, getVerificationLabel, latestAct
 
 export function AgentStatusLine({ streaming, events }: { streaming: boolean; events: ActionEvent[] }) {
   const latest = latestActionEvents(events);
-  const current = latest[latest.length - 1];
+  const activeSubAgents = latest.filter((event) => event.operation === "sub_agent_worker" && event.phase === "running");
+  const current = activeSubAgents[0] ?? latest[latest.length - 1];
   if (!streaming && !current) return null;
 
   const failed = current?.phase === "failed" || current?.phase === "cancelled";
@@ -26,7 +27,11 @@ export function AgentStatusLine({ streaming, events }: { streaming: boolean; eve
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
       )}
       <span className="min-w-0 truncate">
-        {current ? `${getToolCallLabel(current.operation)} · ${getActionStatusLabel(current.phase)}` : "Preparing the next step"}
+        {activeSubAgents.length > 0
+          ? `Sub-agent is running${activeSubAgents.length > 1 ? ` (${activeSubAgents.length} active)` : ""}${current?.target ? ` · ${current.target}` : ""}`
+          : current
+            ? `${getToolCallLabel(current.operation)} · ${getActionStatusLabel(current.phase)}`
+            : "Preparing the next step"}
       </span>
       {current && (
         <span className="ml-auto shrink-0 rounded-full border border-edge px-2 py-0.5 text-[10px] text-ink-faint">

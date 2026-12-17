@@ -396,7 +396,10 @@ export function MissionCenter() {
                             {mission.plan.map((step, index) => (
                               <li key={`${mission.id}-${index}`} className="flex items-start gap-2.5 text-sm">
                                 {index < doneSteps ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : index === doneSteps && active ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-cyan" /> : <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-edge" />}
-                                <span className={index < doneSteps ? "text-ink" : "text-ink-muted"}>{step.title}{mission.step_results?.[index]?.toolRuns?.length ? <span className="ml-2 text-xs text-ink-muted">· {mission.step_results[index].toolRuns!.filter((run) => !run.failed).length}/{mission.step_results[index].toolRuns!.length} tool calls ok</span> : null}</span>
+                                <span className={index < doneSteps ? "text-ink" : index === doneSteps && active ? "text-ink" : "text-ink-muted"}>
+                                  {index === doneSteps && active ? (<><span className="font-semibold text-cyan">Sub-agent is running</span><span className="text-ink-muted">{` · ${step.title}`}</span></>) : step.title}
+                                  {mission.step_results?.[index]?.toolRuns?.length ? <span className="ml-2 text-xs tabular-nums text-ink-muted">· {mission.step_results[index].toolRuns!.filter((run) => !run.failed).length}/{mission.step_results[index].toolRuns!.length} tool calls ok</span> : null}
+                                </span>
                               </li>
                             ))}
                           </ol>

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus } from "lucide-react";
+import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus, Layers } from "lucide-react";
 import { ModelSelectorChip } from "./ModelSelectorChip";
 import { UsageWarningBanner } from "./UsageWarningBanner";
 import type { NexoModelId } from "@/lib/models";
@@ -15,18 +15,22 @@ function extractGithubPersonalAccessToken(value: string): string | null {
   return value.match(/(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,})/)?.[0] ?? null;
 }
 
-type ToolItem = "files" | "image" | "web" | "wikipedia" | "research" | "artifact" | "browser";
+type ToolItem = "files" | "image" | "web" | "wikipedia" | "research" | "artifact" | "browser" | "parallel";
 
 function SmartToolsMenu({
   onAttach,
   onOpenLiveTalk,
   onChange,
   onClose,
+  parallelAgentsEnabled,
+  onToggleParallelAgents,
 }: {
   onAttach: () => void;
   onOpenLiveTalk: () => void;
   onChange: (value: string) => void;
   onClose: () => void;
+  parallelAgentsEnabled?: boolean;
+  onToggleParallelAgents?: () => void;
 }) {
   const tools: Array<{
     id: ToolItem;
@@ -77,6 +81,12 @@ function SmartToolsMenu({
       prompt: "Research this topic thoroughly and give me a source-aware answer: ",
     },
     {
+      id: "parallel",
+      label: parallelAgentsEnabled ? "Parallel Sub-Agents (On)" : "Parallel Sub-Agents",
+      description: "Run 3-5 parallel workers for faster deep audits & research",
+      icon: Layers,
+    },
+    {
       id: "artifact",
       label: "Create a workbook",
       description: "Generate a professional Excel file with formulas",
@@ -86,6 +96,11 @@ function SmartToolsMenu({
   ];
 
   function selectTool(tool: typeof tools[number]) {
+    if (tool.id === "parallel") {
+      onToggleParallelAgents?.();
+      onClose();
+      return;
+    }
     if (tool.id === "files") {
       onAttach();
       onClose();
@@ -179,6 +194,8 @@ export function ChatInput({
   onOpenLiveTalk,
   sessionId,
   userId,
+  parallelAgentsEnabled = false,
+  onToggleParallelAgents,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -198,6 +215,8 @@ export function ChatInput({
   onOpenLiveTalk?: () => void;
   sessionId: string;
   userId?: string;
+  parallelAgentsEnabled?: boolean;
+  onToggleParallelAgents?: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -358,6 +377,8 @@ export function ChatInput({
               onOpenLiveTalk={() => onOpenLiveTalk?.()}
               onChange={onChange}
               onClose={() => setToolsOpen(false)}
+              parallelAgentsEnabled={parallelAgentsEnabled}
+              onToggleParallelAgents={onToggleParallelAgents}
             />
           )}
 
@@ -411,6 +432,18 @@ export function ChatInput({
               </button>
 
               <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} className="min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial" />
+              {onToggleParallelAgents && (
+                <button
+                  type="button"
+                  onClick={onToggleParallelAgents}
+                  aria-pressed={parallelAgentsEnabled}
+                  title="Toggle Parallel Multi-Agent Sub-Workers (3-5 concurrent workers)"
+                  className={`inline-flex h-9 sm:h-10 flex-shrink-0 items-center gap-1.5 rounded-[0.65rem] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${parallelAgentsEnabled ? "border-cyan/50 bg-cyan/10 text-cyan" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Parallel</span>
+                </button>
+              )}
             </div>
 
             <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgba(0,229,255,0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>

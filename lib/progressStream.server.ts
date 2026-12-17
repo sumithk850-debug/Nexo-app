@@ -53,7 +53,7 @@ export interface ProgressTrackerLike {
   /** True when the browser opted in to live progress (and understands the task-summary marker). */
   readonly live: boolean;
   setLanguage(lang: ProgressLanguage): void;
-  setHeadline(headline: string): void;
+  setHeadline(headline: string, options?: { force?: boolean }): void;
   start(key: ProgressStepKey, options?: StepOptions): void;
   done(key: ProgressStepKey, options?: { id?: string; detail?: string; reveal?: boolean }): void;
   fail(key: ProgressStepKey, options?: { id?: string; detail?: string }): void;
@@ -66,7 +66,7 @@ export interface ProgressTrackerLike {
 export class NoopProgressTracker implements ProgressTrackerLike {
   readonly live = false;
   setLanguage(): void {}
-  setHeadline(): void {}
+  setHeadline(_headline?: string, _options?: { force?: boolean }): void {}
   start(): void {}
   done(): void {}
   fail(): void {}
@@ -108,8 +108,8 @@ export class ProgressTracker implements ProgressTrackerLike {
     this.flush();
   }
 
-  setHeadline(headline: string): void {
-    if (this.closed || this.headline) return;
+  setHeadline(headline: string, options?: { force?: boolean }): void {
+    if (this.closed || (this.headline && !options?.force)) return;
     const clean = cleanHeadline(headline);
     if (!clean) return;
     this.headline = clean;

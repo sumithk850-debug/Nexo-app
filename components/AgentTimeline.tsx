@@ -184,9 +184,12 @@ export function AgentTimeline({
   const hasError = items.some((item) => item.state === "error");
   const progress = Math.min(100, Math.round((completedCount / Math.max(items.length, 1)) * 100));
   const agentCount = Math.min(3, 1 + Number(Boolean(searching)) + Number(actions.length > 0));
+  const activeSubAgents = latestToolEvents.filter((event) => event.operation === "sub_agent_worker" && event.phase === "running");
   const activeTool = latestToolEvents.find((event) => event.phase === "running" || event.phase === "verifying");
-  // The model's one-sentence task summary, when it wrote one, leads the dashboard.
-  const currentLabel = taskSummary?.trim() || (researchProgress?.message ?? (activeTool ? `${getToolCallLabel(activeTool.operation)} · ${getActionStatusLabel(activeTool.phase)}` : activeItem?.label) ?? (hasError ? "Action needs attention" : streaming ? "Preparing the next step" : "Execution complete"));
+  // Active parallel sub-agents surface clearly in English with their current task.
+  const currentLabel = activeSubAgents.length > 0
+    ? `Sub-agent is running${activeSubAgents.length > 1 ? ` (${activeSubAgents.length} active)` : ""}${activeSubAgents[0]?.target ? ` · ${activeSubAgents[0].target}` : ""}`
+    : taskSummary?.trim() || (researchProgress?.message ?? (activeTool ? `${getToolCallLabel(activeTool.operation)} · ${getActionStatusLabel(activeTool.phase)}` : activeItem?.label) ?? (hasError ? "Action needs attention" : streaming ? "Preparing the next step" : "Execution complete"));
 
   return (
     <section className="mx-auto mb-3 hidden w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-[1.35rem] border border-cyan/20 bg-panel/95 shadow-[0_18px_55px_rgba(0,0,0,0.2)] backdrop-blur-xl sm:block" aria-label={`${modelLabel} execution dashboard`} aria-live="polite">

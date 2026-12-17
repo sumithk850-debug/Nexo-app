@@ -61,6 +61,8 @@ import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
 import { verifyNativeToolContext } from "@/lib/nativeToolSignature.server";
 import { normalizeProviderUsage } from "@/lib/tokenAccounting";
+import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
+import { runParallelSubAgents } from "@/lib/subAgentOrchestrator.server";
 
 export const runtime = "nodejs";
 
@@ -1408,8 +1410,71 @@ Structure your review with clear sections and use code examples where helpful.`;
     if (isCoderMode) coderRemainingTokens = requestTokenBudget;
 
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
+    const parallelAgentsRequested = body.parallelAgentsEnabled === true;
+    const useParallelSubAgents =
+      !nativeToolVerified &&
+      shouldUseParallelSubAgents(latestResearchQuery, {
+        explicitToggle: parallelAgentsRequested,
+        isAutomaticContinuation,
+        answerNow,
+        mode: isCoderMode ? "coder" : (body.isDeepResearch === true || webResearchContext) ? "research" : "chat",
+      });
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified) progress.start("tools", { lazy: true });
+    let parallelResult: Awaited<ReturnType<typeof runParallelSubAgents>> | null = null;
+    if (useParallelSubAgents) {
+      progress.skip("tools");
+      let latestUserIndex = -1;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i]?.role === "user") {
+          latestUserIndex = i;
+          break;
+        }
+      }
+      const priorConversationHistory = latestUserIndex > 0
+        ? messages.slice(Math.max(0, latestUserIndex - 8), latestUserIndex).map((m) => ({
+            role: m.role,
+            content: m.content.slice(0, 1_200),
+          }))
+        : [];
+      parallelResult = await runParallelSubAgents({
+        originUrl: req.url,
+        prompt: latestResearchQuery,
+        conversationHistory: priorConversationHistory,
+        mode: isCoderMode ? "coder" : (body.isDeepResearch === true || webResearchContext) ? "research" : "chat",
+        modelId,
+        coderModel: isCoderMode ? activeCoderModel : undefined,
+        userId,
+        sessionId,
+        githubEnabled,
+        sharedContext: [
+          githubContextBlock ? githubContextBlock.slice(0, 3_000) : "",
+          webResearchContext ? webResearchContext.slice(0, 3_000) : "",
+          webContext ? webContext.slice(0, 2_000) : "",
+        ].filter(Boolean).join("\n\n") || undefined,
+        languageHint: baseProgressLanguage,
+        totalTokenBudget: requestTokenBudget,
+        webResearchAlreadyDone: Boolean(webResearchContext),
+        softDeadlineAt: softCheckpointAt - 18_000,
+        progress,
+        onProgressFlush: async () => {
+          if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+            await flushBackgroundAssistantMessage({
+              chatId: durableChatId,
+              sessionId,
+              messageId: verifiedDurableMessageId,
+              content: accumulatedPrefix,
+              modelId: persistedModelId || modelId,
+              lang: baseProgressLanguage,
+              backgroundStatus: "running",
+              progress: progress.snapshot(),
+            });
+          }
+        },
+        signal: executionAbort.signal,
+      });
+      nativeToolActualTokens += parallelResult.totalTokensUsed;
+    }
     const nativeToolResult = nativeToolVerified ? {
       contextBlock: nativeToolVerified.contextBlock,
       usedTools: nativeToolVerified.usedTools,
@@ -1417,6 +1482,14 @@ Structure your review with clear sections and use code examples where helpful.`;
       githubActivities: nativeToolVerified.githubActivities,
       actionEvents: nativeToolVerified.actionEvents,
       tokenRequests: nativeToolVerified.tokenRequests,
+    } : parallelResult ? {
+      contextBlock: parallelResult.contextBlock,
+      usedTools: parallelResult.usedTools,
+      rounds: 1,
+      githubActivities: undefined,
+      actionEvents: parallelResult.actionEvents,
+      tokenRequests: parallelResult.tokenRequests,
+      timedOutNearBudget: isCheckpointBudgetExceeded(requestStartedAt, CHECKPOINT_SOFT_DEADLINE_MS - 15_000),
     } : await runNativeToolLoop({
       onActionEvent: (event) => {
         // Cards and narration reach the chat the moment they happen, not after the whole tool loop is over.

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle, Ban, Check, ChevronDown, Clock3, Database, ExternalLink, FileSearch, Globe2, Loader2, Rocket,
-  MessageCircle, Search, ShieldCheck, Sparkles, Terminal, Circle,
+  MessageCircle, Search, ShieldCheck, Sparkles, Terminal, Circle, Users,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import {
@@ -15,13 +15,14 @@ import { ScreenshotGallery } from "./ScreenshotGallery";
 import { ACTIVE, LiveOutput, TASK_LABELS, statusText, stepIcon, type CommandJob } from "./CommandExecutionPanel";
 
 export const KIND_ICON: Record<ActivityKind, typeof Circle> = {
-  thinking: Sparkles, step: Circle, read: FileSearch, search: Search, database: Database, deploy: Rocket,
+  thinking: Sparkles, step: Circle, subagent: Users, read: FileSearch, search: Search, database: Database, deploy: Rocket,
   web: Globe2, command: Terminal, answer: Check, note: MessageCircle,
 };
 
 export const KIND_TONE: Record<ActivityKind, string> = {
   thinking: "border-cyan/30 bg-cyan/10 text-cyan",
   step: "border-edge bg-void/40 text-ink-muted",
+  subagent: "border-cyan/30 bg-cyan/10 text-cyan",
   read: "border-slate-300/20 bg-slate-300/10 text-slate-200",
   search: "border-amber-400/25 bg-amber-400/10 text-amber-300",
   database: "border-emerald-400/25 bg-emerald-400/10 text-emerald-300",

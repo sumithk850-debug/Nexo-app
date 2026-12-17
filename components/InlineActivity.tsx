@@ -110,7 +110,11 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.working : ui.workedFor} {elapsed}</span>
-          {current && <span className="block truncate text-xs leading-4 text-ink-faint">{current.title}</span>}
+          {current && (
+            <span className="block truncate text-xs leading-4 text-ink-faint">
+              {current.kind === "subagent" ? `Sub-agent is running${current.target ? ` · ${current.target}` : ""}` : current.title}
+            </span>
+          )}
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
@@ -130,9 +134,12 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
                     <p className="min-w-0 flex-1 whitespace-pre-line break-words text-sm leading-6 text-ink">{item.row.kind === "thinking" ? item.row.result : item.row.title}</p>
                   </div>
                 ) : item.type === "step" ? (
-                  <div className={`flex min-w-0 items-center gap-2 px-1 py-1.5 text-xs text-ink-muted ${FADE_IN}`} data-kind={item.row.kind} data-status={item.row.status}>
+                  <div className={`flex min-w-0 items-center gap-2 px-1 py-1.5 text-xs ${item.row.kind === "subagent" && item.row.status === "running" && streaming ? "text-ink font-medium" : "text-ink-muted"} ${FADE_IN}`} data-kind={item.row.kind} data-status={item.row.status}>
                     <StatusMark status={item.row.status} streaming={streaming} />
-                    <span className="min-w-0 flex-1 break-words">{item.row.title}{item.row.target ? ` · ${item.row.target}` : ""}</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className={item.row.kind === "subagent" && item.row.status === "running" && streaming ? "font-semibold text-cyan" : ""}>{item.row.title}</span>
+                      {item.row.target ? <span className="text-ink-muted">{` · ${item.row.target}`}</span> : null}
+                    </span>
                   </div>
                 ) : (
                   <TimelineGroup kind={item.kind} rows={item.rows} lang={lang} streaming={streaming} clock={clock} />

@@ -97,11 +97,14 @@ export function RealityDrawer({
   const hasVerification = actionEvents.some((event) => event.verification !== "none" || event.phase === "succeeded");
   const hasError = attachmentState === "error" || researchProgress?.stage === "failed" || actionEvents.some((event) => event.phase === "failed" || event.phase === "cancelled");
   const latestToolEvents = latestActionEvents(actionEvents).filter((event) => event.operation !== "narration");
+  const activeSubAgents = latestToolEvents.filter((event) => event.operation === "sub_agent_worker" && event.phase === "running");
   const activeTool = latestToolEvents.find((event) => event.phase === "running" || event.phase === "verifying");
   const track = phases({ streaming, hasExecution, hasVerification, hasError });
   const activeAction = actions[actions.length - 1];
-  // The model's one-sentence task summary, when it wrote one, leads the dashboard.
-  const currentLabel = taskSummary?.trim() || (
+  // Active parallel sub-agents surface clearly in English with their current task.
+  const currentLabel = activeSubAgents.length > 0
+    ? `Sub-agent is running${activeSubAgents.length > 1 ? ` (${activeSubAgents.length} active)` : ""}${activeSubAgents[0]?.target ? ` · ${activeSubAgents[0].target}` : ""}`
+    : taskSummary?.trim() || (
     researchProgress
       ? researchProgress.message
       : searching
