@@ -60,6 +60,7 @@ export interface ProgressTrackerLike {
   skip(key: ProgressStepKey, options?: { id?: string }): void;
   /** Adds or updates a verified tool event / narration line so the chat shows it the moment it happens. */
   addEvent(event: ActionEvent): void;
+  snapshot(): ProgressSnapshot;
 }
 
 export class NoopProgressTracker implements ProgressTrackerLike {
@@ -71,6 +72,9 @@ export class NoopProgressTracker implements ProgressTrackerLike {
   fail(): void {}
   skip(): void {}
   addEvent(): void {}
+  snapshot(): ProgressSnapshot {
+    return { lang: "en", steps: [] };
+  }
 }
 
 interface InternalStep {
