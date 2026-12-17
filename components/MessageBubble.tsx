@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
@@ -47,7 +47,7 @@ import "prismjs/components/prism-sql";
 import "prismjs/components/prism-xml-doc";
 import "prismjs/components/prism-toml";
 import "prismjs/components/prism-ini";
-import { Copy, Check, RotateCw, ThumbsUp, ThumbsDown, Pencil, CheckCheck, X, Loader2, Square, Play, Volume2, MoreHorizontal, ExternalLink } from "lucide-react";
+import { Copy, Check, RotateCw, ThumbsUp, ThumbsDown, Pencil, CheckCheck, X, Loader2, Square, Play, Volume2, MoreHorizontal, ExternalLink, WrapText } from "lucide-react";
 import { SmartReplySuggestions } from "./SmartReplySuggestions";
 import { ClarificationCard } from "./ClarificationCard";
 import { authenticatedFetch } from "@/lib/authFetch";
@@ -67,43 +67,71 @@ function CodeBlock({
 }) {
   const code = String(children ?? "").replace(/\n$/, "");
   const [copied, setCopied] = useState(false);
+  const [wrap, setWrap] = useState(false);
   const lang = (className ?? "")
     .replace("language-", "")
     .trim()
     .toLowerCase();
+  const lineCount = code ? code.split("\n").length : 0;
   const grammar = lang && Prism.languages[lang] ? Prism.languages[lang] : Prism.languages.plaintext;
   const highlighted = Prism.highlight(code, grammar, lang || "plaintext");
 
   return (
-    <div className="group/code my-2 overflow-hidden rounded-lg border border-edge bg-void/70">
-      <div className="flex items-center justify-between bg-panel px-3 py-1.5">
-        <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint">
-          {lang || "code"}
-        </span>
-        <button
-          key={copied ? "copied" : "copy"}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(code);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            } catch {
-              // clipboard access may be blocked — fail silently
-            }
-          }}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-faint transition hover:bg-void hover:text-ink"
-          aria-label="Copy code"
-          title="Copy"
-        >
-          {copied ? (
-            <Check className="h-3 w-3 text-cyan" />
-          ) : (
-            <Copy className="h-3 w-3" />
+    <div className="group/code my-2.5 overflow-hidden rounded-xl border border-edge/85 bg-void/80 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+      <div className="flex items-center justify-between gap-2 border-b border-edge/70 bg-panel-raised/90 px-3 py-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-cyan/80" aria-hidden="true" />
+          <span className="truncate font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            {lang || "code"}
+          </span>
+          {lineCount > 1 && (
+            <span className="hidden text-[10px] tabular-nums text-ink-faint sm:inline">
+              · {lineCount} lines
+            </span>
           )}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setWrap((prev) => !prev)}
+            aria-pressed={wrap}
+            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${
+              wrap ? "bg-cyan/15 text-cyan" : "text-ink-faint hover:bg-void hover:text-ink"
+            }`}
+            aria-label={wrap ? "Disable line wrapping" : "Wrap long lines"}
+            title={wrap ? "Unwrap lines" : "Wrap lines"}
+          >
+            <WrapText className="h-3 w-3" />
+            <span className="hidden sm:inline">Wrap</span>
+          </button>
+          <button
+            key={copied ? "copied" : "copy"}
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(code);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              } catch {
+                // clipboard access may be blocked — fail silently
+              }
+            }}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${
+              copied ? "bg-cyan/15 text-cyan" : "text-ink-faint hover:bg-void hover:text-ink"
+            }`}
+            aria-label="Copy code"
+            title="Copy"
+          >
+            {copied ? (
+              <Check className="h-3 w-3 text-cyan" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+        </div>
       </div>
-      <pre className="m-0 overflow-x-auto p-3 text-[13px] leading-relaxed">
+      <pre className={`m-0 p-3.5 text-[13px] leading-relaxed ${wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto"}`}>
         <code dangerouslySetInnerHTML={{ __html: highlighted }} className="!bg-transparent !p-0 text-ink" />
       </pre>
     </div>
@@ -203,6 +231,7 @@ export function MessageBubble({
   const [draft, setDraft] = useState(message.content);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const supabaseTasks = parseSupabaseTaskBlocks(message.content);
   const supabaseReadCards = parseSupabaseReadBlocks(message.content);
   const vercelReadCards = parseVercelReadBlocks(message.content);
@@ -235,6 +264,24 @@ export function MessageBubble({
       if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     };
   }, []);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(event.target as Node)) {
+        setActionsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActionsOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [actionsOpen]);
 
   async function handleCopy() {
     try {
@@ -343,7 +390,7 @@ export function MessageBubble({
       );
     }
     return (
-      <div className="group flex justify-end px-4 py-2">
+      <div className="group flex justify-end px-4 py-2 motion-safe:animate-[kvx-msg-in_0.22s_ease-out]">
         <div className="relative max-w-[85%] rounded-2xl rounded-br-md border border-white/10 bg-indigo/90 px-4 py-3 text-sm text-white shadow-[0_8px_24px_rgba(0,0,0,0.12)] md:max-w-[70%]">
           {attachments.length > 0 && (
             <div className={`grid gap-2 ${attachments.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
@@ -360,7 +407,7 @@ export function MessageBubble({
           {!isStreaming && (
             <button
               onClick={startEdit}
-              className="absolute -left-8 top-1/2 flex -translate-y-1/2 items-center rounded-md p-1.5 text-ink-faint opacity-0 transition hover:bg-panel hover:text-ink group-hover:opacity-100"
+              className="absolute -left-8 top-1/2 flex -translate-y-1/2 items-center rounded-md p-1.5 text-ink-faint opacity-100 transition hover:bg-panel hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
               aria-label="Edit message"
               title="Edit & resend"
             >
@@ -373,7 +420,7 @@ export function MessageBubble({
   }
 
   return (
-    <div className="group flex gap-3 px-4 py-3">
+    <div className="group flex gap-3 px-4 py-3 motion-safe:animate-[kvx-msg-in_0.24s_ease-out]">
       <div className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border border-edge bg-panel">
         <Signal size="sm" />
       </div>
@@ -510,8 +557,8 @@ export function MessageBubble({
           </div>
         )}
 
-        {message.content && (
-          <div className="relative mt-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+        {!isStreaming && message.content && (
+          <div className={`relative mt-2.5 inline-flex items-center gap-0.5 rounded-xl border border-edge/60 bg-panel/65 px-1 py-0.5 backdrop-blur-sm transition-opacity duration-200 ${isLast || actionsOpen || copied || isSpeaking || feedback !== null ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100"}`}>
             <button
               onClick={handleReadAloud}
               className={`flex items-center gap-1 rounded-md p-1.5 transition hover:bg-panel ${isSpeaking ? "text-rose-400" : "text-ink-faint hover:text-ink"}`}
@@ -555,10 +602,10 @@ export function MessageBubble({
               <ThumbsUp className="h-3.5 w-3.5" />
             </button>
 
-            <div className="relative">
+            <div className="relative" ref={actionsMenuRef}>
               <button
                 onClick={() => setActionsOpen((value) => !value)}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel hover:text-ink"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition hover:bg-void/70 hover:text-ink"
                 aria-label="More message actions"
                 aria-expanded={actionsOpen}
                 title="More actions"

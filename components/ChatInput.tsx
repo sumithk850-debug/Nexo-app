@@ -370,7 +370,7 @@ export function ChatInput({
     <div className="px-3 py-2 sm:px-4">
       <div className="mx-auto max-w-3xl">
         <UsageWarningBanner sessionId={sessionId} userId={userId} isStreaming={isStreaming} />
-        <div className="relative rounded-[1.25rem] border border-edge/80 bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-colors duration-200 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgba(0,229,255,0.12),0_10px_28px_rgba(0,229,255,0.06)] sm:px-3" data-kyvorix-tools>
+        <div className={`relative rounded-[1.25rem] border bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-200 sm:px-3 ${parallelAgentsEnabled ? "border-cyan/50 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.16),0_10px_28px_rgb(var(--color-cyan)/0.08)]" : "border-edge/80 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.14),0_10px_28px_rgb(var(--color-cyan)/0.07)]"}`} data-kyvorix-tools>
           {toolsOpen && (
             <SmartToolsMenu
               onAttach={() => fileInputRef.current?.click()}
@@ -380,6 +380,25 @@ export function ChatInput({
               parallelAgentsEnabled={parallelAgentsEnabled}
               onToggleParallelAgents={onToggleParallelAgents}
             />
+          )}
+
+          {parallelAgentsEnabled && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-cyan/25 bg-cyan/[0.07] px-2.5 py-1.5 text-[11px] text-cyan motion-safe:animate-[kvx-msg-in_0.18s_ease-out]">
+              <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+                <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Parallel Sub-Agents active · 3–5 concurrent workers</span>
+              </span>
+              {onToggleParallelAgents && (
+                <button
+                  type="button"
+                  onClick={onToggleParallelAgents}
+                  aria-label="Disable Parallel Sub-Agents"
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-cyan/80 transition hover:bg-cyan/15 hover:text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           )}
 
           {attachedFiles.length > 0 && (
@@ -405,7 +424,7 @@ export function ChatInput({
 
           {isListening ? (
             <div className="flex h-[38px] items-center justify-center gap-[4px] px-1 py-1">
-              {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgba(0,229,255,0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
+              {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgb(var(--color-cyan)/0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
             </div>
           ) : (
             <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="min-h-10 max-h-40 w-full resize-none bg-transparent px-2 py-2 text-sm font-medium leading-5 text-ink placeholder:text-ink-faint focus:outline-none" />
@@ -419,7 +438,7 @@ export function ChatInput({
 
               <button
                 onClick={() => setToolsOpen((open) => !open)}
-                className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(0,229,255,0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
+                className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgb(var(--color-cyan)/0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
                 aria-label="Open KYVORIX tools"
                 aria-expanded={toolsOpen}
                 title="KYVORIX Tools"
@@ -427,7 +446,7 @@ export function ChatInput({
                 <Plus className={`h-4 w-4 transition-transform duration-200 ${toolsOpen ? "rotate-45" : ""}`} />
               </button>
 
-              <button type="button" onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgba(0,229,255,0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
+              <button type="button" onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgb(var(--color-cyan)/0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
                 {isListening ? <Square className="h-3 w-3" /> : <Mic className="h-4 w-4" />}
               </button>
 
@@ -442,11 +461,12 @@ export function ChatInput({
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Parallel</span>
+                  {parallelAgentsEnabled && <span className="h-1.5 w-1.5 rounded-full bg-cyan motion-safe:animate-pulse" aria-hidden="true" />}
                 </button>
               )}
             </div>
 
-            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgba(0,229,255,0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
+            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgb(var(--color-cyan)/0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
               {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" strokeWidth={3} />}
             </button>
           </div>
