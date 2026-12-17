@@ -9,6 +9,7 @@
 
 export type ProgressLanguage = "si" | "en";
 export type ProgressStepStatus = "running" | "done" | "failed" | "waiting";
+export type BackgroundExecutionStatus = "running" | "completed" | "failed" | "stopped";
 export type ProgressStepKey =
   | "send"
   | "plan"
@@ -53,6 +54,8 @@ export interface ProgressSnapshot {
   thoughtSummary?: string;
   /** Latest state of each tool call, so tool cards survive a chat reload (validated on every read). */
   toolEvents?: ActionEvent[];
+  /** Server-managed background execution status so replies survive browser disconnects and reloads. */
+  backgroundStatus?: BackgroundExecutionStatus;
 }
 
 /** Per-message progress held in browser state (steps from every request of the reply). */
@@ -63,6 +66,7 @@ export interface MessageProgress {
   headline?: string;
   /** Brief user-facing approach summary; never private chain-of-thought. */
   thoughtSummary?: string;
+  backgroundStatus?: BackgroundExecutionStatus;
 }
 
 const FIXED_LABELS: Record<Exclude<ProgressStepKey, "tool">, Record<ProgressLanguage, string>> = {
@@ -251,6 +255,7 @@ export const PROGRESS_MARKER_CLOSE = "</kyvorix-progress>";
 const MAX_STEPS = 48;
 const MAX_HEADLINE_CHARS = 140;
 const STATUSES = new Set<string>(["running", "done", "failed", "waiting"]);
+const BACKGROUND_STATUSES = new Set<BackgroundExecutionStatus>(["running", "completed", "failed", "stopped"]);
 const KEYS = new Set<string>([
   "send", "plan", "read", "continue", "research", "links", "images", "preview", "github",
   "context", "wikipedia", "news", "tools", "tool", "connect", "answer",
@@ -307,7 +312,10 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   const headline = cleanHeadline(candidate.headline);
   const thoughtSummary = cleanThoughtSummary(candidate.thoughtSummary);
   const toolEvents = latestActionEvents(sanitizeActionEvents(candidate.toolEvents, 30)).slice(-30);
-  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}) };
+  const backgroundStatus = typeof candidate.backgroundStatus === "string" && BACKGROUND_STATUSES.has(candidate.backgroundStatus as BackgroundExecutionStatus)
+    ? (candidate.backgroundStatus as BackgroundExecutionStatus)
+    : undefined;
+  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}), ...(backgroundStatus ? { backgroundStatus } : {}) };
 }
 
 /** A model-written task sentence, reduced to safe single-line plain text. */
@@ -597,13 +605,14 @@ const MAX_STORED_PROGRESS_CHARS = 12_000;
  */
 export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null {
   const snapshot = parseProgressSnapshot(raw);
-  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary && !snapshot.toolEvents?.length)) return null;
+  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary && !snapshot.toolEvents?.length && !snapshot.backgroundStatus)) return null;
   let steps = snapshot.steps;
   const headline = snapshot.headline;
   const thoughtSummary = snapshot.thoughtSummary;
   const toolEvents = snapshot.toolEvents;
+  const backgroundStatus = snapshot.backgroundStatus;
   let events = toolEvents;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}) });
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}), ...(backgroundStatus ? { backgroundStatus } : {}) });
   // Tool cards matter more than the oldest timeline steps: shrink the event list first (details, then oldest
   // events) so a long run never loses its cards on reload.
   if (events?.length && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {

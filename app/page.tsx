@@ -297,6 +297,11 @@ export default function ChatPage() {
   const firstTokenAtRef = useRef<number | null>(null);
   const speedSamplesRef = useRef<Array<{ at: number; chars: number }>>([]);
   const streamAbortControllerRef = useRef<AbortController | null>(null);
+  const activeDurableMessageIdRef = useRef<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
   const activeAssistantIdRef = useRef<string | null>(null);
   const streamStartedAtRef = useRef<number | null>(null);
   const streamingLockRef = useRef(false);
@@ -451,6 +456,7 @@ export default function ChatPage() {
     if (activeAssistantIdRef.current !== assistantId) return;
     streamAbortControllerRef.current = null;
     activeAssistantIdRef.current = null;
+    activeDurableMessageIdRef.current = null;
     streamStartedAtRef.current = null;
     streamingLockRef.current = false;
     resetTypingSpeed();
@@ -458,7 +464,23 @@ export default function ChatPage() {
   }
 
   function handleStopGenerating() {
+    const activeAssistantId = activeAssistantIdRef.current;
     streamAbortControllerRef.current?.abort();
+    const activeChat = activeChatId;
+    if (activeChat && activeAssistantId) {
+      const targetMsg = latestMessagesRef.current.find((m) => m.id === activeAssistantId);
+      const durableId = targetMsg?.persisted ? targetMsg.id : activeDurableMessageIdRef.current;
+      if (durableId) {
+        const baseProgress = progressByMessageRef.current.get(activeAssistantId);
+        void updateSavedMessage(
+          activeChat,
+          durableId,
+          targetMsg?.content ?? "",
+          targetMsg?.modelId,
+          { ...(baseProgress ?? { lang: "en" as const, steps: [] }), backgroundStatus: "stopped" }
+        );
+      }
+    }
   }
 
   async function handleSupabaseApprove(task: SupabaseTask): Promise<{ ok: boolean; message?: string }> {
@@ -905,32 +927,113 @@ export default function ChatPage() {
     }
   }
 
+  async function pollBackgroundReply(
+    chatId: string,
+    targetDurableId: string,
+    uiMessageId: string,
+    modelId?: string,
+    signal?: AbortSignal
+  ): Promise<boolean> {
+    if (!chatId || !targetDurableId || !sessionId) return false;
+    activeDurableMessageIdRef.current = targetDurableId;
+    const deadlineAt = Date.now() + 55 * 60 * 1000;
+    while (Date.now() < deadlineAt) {
+      if (signal?.aborted) return true;
+      if (activeChatIdRef.current && activeChatIdRef.current !== chatId) return true;
+      try {
+        const res = await fetch(`/api/chats/${chatId}/messages`, {
+          headers: { "x-session-id": sessionId },
+          cache: "no-store",
+          signal,
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const rows = Array.isArray(data?.messages) ? data.messages : [];
+          const row = rows.find((item: any) => item && item.id === targetDurableId);
+          if (row) {
+            const storedProgress = parseProgressSnapshot(row.progress);
+            const bgStatus = storedProgress?.backgroundStatus;
+            const nextContent = typeof row.content === "string" ? row.content : "";
+            if (storedProgress) {
+              updateProgress(uiMessageId, () => ({
+                lang: storedProgress.lang,
+                steps: storedProgress.steps,
+                ...(storedProgress.headline ? { headline: storedProgress.headline } : {}),
+                ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}),
+                ...(bgStatus ? { backgroundStatus: bgStatus } : {}),
+              }));
+            }
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === uiMessageId
+                  ? {
+                      ...m,
+                      content: nextContent,
+                      ...(storedProgress?.toolEvents?.length ? { actionEvents: storedProgress.toolEvents } : {}),
+                      ...(bgStatus === "failed" ? { generationState: "failed" as const } : bgStatus === "stopped" ? { generationState: "stopped" as const } : {}),
+                      persisted: true,
+                    }
+                  : m
+              )
+            );
+            if (bgStatus && bgStatus !== "running") {
+              return true;
+            }
+            if (!bgStatus && nextContent.trim().length > 0) {
+              return true;
+            }
+          }
+        }
+      } catch {
+        if (signal?.aborted) return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+    void modelId;
+    return false;
+  }
+
   async function loadMessages(chatId: string) {
     setMessagesLoading(true);
     setMessages([]);
     setPendingApproval(null);
     try {
-      const res = await fetch(`/api/chats/${chatId}/messages`, { headers: { "x-session-id": sessionId } });
+      const res = await fetch(`/api/chats/${chatId}/messages`, { headers: { "x-session-id": sessionId }, cache: "no-store" });
       const data = await res.json();
       if (data.messages) {
-        setMessages(
-          data.messages.map((m: any) => {
-            const modelId = typeof m.model_id === "string" ? m.model_id : undefined;
-            const isCoderMessage = modelId === "craft-v3-lite" || modelId === "craft-v5" || modelId === "craft-v3" || modelId === "craft-v4";
-            // Re-validate the stored Summary; a malformed one is simply not shown.
-            const storedProgress = m.role === "assistant" ? parseProgressSnapshot(m.progress) : null;
-            return {
-              id: m.id,
-              role: m.role,
-              content: m.content,
-              modelId: modelId as NexoModelId | undefined,
-              ...(isCoderMessage && modelId ? { modelLabel: getModelDisplayName(modelId, true) } : {}),
-              ...(storedProgress?.toolEvents?.length ? { actionEvents: storedProgress.toolEvents } : {}),
-              ...(storedProgress && (storedProgress.steps.length > 0 || storedProgress.headline || storedProgress.thoughtSummary) ? { progress: { lang: storedProgress.lang, steps: storedProgress.steps, ...(storedProgress.headline ? { headline: storedProgress.headline } : {}), ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}) } } : {}),
-              persisted: true,
-            };
-          })
-        );
+        const mapped: ChatMessage[] = data.messages.map((m: any) => {
+          const modelId = typeof m.model_id === "string" ? m.model_id : undefined;
+          const isCoderMessage = modelId === "craft-v3-lite" || modelId === "craft-v5" || modelId === "craft-v3" || modelId === "craft-v4";
+          // Re-validate the stored Summary; a malformed one is simply not shown.
+          const storedProgress = m.role === "assistant" ? parseProgressSnapshot(m.progress) : null;
+          return {
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            modelId: modelId as NexoModelId | undefined,
+            ...(isCoderMessage && modelId ? { modelLabel: getModelDisplayName(modelId, true) } : {}),
+            ...(storedProgress?.toolEvents?.length ? { actionEvents: storedProgress.toolEvents } : {}),
+            ...(storedProgress && (storedProgress.steps.length > 0 || storedProgress.headline || storedProgress.thoughtSummary || storedProgress.backgroundStatus)
+              ? {
+                  progress: {
+                    lang: storedProgress.lang,
+                    steps: storedProgress.steps,
+                    ...(storedProgress.headline ? { headline: storedProgress.headline } : {}),
+                    ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}),
+                    ...(storedProgress.backgroundStatus ? { backgroundStatus: storedProgress.backgroundStatus } : {}),
+                  },
+                }
+              : {}),
+            persisted: true,
+          };
+        });
+        setMessages(mapped);
+        const lastAssistant = [...mapped].reverse().find((m) => m.role === "assistant");
+        if (lastAssistant?.progress?.backgroundStatus === "running" && !streamingLockRef.current) {
+          const pollController = startStreamingTurn(lastAssistant.id);
+          void pollBackgroundReply(chatId, lastAssistant.id, lastAssistant.id, lastAssistant.modelId, pollController.signal)
+            .finally(() => finishStreamingTurn(lastAssistant.id));
+        }
       }
     } catch {
       setMessages([]);
@@ -1315,16 +1418,30 @@ export default function ChatPage() {
     );
 
     let durableMessageId = persistedMessageId;
+    if (chatId && !durableMessageId) {
+      durableMessageId = await saveMessage(chatId, "assistant", accumulated || "", persistedModelId, {
+        lang: progressLanguage,
+        steps: [],
+        backgroundStatus: "running",
+      });
+    }
+    if (durableMessageId) {
+      activeDurableMessageIdRef.current = durableMessageId;
+    }
     let lastCheckpointAt = Date.now();
     let responseBodyCompleted = false;
 
-    const persistAssistantContent = async (content: string) => {
+    const persistAssistantContent = async (content: string, backgroundStatus?: "running" | "completed" | "failed" | "stopped") => {
       if (!chatId || !content) return;
       const baseProgress = progressByMessageRef.current.get(assistantId);
       const toolEvents = latestMessagesRef.current.find((m) => m.id === assistantId)?.actionEvents;
+      const mergedBase: MessageProgress = {
+        ...(baseProgress ?? { lang: progressLanguage, steps: [] }),
+        ...(backgroundStatus ? { backgroundStatus } : {}),
+      };
       const progress = toolEvents?.length
-        ? ({ ...(baseProgress ?? { lang: "en" as const, steps: [] }), toolEvents: latestActionEvents(toolEvents).slice(-12) } as MessageProgress)
-        : baseProgress;
+        ? ({ ...mergedBase, toolEvents: latestActionEvents(toolEvents).slice(-12) } as MessageProgress)
+        : mergedBase;
       if (durableMessageId) {
         await updateSavedMessage(chatId, durableMessageId, content, persistedModelId, progress);
       } else {
@@ -1406,6 +1523,10 @@ export default function ChatPage() {
           persona: activePersona,
           webResearchToken,
           nativeToolToken,
+          ...(chatId ? { chatId } : {}),
+          ...(durableMessageId ? { durableMessageId } : {}),
+          persistedModelId,
+          ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
           ...(answerNow ? { answerNow: true } : {}),
           ...(checkpointResume ? { checkpointResume } : {}),
         }),
@@ -1822,7 +1943,7 @@ export default function ChatPage() {
       }
 
       if (chatId && accumulated) {
-        await persistAssistantContent(accumulated);
+        await persistAssistantContent(accumulated, "completed");
       }
     } catch (error) {
       // A normally completed body must not be replayed or mislabeled because
@@ -1832,7 +1953,7 @@ export default function ChatPage() {
         setMessages((prev) => prev.map((m) => (
           m.id === assistantId ? { ...m, content: completedContent } : m
         )));
-        await persistAssistantContent(completedContent);
+        await persistAssistantContent(completedContent, "completed");
         return;
       }
 
@@ -1840,8 +1961,21 @@ export default function ChatPage() {
         setMessages((prev) => prev.map((m) => (
           m.id === assistantId ? { ...m, generationState: "stopped" } : m
         )));
-        await persistAssistantContent(accumulated);
+        if (chatId && durableMessageId) {
+          const baseProgress = progressByMessageRef.current.get(assistantId);
+          await updateSavedMessage(chatId, durableMessageId, accumulated, persistedModelId, {
+            ...(baseProgress ?? { lang: progressLanguage, steps: [] }),
+            backgroundStatus: "stopped",
+          });
+        } else {
+          await persistAssistantContent(accumulated);
+        }
         return;
+      }
+
+      if (chatId && durableMessageId) {
+        const reconnected = await pollBackgroundReply(chatId, durableMessageId, assistantId, persistedModelId, controller.signal);
+        if (reconnected) return;
       }
 
       if (isRecoverableStreamError(error) && await recoverInterruptedResponse()) {
@@ -1858,7 +1992,7 @@ export default function ChatPage() {
             : m
         )
       );
-      await persistAssistantContent(failureContent);
+      await persistAssistantContent(failureContent, "failed");
     } finally {
       if (responseContinuationDepth === 0) finishStreamingTurn(assistantId);
     }

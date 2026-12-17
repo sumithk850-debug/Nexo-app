@@ -1,5 +1,5 @@
 import { buildFallbackToolAnswer } from "@/lib/toolFallbackAnswer";
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { getClientIp, guestNetworkKey, GUEST_NETWORK_LIMIT_MULTIPLIER } from "@/lib/guestNetworkLimit";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
@@ -21,7 +21,16 @@ import { deriveSupabaseReadIntent } from "@/lib/supabaseReadIntent";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
-import { RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
+import { MAX_AUTOMATIC_RESPONSE_CONTINUATIONS, RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
+import {
+  BACKGROUND_RESUME_HEADER,
+  dispatchBackgroundChatResume,
+  ensureBackgroundAssistantMessage,
+  flushBackgroundAssistantMessage,
+  isBackgroundAssistantStopped,
+  isValidUuid,
+  verifyBackgroundResumeToken,
+} from "@/lib/backgroundChat.server";
 import {
   CHECKPOINT_SOFT_DEADLINE_MS,
   MAX_CHECKPOINT_RESUME_CYCLES,
@@ -649,6 +658,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // Set by the browser when a first attempt ended without any visible answer: reasoning is cut to the minimum.
     const answerNow = body.answerNow === true;
 
+    const backgroundResumeAuth = verifyBackgroundResumeToken(req.headers.get(BACKGROUND_RESUME_HEADER));
     let userId = body.userId as string | undefined;
     let verifiedPlan = "";
 
@@ -657,7 +667,12 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // body is never trusted or used.
     let userAccessToken: string | undefined;
 
-    if (userId) {
+    if (backgroundResumeAuth) {
+      if (backgroundResumeAuth.sessionId !== sessionId) {
+        return Response.json({ error: "Invalid background resume session." }, { status: 401 });
+      }
+      userId = backgroundResumeAuth.userId;
+    } else if (userId) {
       const verified = await requireVerifiedUser(req, userId);
 
       if (verified.response) return verified.response;
@@ -666,15 +681,60 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       verifiedPlan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
       userAccessToken = getBearerToken(req);
     }
+    const rawChatId = typeof body.chatId === "string" ? body.chatId.trim() : "";
+    const requestedDurableMessageId = typeof body.durableMessageId === "string" ? body.durableMessageId.trim() : "";
+    const persistedModelId = typeof body.persistedModelId === "string" ? body.persistedModelId.trim().slice(0, 120) : undefined;
+    const accumulatedPrefix = typeof body.accumulatedPrefix === "string" ? body.accumulatedPrefix.slice(0, 90_000) : "";
+    const backgroundContinuationDepth = typeof body.backgroundContinuationDepth === "number" && Number.isInteger(body.backgroundContinuationDepth) ? body.backgroundContinuationDepth : 0;
 
     const isMaxMode = body.isCoderMode !== true && modelId === "brainex-10.8";
-    if (isMaxMode) {
+    if (isMaxMode && !backgroundResumeAuth) {
       if (!userId || !["pro", "ultra"].includes(verifiedPlan)) {
         return Response.json({
           error: "max_mode_locked",
           message: "Max mode is available on Pro and Ultra plans. Please upgrade your plan to use it.",
         }, { status: userId ? 403 : 401 });
       }
+    }
+    const durableChatId = backgroundResumeAuth ? backgroundResumeAuth.chatId : (isValidUuid(rawChatId) ? rawChatId : "");
+    const verifiedDurableMessageId = durableChatId
+      ? await ensureBackgroundAssistantMessage({
+          chatId: durableChatId,
+          sessionId,
+          durableMessageId: backgroundResumeAuth ? backgroundResumeAuth.durableMessageId : requestedDurableMessageId,
+          modelId: persistedModelId || modelId,
+          lang: body.progressLanguage === "si" ? "si" : "en",
+          initialContent: accumulatedPrefix,
+        })
+      : null;
+    const isBackgroundDurable = Boolean(durableChatId && verifiedDurableMessageId);
+    let resolveBackgroundLifecycle: (() => void) | null = null;
+    if (isBackgroundDurable) {
+      const backgroundLifecyclePromise = new Promise<void>((resolve) => {
+        resolveBackgroundLifecycle = resolve;
+      });
+      after(async () => {
+        await backgroundLifecyclePromise;
+      });
+    }
+    const executionAbort = new AbortController();
+    let stopMonitorTimer: ReturnType<typeof setInterval> | null = null;
+    const cleanupBackgroundMonitor = () => {
+      if (stopMonitorTimer) {
+        clearInterval(stopMonitorTimer);
+        stopMonitorTimer = null;
+      }
+    };
+    if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+      stopMonitorTimer = setInterval(() => {
+        void isBackgroundAssistantStopped(durableChatId, verifiedDurableMessageId).then((stopped) => {
+          if (stopped) executionAbort.abort();
+        });
+      }, 3_000);
+      (stopMonitorTimer as { unref?: () => void }).unref?.();
+    } else {
+      if (req.signal.aborted) executionAbort.abort();
+      else req.signal.addEventListener("abort", () => executionAbort.abort(), { once: true });
     }
 
     const userName =
@@ -1393,7 +1453,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
         : undefined,
-      signal: req.signal,
+      signal: executionAbort.signal,
       softDeadlineAt: softCheckpointAt - 20_000,
     });
 
@@ -1470,6 +1530,47 @@ Structure your review with clear sections and use code examples where helpful.`;
         intelligenceReservationId = null;
       }
       if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
+        const checkpointSignal = {
+          checkpointId: checkpoint.checkpointId,
+          cycle: activeCheckpointCycle,
+          progressHash: checkpoint.progressHash,
+          fallbackToken: saved.fallbackToken,
+        };
+        if (isBackgroundDurable && durableChatId && verifiedDurableMessageId && req.signal.aborted) {
+          after(async () => {
+            cleanupBackgroundMonitor();
+            await flushBackgroundAssistantMessage({
+              chatId: durableChatId,
+              sessionId,
+              messageId: verifiedDurableMessageId,
+              content: accumulatedPrefix,
+              modelId: persistedModelId || modelId,
+              backgroundStatus: "running",
+              progress: progress.snapshot(),
+            });
+            await dispatchBackgroundChatResume({
+              originUrl: req.url,
+              userId,
+              sessionId,
+              chatId: durableChatId,
+              durableMessageId: verifiedDurableMessageId,
+              body: {
+                ...body,
+                userId,
+                sessionId,
+                chatId: durableChatId,
+                durableMessageId: verifiedDurableMessageId,
+                persistedModelId: persistedModelId || modelId,
+                accumulatedPrefix,
+                isAutomaticContinuation: true,
+                checkpointResume: checkpointSignal,
+              },
+            });
+          });
+        } else {
+          cleanupBackgroundMonitor();
+          resolveBackgroundLifecycle?.();
+        }
         const preEncoder = new TextEncoder();
         const preNonce = Math.random().toString(36).slice(2);
         const preStream = new ReadableStream<Uint8Array>({
@@ -1769,6 +1870,22 @@ Structure your review with clear sections and use code examples where helpful.`;
         status,
         errBody.slice(0, 500)
       );
+      cleanupBackgroundMonitor();
+      if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+        const failedText = accumulatedPrefix.trim()
+          ? `${accumulatedPrefix.trim()}\n\n---\n\n⚠️ The response was interrupted before completion. Your partial answer has been saved.\n\n${errMsg}`
+          : errMsg;
+        await flushBackgroundAssistantMessage({
+          chatId: durableChatId,
+          sessionId,
+          messageId: verifiedDurableMessageId,
+          content: failedText,
+          modelId: persistedModelId || modelId,
+          backgroundStatus: "failed",
+          progress: progress.snapshot(),
+        });
+      }
+      resolveBackgroundLifecycle?.();
       progress.fail("connect");
 
       return new Response(
@@ -1809,381 +1926,381 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     // Secret per-response nonce: only markers carrying it are trusted by the client.
     const toolMarkerNonce = crypto.randomUUID();
-    let finalizeCancelledUsage: (() => Promise<void>) | null = null;
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        const reader = upstreamReader;
-
-        if (wikipediaSearchRequested) {
-          controller.enqueue(
-            encoder.encode(
-              WIKIPEDIA_SEARCH_MARKER
-            )
-          );
+    let browserDetached = false;
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const emitToBrowser = (chunk: string) => {
+      if (browserDetached || !streamController || !chunk) return;
+      try {
+        streamController.enqueue(encoder.encode(chunk));
+      } catch {
+        browserDetached = true;
+      }
+    };
+    const closeBrowserStream = () => {
+      if (browserDetached || !streamController) return;
+      try {
+        streamController.close();
+      } catch {
+        // Already closed by client.
+      }
+    };
+    const errorBrowserStream = (err: unknown) => {
+      if (browserDetached || !streamController) return;
+      try {
+        streamController.error(err);
+      } catch {
+        // Already closed by client.
+      }
+    };
+    const formatPersistedContent = (rawDeltaText: string): string => {
+      const cleanDelta = rawDeltaText
+        .replace(/```task-summary[\s\S]*?```/gi, "")
+        .replace(/<kyvorix-thought>[\s\S]*?<\/kyvorix-thought>/gi, "")
+        .replace(/<kyvorix-summary>[\s\S]*?<\/kyvorix-summary>/gi, "")
+        .replaceAll(RESPONSE_CONTINUATION_MARKER, "");
+      return (accumulatedPrefix + cleanDelta).trimStart();
+    };
+    let responseText = "";
+    let providerActualTokens: number | null = null;
+    let usageRecorded = false;
+    const persistTokenUsage = async () => {
+      if (usageRecorded || !sessionId) return;
+      if (intelligenceReservationId) {
+        if (providerActualTokens === null) {
+          console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
+          return;
         }
+        await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
+        intelligenceReservationId = null;
+      }
+      usageRecorded = true;
+    };
 
+    const runUpstreamAndPersist = async () => {
+      const reader = upstreamReader;
+      let buffer = "";
+      let needsContinuation = false;
+      let continuationSent = false;
+      let sawDoneSignal = false;
+      let sawProviderFinish = false;
+      let checkpointTriggered = false;
+      let fallbackSent = false;
+      let lastDbFlushAt = Date.now();
+      let lastDbFlushLen = 0;
+
+      const flushToDatabase = async (status: "running" | "completed" | "failed" | "stopped", force = false) => {
+        if (!isBackgroundDurable || !durableChatId || !verifiedDurableMessageId) return;
+        const combined = formatPersistedContent(responseText);
+        if (!force && combined.length === lastDbFlushLen && Date.now() - lastDbFlushAt < 2_500) return;
+        if (!force && Date.now() - lastDbFlushAt < 2_500) return;
+        lastDbFlushAt = Date.now();
+        lastDbFlushLen = combined.length;
+        await flushBackgroundAssistantMessage({
+          chatId: durableChatId,
+          sessionId,
+          messageId: verifiedDurableMessageId,
+          content: combined,
+          modelId: persistedModelId || modelId,
+          backgroundStatus: status,
+          progress: progress.snapshot(),
+        });
+      };
+
+      const emitFallbackIfEmpty = () => {
+        if (fallbackSent || !answerNow || !hasToolContext) return;
+        const visible = responseText
+          .replace(/```task-summary[\s\S]*?```/gi, "")
+          .replace(/<[^>]+>/g, "")
+          .trim();
+        if (visible.length > 0) return;
+        const fallback = buildFallbackToolAnswer(nativeToolResult.contextBlock ?? "", lastUserMessage?.content ?? "");
+        if (!fallback) return;
+        fallbackSent = true;
+        responseText += fallback;
+        emitToBrowser(fallback);
+      };
+
+      const handleLengthContinuation = async () => {
+        if (!browserDetached) {
+          continuationSent = true;
+          emitToBrowser(RESPONSE_CONTINUATION_MARKER);
+          return;
+        }
+        if (
+          isBackgroundDurable &&
+          durableChatId &&
+          verifiedDurableMessageId &&
+          backgroundContinuationDepth < MAX_AUTOMATIC_RESPONSE_CONTINUATIONS
+        ) {
+          const partialSoFar = formatPersistedContent(responseText);
+          await flushToDatabase("running", true);
+          const nextMessages: IncomingMessage[] = [
+            ...messages,
+            { role: "assistant", content: responseText },
+            {
+              role: "user",
+              content: "Continue exactly from where your previous response stopped. Return only the remaining response, without repeating any earlier text, status marker, or task summary.",
+            },
+          ];
+          await dispatchBackgroundChatResume({
+            originUrl: req.url,
+            userId,
+            sessionId,
+            chatId: durableChatId,
+            durableMessageId: verifiedDurableMessageId,
+            body: {
+              ...body,
+              userId,
+              sessionId,
+              chatId: durableChatId,
+              durableMessageId: verifiedDurableMessageId,
+              persistedModelId: persistedModelId || modelId,
+              accumulatedPrefix: partialSoFar,
+              isAutomaticContinuation: true,
+              backgroundContinuationDepth: backgroundContinuationDepth + 1,
+              messages: nextMessages,
+            },
+          });
+        }
+      };
+
+      try {
+        if (wikipediaSearchRequested) emitToBrowser(WIKIPEDIA_SEARCH_MARKER);
         const callingEvents = (nativeToolResult.actionEvents ?? []).filter((event) => event.phase === "running");
-        if (callingEvents.length > 0) {
-          controller.enqueue(encoder.encode(createToolCallStreamMarker(callingEvents, toolMarkerNonce)));
-        }
+        if (callingEvents.length > 0) emitToBrowser(createToolCallStreamMarker(callingEvents, toolMarkerNonce));
 
-        let buffer = "";
-        let responseText = "";
-        let providerActualTokens: number | null = null;
-        let usageRecorded = false;
-        let needsContinuation = false;
-        let continuationSent = false;
-        let sawDoneSignal = false;
-        let sawProviderFinish = false;
-        let checkpointTriggered = false;
-
-        // The retry (answerNow) must never end empty: if the model still wrote nothing, show the verified results.
-        let fallbackSent = false;
-        const emitFallbackIfEmpty = () => {
-          if (fallbackSent || !answerNow || !hasToolContext) return;
-          const visible = responseText
-            .replace(/```task-summary[\s\S]*?```/gi, "")
-            .replace(/<[^>]+>/g, "")
-            .trim();
-          if (visible.length > 0) return;
-          const fallback = buildFallbackToolAnswer(nativeToolResult.contextBlock ?? "", lastUserMessage?.content ?? "");
-          if (!fallback) return;
-          fallbackSent = true;
-          responseText += fallback;
-          controller.enqueue(encoder.encode(fallback));
-        };
-
-        const persistTokenUsage = async () => {
-          if (
-            usageRecorded ||
-            !sessionId
-          ) {
+        while (true) {
+          if (executionAbort.signal.aborted) {
+            await reader.cancel().catch(() => {});
+            await flushToDatabase("stopped", true);
+            closeBrowserStream();
             return;
           }
-
-          if (intelligenceReservationId) {
-            if (providerActualTokens === null) {
-              console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
+          const remainingSoftMs = softCheckpointAt - Date.now();
+          if (remainingSoftMs <= 0 && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
+            checkpointTriggered = true;
+            break;
+          }
+          const readOutcome = await new Promise<
+            | { kind: "chunk"; result: ReadableStreamReadResult<Uint8Array> }
+            | { kind: "checkpoint" }
+            | { kind: "aborted" }
+          >((resolve, reject) => {
+            const idleTimer = setTimeout(
+              () => reject(new Error("UPSTREAM_STREAM_IDLE_TIMEOUT")),
+              UPSTREAM_STREAM_IDLE_TIMEOUT_MS
+            );
+            const checkpointTimer = activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES
+              ? setTimeout(() => resolve({ kind: "checkpoint" }), Math.max(100, remainingSoftMs))
+              : null;
+            const onExecAbort = () => {
+              clearTimeout(idleTimer);
+              if (checkpointTimer) clearTimeout(checkpointTimer);
+              resolve({ kind: "aborted" });
+            };
+            executionAbort.signal.addEventListener("abort", onExecAbort, { once: true });
+            reader.read().then(
+              (result) => {
+                clearTimeout(idleTimer);
+                if (checkpointTimer) clearTimeout(checkpointTimer);
+                executionAbort.signal.removeEventListener("abort", onExecAbort);
+                resolve({ kind: "chunk", result });
+              },
+              (error) => {
+                clearTimeout(idleTimer);
+                if (checkpointTimer) clearTimeout(checkpointTimer);
+                executionAbort.signal.removeEventListener("abort", onExecAbort);
+                reject(error);
+              }
+            );
+          });
+          if (readOutcome.kind === "aborted") {
+            await reader.cancel().catch(() => {});
+            await flushToDatabase("stopped", true);
+            closeBrowserStream();
+            return;
+          }
+          if (readOutcome.kind === "checkpoint") {
+            checkpointTriggered = true;
+            break;
+          }
+          const { done, value } = readOutcome.result;
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const data = trimmed.slice(5).trim();
+            if (data === "[DONE]") {
+              sawDoneSignal = true;
+              if (needsContinuation && !continuationSent) {
+                await handleLengthContinuation();
+              }
+              if (wikipediaSources.length > 0) emitToBrowser(WIKIPEDIA_SOURCES_MARKER(wikipediaSources));
+              emitFallbackIfEmpty();
+              await persistTokenUsage();
+              await flushToDatabase(needsContinuation && browserDetached ? "running" : "completed", true);
+              closeBrowserStream();
               return;
             }
-            await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
-            intelligenceReservationId = null;
-          }
-          usageRecorded = true;
-        };
-        finalizeCancelledUsage = persistTokenUsage;
-
-        try {
-          while (true) {
-            const remainingSoftMs = softCheckpointAt - Date.now();
-            if (remainingSoftMs <= 0 && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
-              checkpointTriggered = true;
-              break;
-            }
-            const readOutcome = await new Promise<
-              | { kind: "chunk"; result: ReadableStreamReadResult<Uint8Array> }
-              | { kind: "checkpoint" }
-            >((resolve, reject) => {
-              const idleTimer = setTimeout(
-                () => reject(new Error("UPSTREAM_STREAM_IDLE_TIMEOUT")),
-                UPSTREAM_STREAM_IDLE_TIMEOUT_MS
-              );
-              const checkpointTimer = activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES
-                ? setTimeout(() => resolve({ kind: "checkpoint" }), Math.max(100, remainingSoftMs))
-                : null;
-              reader.read().then(
-                (result) => {
-                  clearTimeout(idleTimer);
-                  if (checkpointTimer) clearTimeout(checkpointTimer);
-                  resolve({ kind: "chunk", result });
-                },
-                (error) => {
-                  clearTimeout(idleTimer);
-                  if (checkpointTimer) clearTimeout(checkpointTimer);
-                  reject(error);
-                }
-              );
-            });
-            if (readOutcome.kind === "checkpoint") {
-              checkpointTriggered = true;
-              break;
-            }
-            const { done, value } = readOutcome.result;
-            if (done) break;
-
-            buffer += decoder.decode(
-              value,
-              {
-                stream: true,
-              }
-            );
-
-            const lines =
-              buffer.split("\n");
-
-            buffer =
-              lines.pop() ?? "";
-
-            for (const line of lines) {
-              const trimmed =
-                line.trim();
-
-              if (
-                !trimmed.startsWith(
-                  "data:"
-                )
-              ) {
-                continue;
-              }
-
-              const data =
-                trimmed.slice(5).trim();
-
-              if (data === "[DONE]") {
-                sawDoneSignal = true;
-                if (
-                  needsContinuation &&
-                  !continuationSent
-                ) {
-                  continuationSent =
-                    true;
-
-                  controller.enqueue(
-                    encoder.encode(
-                      RESPONSE_CONTINUATION_MARKER
-                    )
-                  );
-                }
-
-                if (
-                  wikipediaSources.length >
-                  0
-                ) {
-                  controller.enqueue(
-                    encoder.encode(
-                      WIKIPEDIA_SOURCES_MARKER(
-                        wikipediaSources
-                      )
-                    )
-                  );
-                }
-
-                emitFallbackIfEmpty();
-                await persistTokenUsage();
-
-                controller.close();
-
-                return;
-              }
-
-              try {
-                const json =
-                  JSON.parse(data);
-
-                const normalizedUsage = normalizeProviderUsage(json, activeProvider);
-                if (normalizedUsage) {
-                  // Gemini reports usageMetadata on the terminal stream chunk;
-                  // OpenAI-compatible providers report usage on their usage chunk.
-                  providerActualTokens = normalizedUsage.totalTokens;
-                }
-
-                const delta =
-                  activeProvider ===
-                  "gemini"
-                    ? json.candidates?.[0]?.content?.parts
-                        ?.map(
-                          (
-                            part: {
-                              text?: string;
-                            }
-                          ) =>
-                            part.text ?? ""
-                        )
-                        .join("")
-                    : json.choices?.[0]
-                        ?.delta?.content;
-
-                const providerFinishReason =
-                  activeProvider === "gemini"
-                    ? json.candidates?.[0]?.finishReason
-                    : json.choices?.[0]?.finish_reason;
-                if (typeof providerFinishReason === "string" && providerFinishReason.length > 0) {
-                  sawProviderFinish = true;
-                }
-                if (
-                  activeProvider === "gemini"
-                    ? providerFinishReason === "MAX_TOKENS"
-                    : providerFinishReason === "length"
-                ) {
-                  needsContinuation = true;
-                }
-
-                if (delta) {
-                  responseText += delta;
-
-                  controller.enqueue(
-                    encoder.encode(
-                      delta
-                    )
-                  );
-                }
-              } catch {
-                // Ignore malformed keep-alive lines.
-              }
-            }
-          }
-
-          // A provider may close its SSE body without terminating the final
-          // event with a newline. Flush the decoder and process that last frame
-          // before deciding that the upstream stream ended prematurely.
-          buffer += decoder.decode();
-          const trailingLine = buffer.trim();
-          if (trailingLine.startsWith("data:")) {
-            const trailingData = trailingLine.slice(5).trim();
-            if (trailingData === "[DONE]") {
-              sawDoneSignal = true;
-            } else {
-              try {
-                const json = JSON.parse(trailingData);
-                const normalizedUsage = normalizeProviderUsage(json, activeProvider);
-                if (normalizedUsage) {
-                  providerActualTokens = normalizedUsage.totalTokens;
-                }
-
-                const delta =
-                  activeProvider === "gemini"
-                    ? json.candidates?.[0]?.content?.parts
-                        ?.map((part: { text?: string }) => part.text ?? "")
-                        .join("")
-                    : json.choices?.[0]?.delta?.content;
-
-                const providerFinishReason =
-                  activeProvider === "gemini"
-                    ? json.candidates?.[0]?.finishReason
-                    : json.choices?.[0]?.finish_reason;
-                if (typeof providerFinishReason === "string" && providerFinishReason.length > 0) {
-                  sawProviderFinish = true;
-                }
-                if (
-                  activeProvider === "gemini"
-                    ? providerFinishReason === "MAX_TOKENS"
-                    : providerFinishReason === "length"
-                ) {
-                  needsContinuation = true;
-                }
-
-                if (delta) {
-                  responseText += delta;
-                  controller.enqueue(encoder.encode(delta));
-                }
-              } catch {
-                // Ignore malformed final keep-alive or partial frames as above.
-              }
-            }
-          }
-
-          if (checkpointTriggered && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
             try {
-              await reader.cancel();
+              const json = JSON.parse(data);
+              const normalizedUsage = normalizeProviderUsage(json, activeProvider);
+              if (normalizedUsage) providerActualTokens = normalizedUsage.totalTokens;
+              const delta = activeProvider === "gemini"
+                ? json.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("")
+                : json.choices?.[0]?.delta?.content;
+              const providerFinishReason = activeProvider === "gemini"
+                ? json.candidates?.[0]?.finishReason
+                : json.choices?.[0]?.finish_reason;
+              if (typeof providerFinishReason === "string" && providerFinishReason.length > 0) sawProviderFinish = true;
+              if (activeProvider === "gemini" ? providerFinishReason === "MAX_TOKENS" : providerFinishReason === "length") {
+                needsContinuation = true;
+              }
+              if (delta) {
+                responseText += delta;
+                emitToBrowser(delta);
+              }
             } catch {
-              // Upstream stream cancellation is best-effort.
+              // Ignore malformed keep-alive lines.
             }
-            const checkpoint = await summarizeExecutionCheckpoint({
-              checkpointId: loadedCheckpoint?.checkpointId,
-              taskType: isCoderMode ? "coder" : "chat",
-              cycle: activeCheckpointCycle,
-              goalSummary: latestResearchQuery || "Continue ongoing task",
-              partialOutput: responseText,
-              toolContextSummary: nativeToolResult.contextBlock,
-              usedTools: nativeToolResult.usedTools,
-              openRouterApiKey,
-              geminiApiKey,
-              groqApiKey,
-              timeoutMs: Math.max(0, hardCeilingAt - Date.now() - 4_000),
-            });
-            const saved = await saveExecutionCheckpoint({
-              userId,
-              ownerScope: checkpointOwnerScope,
-              checkpoint,
-            });
-            if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
-              controller.enqueue(
-                encoder.encode(
-                  createCheckpointResumeMarker({
-                    checkpointId: checkpoint.checkpointId,
-                    cycle: activeCheckpointCycle,
-                    progressHash: checkpoint.progressHash,
-                    fallbackToken: saved.fallbackToken,
-                  })
-                )
-              );
-            }
-            if (intelligenceReservationId && providerActualTokens === null) {
-              await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
-              intelligenceReservationId = null;
-            } else {
-              await persistTokenUsage();
-            }
-            controller.close();
-            return;
           }
-          if (!sawDoneSignal && !sawProviderFinish) {
-            throw new Error("UPSTREAM_STREAM_ENDED_EARLY");
-          }
-
-          if (
-            needsContinuation &&
-            !continuationSent
-          ) {
-            continuationSent = true;
-
-            controller.enqueue(
-              encoder.encode(
-                RESPONSE_CONTINUATION_MARKER
-              )
-            );
-          }
-
-          if (
-            wikipediaSources.length > 0
-          ) {
-            controller.enqueue(
-              encoder.encode(
-                WIKIPEDIA_SOURCES_MARKER(
-                  wikipediaSources
-                )
-              )
-            );
-          }
-
-          emitFallbackIfEmpty();
-          await persistTokenUsage();
-
-          controller.close();
-        } catch (err) {
-          await persistTokenUsage();
-
-          try {
-            await reader.cancel(err);
-          } catch {
-            // The upstream stream may already be closed.
-          }
-
-          controller.error(err);
+          await flushToDatabase("running", false);
         }
-      },
 
+        buffer += decoder.decode();
+        const trailingLine = buffer.trim();
+        if (trailingLine.startsWith("data:")) {
+          const trailingData = trailingLine.slice(5).trim();
+          if (trailingData === "[DONE]") {
+            sawDoneSignal = true;
+          } else {
+            try {
+              const json = JSON.parse(trailingData);
+              const normalizedUsage = normalizeProviderUsage(json, activeProvider);
+              if (normalizedUsage) providerActualTokens = normalizedUsage.totalTokens;
+              const delta = activeProvider === "gemini"
+                ? json.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("")
+                : json.choices?.[0]?.delta?.content;
+              const providerFinishReason = activeProvider === "gemini"
+                ? json.candidates?.[0]?.finishReason
+                : json.choices?.[0]?.finish_reason;
+              if (typeof providerFinishReason === "string" && providerFinishReason.length > 0) sawProviderFinish = true;
+              if (activeProvider === "gemini" ? providerFinishReason === "MAX_TOKENS" : providerFinishReason === "length") {
+                needsContinuation = true;
+              }
+              if (delta) {
+                responseText += delta;
+                emitToBrowser(delta);
+              }
+            } catch {
+              // Ignore malformed trailing frames.
+            }
+          }
+        }
+
+        if (checkpointTriggered && activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES) {
+          await reader.cancel().catch(() => {});
+          const checkpoint = await summarizeExecutionCheckpoint({
+            checkpointId: loadedCheckpoint?.checkpointId,
+            taskType: isCoderMode ? "coder" : "chat",
+            cycle: activeCheckpointCycle,
+            goalSummary: latestResearchQuery || "Continue ongoing task",
+            partialOutput: formatPersistedContent(responseText),
+            toolContextSummary: nativeToolResult.contextBlock,
+            usedTools: nativeToolResult.usedTools,
+            openRouterApiKey,
+            geminiApiKey,
+            groqApiKey,
+            timeoutMs: Math.max(0, hardCeilingAt - Date.now() - 4_000),
+          });
+          const saved = await saveExecutionCheckpoint({
+            userId,
+            ownerScope: checkpointOwnerScope,
+            checkpoint,
+          });
+          const canResume = canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash);
+          if (intelligenceReservationId && providerActualTokens === null) {
+            await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
+            intelligenceReservationId = null;
+          } else {
+            await persistTokenUsage();
+          }
+          const checkpointSignal = {
+            checkpointId: checkpoint.checkpointId,
+            cycle: activeCheckpointCycle,
+            progressHash: checkpoint.progressHash,
+            fallbackToken: saved.fallbackToken,
+          };
+          await flushToDatabase(canResume ? "running" : "completed", true);
+          if (canResume) {
+            if (!browserDetached) {
+              emitToBrowser(createCheckpointResumeMarker(checkpointSignal));
+            } else if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+              await dispatchBackgroundChatResume({
+                originUrl: req.url,
+                userId,
+                sessionId,
+                chatId: durableChatId,
+                durableMessageId: verifiedDurableMessageId,
+                body: {
+                  ...body,
+                  userId,
+                  sessionId,
+                  chatId: durableChatId,
+                  durableMessageId: verifiedDurableMessageId,
+                  persistedModelId: persistedModelId || modelId,
+                  accumulatedPrefix: formatPersistedContent(responseText),
+                  isAutomaticContinuation: true,
+                  checkpointResume: checkpointSignal,
+                },
+              });
+            }
+          }
+          closeBrowserStream();
+          return;
+        }
+
+        if (!sawDoneSignal && !sawProviderFinish) {
+          throw new Error("UPSTREAM_STREAM_ENDED_EARLY");
+        }
+        if (needsContinuation && !continuationSent) {
+          await handleLengthContinuation();
+        }
+        if (wikipediaSources.length > 0) emitToBrowser(WIKIPEDIA_SOURCES_MARKER(wikipediaSources));
+        emitFallbackIfEmpty();
+        await persistTokenUsage();
+        await flushToDatabase(needsContinuation && browserDetached ? "running" : "completed", true);
+        closeBrowserStream();
+      } catch (err) {
+        await persistTokenUsage();
+        await reader.cancel(err).catch(() => {});
+        await flushToDatabase(executionAbort.signal.aborted ? "stopped" : "failed", true);
+        errorBrowserStream(err);
+      } finally {
+        cleanupBackgroundMonitor();
+        resolveBackgroundLifecycle?.();
+      }
+    };
+
+    const backgroundTaskPromise = runUpstreamAndPersist();
+
+    const stream = new ReadableStream({
+      start(controller) {
+        streamController = controller;
+        void backgroundTaskPromise;
+      },
       async cancel() {
-        await finalizeCancelledUsage?.();
-        try {
-          await upstreamReader.cancel();
-        } catch {
-          // Already closed.
+        browserDetached = true;
+        if (!isBackgroundDurable) {
+          cleanupBackgroundMonitor();
+          await persistTokenUsage();
+          await upstreamReader.cancel().catch(() => {});
         }
       },
     });
-
     return new Response(stream, {
       headers: {
         "Content-Type":
