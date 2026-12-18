@@ -430,7 +430,7 @@ export function MessageBubble({
             {message.modelLabel || model?.name}
           </p>
         )}
-        <InlineActivity progress={message.progress} actionEvents={message.actionEvents} streaming={isStreaming} />
+        <InlineActivity progress={message.progress} actionEvents={message.actionEvents} streaming={isStreaming} sessionId={sessionId} />
         {message.webResearch && <WebSearchCard research={message.webResearch} />}
         {/* Repository operation markers and file bodies belong exclusively in
             the activity panel above the composer. Only normal prose/report

@@ -5,6 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CheckCircle2, Clock3, Loader2, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { CommandExecutionPanel } from "./CommandExecutionPanel";
+import { RepoPlaybooksPanel } from "./RepoPlaybooksPanel";
+import { SelfHealPanel } from "./SelfHealPanel";
+import { AgentWatchersPanel } from "./AgentWatchersPanel";
 import { AuthModal } from "./AuthModal";
 
 type MissionStep = { title: string; instruction: string };
@@ -13,7 +16,8 @@ type Mission = {
   id: string;
   title: string;
   prompt: string;
-  status: "queued" | "running" | "retry_wait" | "waiting_for_quota" | "completed" | "failed" | "cancelled";
+  status: "queued" | "running" | "retry_wait" | "waiting_for_quota" | "awaiting_decision" | "completed" | "failed" | "cancelled";
+  pending_decision?: { question: string; options: Array<{ id: string; label: string; summary?: string }>; stepTitle?: string } | null;
   plan: MissionStep[];
   current_step: number;
   step_results: StepResult[];
@@ -28,7 +32,7 @@ type Mission = {
   completed_at: string | null;
 };
 
-const ACTIVE = new Set(["queued", "running", "retry_wait", "waiting_for_quota"]);
+const ACTIVE = new Set(["queued", "running", "retry_wait", "waiting_for_quota", "awaiting_decision"]);
 
 function statusLabel(status: Mission["status"]) {
   switch (status) {
@@ -36,6 +40,7 @@ function statusLabel(status: Mission["status"]) {
     case "running": return "Working";
     case "retry_wait": return "Recovering";
     case "waiting_for_quota": return "Waiting for free AI quota";
+    case "awaiting_decision": return "Awaiting your choice";
     case "completed": return "Completed";
     case "failed": return "Needs attention";
     case "cancelled": return "Cancelled";
@@ -54,7 +59,7 @@ type TimelineEvent = { id: number; step_index: number | null; kind: string; deta
 
 const EVENT_LABELS: Record<string, string> = {
   planned: "Plan saved", step_started: "Step started", tool_run: "Read-only tools used", step_saved: "Step saved",
-  steering_applied: "Your instruction was applied", quota_paused: "Paused: free AI quota used up", quota_resumed: "Resumed",
+  steering_applied: "Your instruction was applied", decision_requested: "Checkpoint decision requested", quota_paused: "Paused: free AI quota used up", quota_resumed: "Resumed",
   verified: "Verified", completed: "Mission completed", failed: "Failed", cancelled: "Cancelled",
 };
 
@@ -100,6 +105,8 @@ export function MissionCenter() {
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({});
   const [requiresSignIn, setRequiresSignIn] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
+  const [osTab, setOsTab] = useState<"self-heal" | "playbooks" | "watchers">("self-heal");
+  const [decisionDrafts, setDecisionDrafts] = useState<Record<string, string>>({});
 
   const hasActiveMissions = useMemo(() => missions.some((mission) => ACTIVE.has(mission.status)), [missions]);
   const handleAuthRequired = useCallback(() => {
@@ -207,6 +214,33 @@ export function MissionCenter() {
       setNotice("Instruction saved. The agent applies it at the start of its next step.");
     } catch {
       setError("Could not reach the mission service to send this instruction.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resolveDecision(mission: Mission, optionLabel: string) {
+    const clean = optionLabel.trim();
+    if (busyId || !clean) return;
+    setBusyId(mission.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await authenticatedFetch(`/api/missions/${mission.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "decide", optionLabel: clean }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(payload.error || "Could not submit your decision.");
+        return;
+      }
+      setDecisionDrafts((prev) => ({ ...prev, [mission.id]: "" }));
+      setNotice("Decision recorded. The mission has resumed.");
+      await loadMissions(true);
+    } catch {
+      setError("Could not reach the mission service.");
     } finally {
       setBusyId(null);
     }
@@ -407,6 +441,47 @@ export function MissionCenter() {
                       )}
 
                       <MissionTimeline missionId={mission.id} refreshKey={`${mission.updated_at}:${mission.status}`} />
+                      {mission.status === "awaiting_decision" && mission.pending_decision && (
+                        <div className="mt-4 rounded-2xl border border-cyan/35 bg-cyan/10 p-4">
+                          <p className="text-xs font-bold uppercase tracking-wider text-cyan">Checkpoint Decision Required</p>
+                          <p className="mt-1 text-sm font-medium text-ink">{mission.pending_decision.question}</p>
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                            {mission.pending_decision.options.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={busyId === mission.id}
+                                onClick={() => void resolveDecision(mission, opt.label)}
+                                className="rounded-xl border border-cyan/30 bg-panel px-3 py-2.5 text-left transition hover:border-cyan hover:bg-cyan/15 disabled:opacity-50"
+                              >
+                                <span className="block text-xs font-semibold text-ink">{opt.label}</span>
+                                {opt.summary && <span className="mt-0.5 block text-[11px] text-ink-muted">{opt.summary}</span>}
+                              </button>
+                            ))}
+                          </div>
+                          <form
+                            className="mt-3 flex gap-2"
+                            onSubmit={(ev) => {
+                              ev.preventDefault();
+                              void resolveDecision(mission, decisionDrafts[mission.id] ?? "");
+                            }}
+                          >
+                            <input
+                              value={decisionDrafts[mission.id] ?? ""}
+                              onChange={(ev) => setDecisionDrafts((prev) => ({ ...prev, [mission.id]: ev.target.value.slice(0, 1500) }))}
+                              placeholder="Or type a custom decision..."
+                              className="min-w-0 flex-1 rounded-lg border border-edge bg-canvas px-3 py-1.5 text-xs text-ink outline-none focus:border-cyan"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busyId === mission.id || !(decisionDrafts[mission.id] ?? "").trim()}
+                              className="rounded-lg bg-cyan px-3 py-1.5 text-xs font-semibold text-void disabled:opacity-50"
+                            >
+                              Resume
+                            </button>
+                          </form>
+                        </div>
+                      )}
                       {mission.status === "waiting_for_quota" && <p className="mt-3 text-xs text-amber-300">The free AI quota is used up for now. Your progress is saved and the mission resumes automatically when it recovers.</p>}
                       {active && (
                         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); void steerMission(mission); }}>
@@ -446,6 +521,37 @@ export function MissionCenter() {
             </div>
           )}
         </section>
+        {!requiresSignIn && (
+          <section className="mt-8 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold tracking-tight text-ink">Agentic OS Workbench</h2>
+                <p className="text-xs text-ink-muted">Self-healing verification loops, learned Repo Playbooks, and proactive background watchers.</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5 rounded-xl border border-edge bg-panel p-1">
+                {([
+                  { id: "self-heal", label: "Self-Heal Loops" },
+                  { id: "playbooks", label: "Repo Playbooks" },
+                  { id: "watchers", label: "Proactive Watchers" },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOsTab(tab.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      osTab === tab.id ? "bg-cyan text-void" : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {osTab === "self-heal" && <SelfHealPanel onAuthRequired={handleAuthRequired} />}
+            {osTab === "playbooks" && <RepoPlaybooksPanel onAuthRequired={handleAuthRequired} />}
+            {osTab === "watchers" && <AgentWatchersPanel onAuthRequired={handleAuthRequired} />}
+          </section>
+        )}
       </div>
       {signInOpen && (
         <AuthModal

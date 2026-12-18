@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Clock3, Layers, Loader2 } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Clock3, Layers, Loader2, Send, SkipForward, SlidersHorizontal } from "lucide-react";
+import { authenticatedFetch } from "@/lib/authFetch";
 import type { ActionEvent } from "@/lib/actionEngine";
 import {
   buildActivityRows, formatTimelineDuration, groupActivityRows, groupSubtitle, groupTitle, timelineElapsedMs, timelineOutcome,
@@ -62,11 +63,25 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
  * Compact chat-native activity: narration stays in the conversation, while verified work details are expandable.
  * The timeline is collapsed by default so it never overwhelms a normal chat reply.
  */
-export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }: { progress?: MessageProgress; actionEvents?: readonly ActionEvent[]; streaming: boolean }) {
+export function InlineActivity({
+  progress,
+  actionEvents = NO_EVENTS,
+  streaming,
+  sessionId,
+}: {
+  progress?: MessageProgress;
+  actionEvents?: readonly ActionEvent[];
+  streaming: boolean;
+  sessionId?: string;
+}) {
   const lang = progress?.lang ?? "en";
   const ui = PROGRESS_UI_TEXT[lang];
   const [clock, setClock] = useState(() => Date.now());
   const [override, setOverride] = useState<boolean | null>(null);
+  const [steeringLaneId, setSteeringLaneId] = useState<string | null>(null);
+  const [steerDraft, setSteerDraft] = useState("");
+  const [steerBusyId, setSteerBusyId] = useState<string | null>(null);
+  const [laneNotes, setLaneNotes] = useState<Record<string, { skipped?: boolean; label?: string }>>({});
 
   useEffect(() => {
     if (!streaming) return;
@@ -91,7 +106,41 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
   // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
   const open = override ?? outcome === "issues";
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
-  const subagentRows = useMemo(() => rows.filter((row) => row.kind === "subagent"), [rows]);
+  const subagentRows = rows.filter((row) => row.kind === "subagent");
+  const subAgentRunId = progress?.subAgentRunId;
+
+  async function sendSubAgentControl(laneId: string, action: "steer" | "skip", instruction?: string) {
+    if (!subAgentRunId || !sessionId || steerBusyId) return;
+    const subAgentId = laneId.match(/(subagent-\d+)/)?.[1] ?? laneId;
+    setSteerBusyId(laneId);
+    try {
+      const res = await authenticatedFetch("/api/sub-agents/steer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runId: subAgentRunId,
+          sessionId,
+          subAgentId,
+          action,
+          instruction: instruction?.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        setLaneNotes((prev) => ({
+          ...prev,
+          [laneId]: action === "skip"
+            ? { skipped: true, label: "Skip queued" }
+            : { label: "Steer sent" },
+        }));
+        if (action === "steer") {
+          setSteerDraft("");
+          setSteeringLaneId(null);
+        }
+      }
+    } finally {
+      setSteerBusyId(null);
+    }
+  }
   const runningSubagents = subagentRows.filter((row) => row.status === "running").length;
   const doneSubagents = subagentRows.filter((row) => row.status === "done").length;
   const failedSubagents = subagentRows.filter((row) => row.status === "failed").length;
@@ -191,10 +240,13 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
                   : laneRunning
                     ? formatTimelineDuration(Math.max(0, clock - lane.startedAt))
                     : null;
+              const laneNote = laneNotes[lane.id];
+              const canControl = laneRunning && Boolean(subAgentRunId) && Boolean(sessionId) && !laneNote?.skipped;
+              const isSteeringThis = steeringLaneId === lane.id;
               return (
                 <li
                   key={`lane-${lane.id}`}
-                  className={`flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-xs transition-colors ${
+                  className={`rounded-lg px-2 py-1 text-xs transition-colors ${
                     laneRunning
                       ? "bg-cyan/[0.06] text-ink"
                       : laneFailed
@@ -202,21 +254,74 @@ export function InlineActivity({ progress, actionEvents = NO_EVENTS, streaming }
                         : "bg-panel/45 text-ink-muted"
                   }`}
                 >
-                  {laneRunning ? (
-                    <Loader2 className="h-3 w-3 shrink-0 text-cyan motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                  ) : laneDone ? (
-                    <Check className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
-                  ) : laneFailed ? (
-                    <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" aria-hidden="true" />
-                  ) : (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-ink-faint/50" aria-hidden="true" />
+                  <div className="flex min-w-0 items-center gap-2">
+                    {laneRunning ? (
+                      <Loader2 className="h-3 w-3 shrink-0 text-cyan motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : laneDone ? (
+                      <Check className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
+                    ) : laneFailed ? (
+                      <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" aria-hidden="true" />
+                    ) : (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-ink-faint/50" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {lane.target || lane.title}
+                    </span>
+                    {laneNote?.label && (
+                      <span className="shrink-0 rounded border border-cyan/25 bg-cyan/10 px-1.5 py-0.5 text-[10px] text-cyan">
+                        {laneNote.label}
+                      </span>
+                    )}
+                    {canControl && (
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSteeringLaneId((cur) => (cur === lane.id ? null : lane.id))}
+                          disabled={steerBusyId === lane.id}
+                          title="Steer worker mid-flight"
+                          className="inline-flex items-center gap-1 rounded border border-cyan/30 bg-cyan/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan transition hover:bg-cyan/20 disabled:opacity-50"
+                        >
+                          <SlidersHorizontal className="h-2.5 w-2.5" /> Steer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void sendSubAgentControl(lane.id, "skip")}
+                          disabled={steerBusyId === lane.id}
+                          title="Skip this worker slice"
+                          className="inline-flex items-center gap-1 rounded border border-edge px-1.5 py-0.5 text-[10px] text-ink-muted transition hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          <SkipForward className="h-2.5 w-2.5" /> Skip
+                        </button>
+                      </span>
+                    )}
+                    <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
+                      {laneElapsed ?? (laneDone ? "Done" : laneFailed ? "Failed" : "Queued")}
+                    </span>
+                  </div>
+                  {isSteeringThis && canControl && (
+                    <form
+                      className="mt-1.5 flex items-center gap-1.5 pl-5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (steerDraft.trim()) void sendSubAgentControl(lane.id, "steer", steerDraft);
+                      }}
+                    >
+                      <input
+                        value={steerDraft}
+                        onChange={(e) => setSteerDraft(e.target.value.slice(0, 500))}
+                        placeholder="Redirect this worker (e.g. skip UI tests, check auth.ts)"
+                        className="min-w-0 flex-1 rounded-md border border-cyan/30 bg-void/80 px-2 py-1 text-[11px] text-ink outline-none focus:border-cyan"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        disabled={!steerDraft.trim() || steerBusyId === lane.id}
+                        className="inline-flex items-center gap-1 rounded-md bg-cyan px-2 py-1 text-[10px] font-semibold text-void disabled:opacity-50"
+                      >
+                        <Send className="h-2.5 w-2.5" /> Send
+                      </button>
+                    </form>
                   )}
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {lane.target || lane.title}
-                  </span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
-                    {laneElapsed ?? (laneDone ? "Done" : laneFailed ? "Failed" : "Queued")}
-                  </span>
                 </li>
               );
             })}

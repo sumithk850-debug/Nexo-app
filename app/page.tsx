@@ -33,7 +33,9 @@ import { DeepResearchPanel, type DeepResearchRequest, type DeepResearchStage } f
 import { ProjectArchitectPanel } from "@/components/ProjectArchitectPanel";
 import { CoderSidePanel } from "@/components/CoderSidePanel";
 import { ProjectFilesWorkspace } from "@/components/ProjectFilesWorkspace";
+import Link from "next/link";
 import { BrowserConnectionCard, type BrowserConnectionState } from "@/components/BrowserConnectionCard";
+import { formatDomFixPrompt, sanitizeDomFixCapture } from "@/lib/browserDomFix";
 import type { CoderModelId } from "@/lib/coderModels";
 import { SecretDetectedModal } from "@/components/SecretDetectedModal";
 import { parseCraftResponse, parseCraftSegments, applyDiff, type FileAction } from "@/lib/craftParser";
@@ -286,6 +288,8 @@ export default function ChatPage() {
   const [browserActiveTab, setBrowserActiveTab] = useState<{ title?: string; url?: string } | null>(null);
   const [browserError, setBrowserError] = useState<string | null>(null);
   const [browserReadResult, setBrowserReadResult] = useState<{ title?: string; url?: string; headings?: string[]; text?: string } | null>(null);
+  const [domFixNotice, setDomFixNotice] = useState<string | null>(null);
+  const selectedRepoRef = useRef<string | null>(null);
   const [webResearchProgress, setWebResearchProgress] = useState<{ stage: string; message: string; url?: string; completedPages?: number; totalPages?: number } | null>(null);
   const [imageGenerationProgress, setImageGenerationProgress] = useState<{
     stage: "understanding" | "translating" | "creating" | "uploading" | "delivering" | "done" | "failed";
@@ -305,6 +309,9 @@ export default function ChatPage() {
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
+  useEffect(() => {
+    selectedRepoRef.current = selectedRepo;
+  }, [selectedRepo]);
   const activeAssistantIdRef = useRef<string | null>(null);
   const streamStartedAtRef = useRef<number | null>(null);
   const streamingLockRef = useRef(false);
@@ -800,11 +807,43 @@ export default function ChatPage() {
   useEffect(() => {
     const handleBrowserMessage = (event: MessageEvent) => {
       if (event.source !== window || !event.data || event.data.source !== "kyvorix-browser-extension") return;
-      const data = event.data as { type?: string; requestId?: string; ok?: boolean; title?: string; url?: string; headings?: string[]; text?: string; message?: string };
+      const data = event.data as { type?: string; requestId?: string; action?: string; ok?: boolean; title?: string; url?: string; headings?: string[]; text?: string; message?: string; capture?: unknown };
       if (data.type === "KYVORIX_BROWSER_DISCONNECTED") {
         setBrowserConnectionState("not-connected");
         setBrowserActiveTab(null);
         setBrowserError(data.message ?? "The selected website tab is no longer connected.");
+        return;
+      }
+      if (data.type === "KYVORIX_DOM_FIX_CAPTURED" && data.capture) {
+        browserRequestRef.current = null;
+        const clean = sanitizeDomFixCapture(data.capture);
+        if (clean) {
+          setBrowserCardVisible(true);
+          setDomFixNotice(`Captured <${clean.tagName}>${clean.componentHints[0] ? ` (${clean.componentHints[0]})` : ""} — matching repository files...`);
+          void (async () => {
+            try {
+              const res = await authenticatedFetch("/api/browser/dom-fix", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ capture: clean, repoFullName: selectedRepoRef.current }),
+              });
+              const payload = await res.json().catch(() => null);
+              const promptText = typeof payload?.formattedPrompt === "string"
+                ? payload.formattedPrompt
+                : formatDomFixPrompt(clean);
+              setInput(promptText);
+              const matchedCount = Array.isArray(payload?.candidateFiles) ? payload.candidateFiles.length : 0;
+              setDomFixNotice(
+                matchedCount > 0
+                  ? `DOM-to-Code context ready (${matchedCount} candidate repo files matched). Review & press Send.`
+                  : "DOM element diagnostics loaded into the prompt. Press Send to inspect & fix."
+              );
+            } catch {
+              setInput(formatDomFixPrompt(clean));
+              setDomFixNotice("DOM element diagnostics loaded into the prompt. Press Send to inspect & fix.");
+            }
+          })();
+        }
         return;
       }
       if (data.type === "KYVORIX_BROWSER_READY" || data.type === "KYVORIX_BROWSER_CONNECTED") {
@@ -2304,17 +2343,23 @@ export default function ChatPage() {
     return true;
   }
 
-  function requestBrowserAction(action: "connect" | "read") {
+  function requestBrowserAction(action: "connect" | "read" | "pick-element") {
     const requestId = crypto.randomUUID();
     browserRequestRef.current = requestId;
     setBrowserError(null);
     window.postMessage({ source: "kyvorix-browser-page", requestId, action }, "*");
+    const timeoutMs = action === "pick-element" ? 45_000 : 4_000;
     window.setTimeout(() => {
       if (browserRequestRef.current !== requestId) return;
       browserRequestRef.current = null;
-      setBrowserConnectionState("not-connected");
-      setBrowserError("Select the website tab from the extension popup, then connect the KYVORIX app tab and try again.");
-    }, 4_000);
+      if (action === "pick-element") {
+        setBrowserConnectionState("connected");
+        setBrowserError("DOM element picker timed out. Click Pick UI element again or start it from the extension popup on your target tab.");
+      } else {
+        setBrowserConnectionState("not-connected");
+        setBrowserError("Select the website tab from the extension popup, then connect the KYVORIX app tab and try again.");
+      }
+    }, timeoutMs);
   }
 
   function connectBrowser() {
@@ -2325,6 +2370,11 @@ export default function ChatPage() {
   function readBrowserPage() {
     setBrowserConnectionState("connecting");
     requestBrowserAction("read");
+  }
+
+  function pickBrowserElement() {
+    setDomFixNotice("DOM picker active in your selected website tab — click the UI element you want KYVORIX to fix.");
+    requestBrowserAction("pick-element");
   }
 
   function disconnectBrowser() {
@@ -3001,15 +3051,24 @@ export default function ChatPage() {
             </span>
           )}
           {isCoderMode && (
-            <button
-              onClick={() => setProjectArchitectOpen(true)}
-              className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-cyan/25 bg-cyan/10 px-2 text-cyan transition hover:bg-cyan/15 sm:px-3"
-              aria-label="Open Project Builder"
-              title="Project Builder"
-            >
-              <Layers className="h-4 w-4" />
-              <span className="hidden text-xs font-semibold sm:inline">Project Builder</span>
-            </button>
+            <>
+              <Link
+                href="/missions"
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-edge bg-panel px-2 text-ink-muted transition hover:border-cyan/40 hover:text-cyan sm:px-3"
+                title="Open Self-Heal Loops, Repo Playbooks & Watchers"
+              >
+                <span className="text-xs font-semibold">Playbooks & Loops</span>
+              </Link>
+              <button
+                onClick={() => setProjectArchitectOpen(true)}
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-cyan/25 bg-cyan/10 px-2 text-cyan transition hover:bg-cyan/15 sm:px-3"
+                aria-label="Open Project Builder"
+                title="Project Builder"
+              >
+                <Layers className="h-4 w-4" />
+                <span className="hidden text-xs font-semibold sm:inline">Project Builder</span>
+              </button>
+            </>
           )}
           <button
             onClick={() => setSettingsOpen(true)}
@@ -3062,9 +3121,16 @@ export default function ChatPage() {
                     error={browserError}
                     onConnect={connectBrowser}
                     onRead={readBrowserPage}
+                    onPickElement={pickBrowserElement}
                     onDisconnect={disconnectBrowser}
                     onDismiss={() => setBrowserCardVisible(false)}
                   />
+                )}
+                {domFixNotice && (
+                  <div className="mx-4 mb-4 flex items-center justify-between gap-2 rounded-xl border border-cyan/30 bg-cyan/10 px-3.5 py-2.5 text-xs text-cyan">
+                    <span className="min-w-0 flex-1">{domFixNotice}</span>
+                    <button type="button" onClick={() => setDomFixNotice(null)} className="shrink-0 text-[11px] font-semibold underline">Dismiss</button>
+                  </div>
                 )}
                 {browserReadResult && (
                   <div className="mx-4 mb-4 rounded-xl border border-emerald-400/25 bg-emerald-400/5 p-3 text-xs text-ink">

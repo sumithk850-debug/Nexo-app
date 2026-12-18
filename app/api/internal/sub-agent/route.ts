@@ -12,6 +12,7 @@ import {
   type ProviderConfig,
 } from "@/lib/providers.server";
 import { SUB_AGENT_SIG_HEADER, verifySubAgentToken } from "@/lib/subAgentAuth.server";
+import { consumeSubAgentControls } from "@/lib/subAgentControl.server";
 import {
   computeSubAgentSynthesisBudget,
   formatSubAgentConversationContext,
@@ -210,6 +211,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+    const runId = typeof body.runId === "string" ? body.runId.slice(0, 80) : "";
     const rawTask = body.task as Partial<SubAgentTask> | undefined;
     if (!sessionId || sessionId !== auth.sessionId || !rawTask || typeof rawTask.id !== "string" || rawTask.id !== auth.subAgentId) {
       return NextResponse.json({ ok: false, error: "Sub-agent token mismatch." }, { status: 403 });
@@ -439,6 +441,31 @@ export async function POST(req: NextRequest) {
         softDeadlineAt: toolDeadlineAt,
       });
 
+      const midControls = runId ? await consumeSubAgentControls(runId, task.id) : [];
+      if (midControls.some((c) => c.action === "skip")) {
+        return NextResponse.json(
+          {
+            ok: false,
+            subAgentId: task.id,
+            index: task.index,
+            title: task.title,
+            status: "failed",
+            output: "",
+            usedTools: toolResult.usedTools ?? [],
+            toolRuns: [],
+            tokensUsed: nativeTokens,
+            durationMs: Date.now() - startedAt,
+            actionEvents: (toolResult.actionEvents ?? []).slice(0, 8),
+            error: "Skipped by user mid-flight.",
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      const midSteerText = midControls
+        .filter((c) => c.action === "steer" && c.instruction)
+        .map((c) => c.instruction)
+        .join("\n");
+
       const remainingMs = workerTimeoutMs - (Date.now() - startedAt);
       const remainingQuota = maxUsageTokens - nativeTokens;
       const synthesisSystemPrompt = [
@@ -471,6 +498,7 @@ export async function POST(req: NextRequest) {
 
       const synthesisPrompt = [
         baseSynthesisHeader,
+        midSteerText ? `[LIVE USER STEERING DIRECTIVE]\n${midSteerText}` : "",
         toolResult.contextBlock && maxContextChars > 120
           ? `Verified tool findings collected during your investigation:\n${toolResult.contextBlock.slice(0, maxContextChars)}`
           : toolResult.contextBlock

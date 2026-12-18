@@ -15,12 +15,13 @@ import { saveExecutionCheckpoint } from "@/lib/checkpointStore.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
 import { runParallelSubAgents } from "@/lib/subAgentOrchestrator.server";
+import { distillAndStorePlaybook, loadRelevantPlaybooksContext } from "@/lib/repoPlaybooks.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 55;
 
 type StoredToolRun = { name: string; failed: boolean; status: string; summary: string };
-type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[]; acceptance?: "met" | "partial" | "not_met" | "unreported" };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[]; acceptance?: "met" | "partial" | "not_met" | "unreported"; recovered?: boolean };
 type MissionJob = {
   id: string;
   user_id: string;
@@ -32,6 +33,7 @@ type MissionJob = {
   step_results: StepResult[];
   attempt_count: number;
   max_attempts: number;
+  last_error?: string | null;
   lease_token: string;
   cancel_requested: boolean;
 };
@@ -128,7 +130,48 @@ async function callModel(system: string, user: string, maxTokens = 1400, started
   throw new Error(lastFailure);
 }
 
-type MissionEventKind = "planned" | "step_started" | "tool_run" | "step_saved" | "steering_applied" | "quota_paused" | "verified" | "completed" | "failed" | "cancelled";
+type MissionEventKind = "planned" | "step_started" | "tool_run" | "step_saved" | "steering_applied" | "decision_requested" | "quota_paused" | "verified" | "completed" | "failed" | "cancelled";
+
+interface PendingDecisionPayload {
+  question: string;
+  options: Array<{ id: string; label: string; summary?: string }>;
+  stepIndex: number;
+  stepTitle: string;
+  createdAt: string;
+}
+
+function parseDecisionCheckpoint(raw: string, stepIndex: number, stepTitle: string): { cleanText: string; decision: PendingDecisionPayload | null } {
+  const match = raw.match(/<decision_checkpoint>([\s\S]*?)<\/decision_checkpoint>/i);
+  if (!match) return { cleanText: raw, decision: null };
+  const cleanText = raw.replace(match[0], "").trim();
+  try {
+    const parsed = JSON.parse(match[1].trim()) as { question?: unknown; options?: unknown };
+    const question = typeof parsed.question === "string" ? parsed.question.trim().slice(0, 400) : "";
+    const options = Array.isArray(parsed.options)
+      ? parsed.options
+          .map((opt, idx) => {
+            if (!opt || typeof opt !== "object") return null;
+            const rec = opt as Record<string, unknown>;
+            const label = typeof rec.label === "string" ? rec.label.trim().slice(0, 120) : "";
+            if (!label) return null;
+            return {
+              id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim().slice(0, 32) : `opt_${idx + 1}`,
+              label,
+              ...(typeof rec.summary === "string" && rec.summary.trim() ? { summary: rec.summary.trim().slice(0, 220) } : {}),
+            };
+          })
+          .filter((item): item is { id: string; label: string; summary?: string } => Boolean(item))
+          .slice(0, 4)
+      : [];
+    if (!question || options.length < 2) return { cleanText: cleanText || raw, decision: null };
+    return {
+      cleanText: cleanText || question,
+      decision: { question, options, stepIndex, stepTitle, createdAt: new Date().toISOString() },
+    };
+  } catch {
+    return { cleanText: cleanText || raw, decision: null };
+  }
+}
 
 /** Best-effort timeline write: a missing table or a transient error must never break the mission itself. */
 async function logEvent(job: { id: string; user_id: string }, kind: MissionEventKind, stepIndex: number | null, detail: Record<string, unknown> = {}) {
@@ -330,7 +373,8 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     ? `\n\nUser steering received during this mission (follow it for this and later steps, it overrides conflicting plan details):\n${steering.map((item) => `- ${item.message}`).join("\n")}`
     : "";
 
-  const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions.";
+  const playbookCtx = await loadRelevantPlaybooksContext({ userId: job.user_id, query: `${job.title} ${step.title} ${step.instruction}` }).catch(() => ({ block: "", matchedIds: [] }));
+  const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions. If a critical strategic ambiguity blocks the next step and cannot be inferred safely, append <decision_checkpoint>{\"question\":\"...\",\"options\":[{\"id\":\"a\",\"label\":\"...\"},{\"id\":\"b\",\"label\":\"...\"}]}</decision_checkpoint> with 2-4 options." + playbookCtx.block;
   const prompt = `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}${step.acceptance ? `\nAcceptance criteria: ${step.acceptance}` : ""}${steeringText}\n\nReturn the deliverable for this step only; do not repeat the full previous output. ${step.acceptance ? "Finish with one last line exactly in the form `ACCEPTANCE: met`, `ACCEPTANCE: partially met` or `ACCEPTANCE: not met` (then a short reason), judged honestly against the acceptance criteria." : ""}`;
   await logEvent(job, "step_started", job.current_step, { title: step.title, steering: steering.length });
   await updateTask(admin, job, job.current_step, { status: "running", started_at: new Date().toISOString() });
@@ -446,6 +490,13 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
   const previous = Array.isArray(job.step_results) ? job.step_results : [];
   const accepted = parseAcceptance(output);
   if (accepted.text.length >= 40) output = accepted.text;
+  const isFinal = job.current_step + 1 >= job.plan.length;
+  const parsedCheckpoint = !isFinal && steering.length === 0
+    ? parseDecisionCheckpoint(output, job.current_step, step.title)
+    : { cleanText: output, decision: null };
+  output = parsedCheckpoint.cleanText || output;
+  const pendingDecision = parsedCheckpoint.decision;
+  const stepRecovered = job.attempt_count > 1 || Boolean(job.last_error) || toolRuns.some((run) => run.failed);
   const nextResults: StepResult[] = [...previous, {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
@@ -453,8 +504,8 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     evidence: stepEvidence(previous.length + 1, { title: step.title, output, toolRuns }),
     toolRuns,
     acceptance: step.acceptance ? accepted.verdict : undefined,
+    ...(stepRecovered ? { recovered: true } : {}),
   }];
-  const isFinal = job.current_step + 1 >= job.plan.length;
   const finalResult = isFinal ? compileResult(nextResults) : null;
   const verification = verifyMission(job.plan.map((item) => item.title), nextResults, finalResult);
 
@@ -463,7 +514,8 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     .update({
       step_results: nextResults,
       current_step: job.current_step + 1,
-      status: isFinal ? "completed" : "queued",
+      status: isFinal ? "completed" : pendingDecision ? "awaiting_decision" : "queued",
+      ...(pendingDecision ? { pending_decision: pendingDecision } : { pending_decision: null }),
       result: finalResult,
       verification: isFinal ? verification : {},
       attempt_count: 0,
@@ -500,7 +552,22 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
   await markSteeringApplied(admin, steering.map((item) => item.id), job.current_step);
   if (steering.length > 0) await logEvent(job, "steering_applied", job.current_step, { count: steering.length });
   await logEvent(job, "step_saved", job.current_step, { title: step.title, chars: output.length, toolCalls: toolRuns.length, toolFailures: toolRuns.filter((run) => run.failed).length });
-  if (isFinal) await logEvent(job, "completed", null, { evidenceLevel: verification.evidenceLevel, status: verification.status });
+  if (pendingDecision) {
+    await logEvent(job, "decision_requested", job.current_step, { question: pendingDecision.question, options: pendingDecision.options.length });
+    return { processed: true, outcome: "awaiting_decision", step: job.current_step + 1 };
+  }
+  if (isFinal) {
+    await logEvent(job, "completed", null, { evidenceLevel: verification.evidenceLevel, status: verification.status });
+    const hadRecovery = nextResults.some((item) => item.recovered || (item.toolRuns ?? []).some((run) => run.failed));
+    if (hadRecovery && finalResult) {
+      await distillAndStorePlaybook({
+        userId: job.user_id,
+        sourceKind: "mission",
+        problemText: `${job.title}\n${job.prompt.slice(0, 1200)}`,
+        resolutionText: finalResult.slice(0, 2200),
+      }).catch(() => null);
+    }
+  }
   return { processed: true, outcome: isFinal ? "completed" : "step_saved", step: job.current_step + 1 };
 }
 

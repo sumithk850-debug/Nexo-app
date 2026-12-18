@@ -56,7 +56,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!Number.isInteger(saved[TARGET_TAB_KEY])) {
         sendResponse({ ok: false, requestId: message.requestId, message: "No website tab selected. Open the target website and choose Use this tab with KYVORIX from the extension popup." }); return;
       }
-      if (!["read", "click", "fill"].includes(message.action)) {
+      if (!["read", "click", "fill", "pick-element"].includes(message.action)) {
         sendResponse({ ok: false, requestId: message.requestId, message: "This browser action is not allowed." }); return;
       }
       try {
@@ -67,6 +67,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch {
         sendResponse({ ok: false, requestId: message.requestId, message: "Could not reach the selected website tab. Open its extension popup and select the tab again." });
       }
+      return;
+    }
+    if (message?.type === "KYVORIX_DOM_FIX_CAPTURED" && message.capture) {
+      await notifyApp({ type: "KYVORIX_DOM_FIX_CAPTURED", capture: message.capture });
+      sendResponse({ ok: true });
       return;
     }
     sendResponse({ ok: false, message: "Unknown extension message." });

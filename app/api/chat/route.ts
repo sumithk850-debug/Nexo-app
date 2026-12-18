@@ -13,6 +13,7 @@ import {
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
 import { buildGithubContext } from "@/lib/githubContext.server";
 import { buildGithubMemoryContext } from "@/lib/githubMemory.server";
+import { loadRelevantPlaybooksContext } from "@/lib/repoPlaybooks.server";
 import { buildProjectBrainContext } from "@/lib/developmentIntelligence.server";
 import type { NexoModelId } from "@/lib/models";
 import { resolveChatRouting } from "@/lib/chatRouting";
@@ -710,7 +711,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         })
       : null;
     const isBackgroundDurable = Boolean(durableChatId && verifiedDurableMessageId);
-    let resolveBackgroundLifecycle: (() => void) | null = null;
+    let resolveBackgroundLifecycle: () => void = () => {};
     if (isBackgroundDurable) {
       const backgroundLifecyclePromise = new Promise<void>((resolve) => {
         resolveBackgroundLifecycle = resolve;
@@ -970,6 +971,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
 
     let githubContextBlock = "";
+    let verifiedGithubRepoFullName: string | null = null;
     let verifiedGithubReadPaths: string[] = [];
 
     if (
@@ -987,6 +989,8 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
 
       githubContextBlock =
         githubContext.contextBlock;
+      verifiedGithubRepoFullName =
+        githubContext.repoFullName;
 
       verifiedGithubReadPaths =
         githubContext.fetchedFilePaths;
@@ -1281,6 +1285,19 @@ Structure your review with clear sections and use code examples where helpful.`;
       systemPrompt += githubMemoryBlock;
     }
 
+    let playbooksContextBlock = "";
+    if (userId && lastUserMessage?.content) {
+      const playbooksLoaded = await loadRelevantPlaybooksContext({
+        userId,
+        query: lastUserMessage.content,
+        repoFullName: verifiedGithubRepoFullName,
+      });
+      if (playbooksLoaded.block) {
+        playbooksContextBlock = playbooksLoaded.block;
+        systemPrompt += playbooksLoaded.block;
+      }
+    }
+
     if (deterministicSupabaseReadIntent) {
       const payload = {
         action: deterministicSupabaseReadIntent.tool,
@@ -1448,6 +1465,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         sessionId,
         githubEnabled,
         sharedContext: [
+          playbooksContextBlock ? playbooksContextBlock.slice(0, 1_800) : "",
           githubContextBlock ? githubContextBlock.slice(0, 3_000) : "",
           webResearchContext ? webResearchContext.slice(0, 3_000) : "",
           webContext ? webContext.slice(0, 2_000) : "",
@@ -1642,7 +1660,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           });
         } else {
           cleanupBackgroundMonitor();
-          resolveBackgroundLifecycle?.();
+          resolveBackgroundLifecycle();
         }
         const preEncoder = new TextEncoder();
         const preNonce = Math.random().toString(36).slice(2);
@@ -1958,7 +1976,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           progress: progress.snapshot(),
         });
       }
-      resolveBackgroundLifecycle?.();
+      resolveBackgroundLifecycle();
       progress.fail("connect");
 
       return new Response(
@@ -2354,7 +2372,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         errorBrowserStream(err);
       } finally {
         cleanupBackgroundMonitor();
-        resolveBackgroundLifecycle?.();
+        resolveBackgroundLifecycle();
       }
     };
 

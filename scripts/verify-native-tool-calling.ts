@@ -81,7 +81,7 @@ assert.ok(!/name:\s*"(?:github_commit|github_create_file|supabase_execute_sql|ve
 
 assert.ok(route.includes('import { runNativeToolLoop } from "@/lib/nativeTools.server"'), "Chat route must wire the native tool loop");
 assert.ok(route.includes("await runNativeToolLoop("), "Chat route must run the native tool loop");
-assert.ok(route.includes("signal: req.signal"), "Chat route must propagate request cancellation into native tools.");
+assert.ok(route.includes("signal: req.signal") || (route.includes("signal: executionAbort.signal") && route.includes("req.signal.aborted")), "Chat route must propagate request cancellation into native tools.");
 assert.ok(!route.includes("maxRounds: 3"), "Chat route must defer to the shared per-model round budget.");
 assert.ok(route.includes("groqApiKey,"), "Chat route must pass the server-side Groq key into the native tool loop");
 assert.ok(route.includes("usageReservationManagedExternally: true") && route.includes("onProviderUsage: (tokens)") && route.includes("nativeToolActualTokens"), "Public chat tool calls must reconcile into the single request-scoped Intelligence Mode reservation");

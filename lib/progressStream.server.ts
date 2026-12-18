@@ -60,6 +60,7 @@ export interface ProgressTrackerLike {
   skip(key: ProgressStepKey, options?: { id?: string }): void;
   /** Adds or updates a verified tool event / narration line so the chat shows it the moment it happens. */
   addEvent(event: ActionEvent): void;
+  setSubAgentRunId?(runId?: string): void;
   snapshot(): ProgressSnapshot;
 }
 
@@ -72,6 +73,7 @@ export class NoopProgressTracker implements ProgressTrackerLike {
   fail(): void {}
   skip(): void {}
   addEvent(): void {}
+  setSubAgentRunId(): void {}
   snapshot(): ProgressSnapshot {
     return { lang: "en", steps: [] };
   }
@@ -95,6 +97,7 @@ export class ProgressTracker implements ProgressTrackerLike {
   private language: ProgressLanguage = "en";
   private headline?: string;
   private events: ActionEvent[] = [];
+  private subAgentRunId?: string;
   private closed = false;
 
   constructor(
@@ -105,6 +108,14 @@ export class ProgressTracker implements ProgressTrackerLike {
   setLanguage(lang: ProgressLanguage): void {
     if (lang === this.language) return;
     this.language = lang;
+    this.flush();
+  }
+
+  setSubAgentRunId(runId?: string): void {
+    if (this.closed) return;
+    const clean = typeof runId === "string" ? runId.trim().slice(0, 80) : undefined;
+    if (!clean || clean === this.subAgentRunId) return;
+    this.subAgentRunId = clean;
     this.flush();
   }
 
@@ -217,6 +228,7 @@ export class ProgressTracker implements ProgressTrackerLike {
       lang: this.language,
       ...(this.headline ? { headline: this.headline } : {}),
       ...(this.events.length ? { toolEvents: [...this.events] } : {}),
+      ...(this.subAgentRunId ? { subAgentRunId: this.subAgentRunId } : {}),
       steps: this.steps
         .filter((step) => step.visible)
         .map((step) => ({

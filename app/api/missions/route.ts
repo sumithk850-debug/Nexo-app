@@ -5,8 +5,9 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MISSION_FIELDS =
+const LEGACY_MISSION_FIELDS =
   "id,title,prompt,status,plan,current_step,step_results,result,verification,attempt_count,last_error,cancel_requested,created_at,updated_at,started_at,completed_at";
+const MISSION_FIELDS = `${LEGACY_MISSION_FIELDS},pending_decision`;
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -18,12 +19,22 @@ export async function GET(req: NextRequest) {
 
   try {
     const admin = getSupabaseAdmin();
-    const { data, error } = await admin
+    let { data, error } = await admin
       .from("mission_jobs")
       .select(MISSION_FIELDS)
       .eq("user_id", auth.user.id)
       .order("created_at", { ascending: false })
       .limit(30);
+    if (error?.code === "42703") {
+      const fallback = await admin
+        .from("mission_jobs")
+        .select(LEGACY_MISSION_FIELDS)
+        .eq("user_id", auth.user.id)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      data = fallback.data as typeof data;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error("[missions:list]", error.message);
@@ -63,12 +74,22 @@ export async function POST(req: NextRequest) {
     const admin = getSupabaseAdmin();
 
     if (idempotencyKey) {
-      const { data: existing, error: lookupError } = await admin
+      let { data: existing, error: lookupError } = await admin
         .from("mission_jobs")
         .select(MISSION_FIELDS)
         .eq("user_id", auth.user.id)
         .eq("idempotency_key", idempotencyKey)
         .maybeSingle();
+      if (lookupError?.code === "42703") {
+        const fallback = await admin
+          .from("mission_jobs")
+          .select(LEGACY_MISSION_FIELDS)
+          .eq("user_id", auth.user.id)
+          .eq("idempotency_key", idempotencyKey)
+          .maybeSingle();
+        existing = fallback.data as typeof existing;
+        lookupError = fallback.error;
+      }
 
       if (lookupError) {
         console.error("[missions:idempotency]", lookupError.message);
@@ -90,7 +111,7 @@ export async function POST(req: NextRequest) {
       return jsonError("You already have three active missions. Wait for one to finish or cancel it before starting another.", 429);
     }
 
-    const { data, error } = await admin
+    let { data, error } = await admin
       .from("mission_jobs")
       .insert({
         user_id: auth.user.id,
@@ -101,6 +122,21 @@ export async function POST(req: NextRequest) {
       })
       .select(MISSION_FIELDS)
       .single();
+    if (error?.code === "42703") {
+      const fallback = await admin
+        .from("mission_jobs")
+        .insert({
+          user_id: auth.user.id,
+          idempotency_key: idempotencyKey,
+          title,
+          prompt,
+          status: "queued",
+        })
+        .select(LEGACY_MISSION_FIELDS)
+        .single();
+      data = fallback.data as typeof data;
+      error = fallback.error;
+    }
 
     if (error) {
       // A concurrent retry may win the unique idempotency key race.

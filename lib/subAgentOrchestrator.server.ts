@@ -1,5 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { createActionEvent, transitionAction, type ActionEvent } from "@/lib/actionEngine";
+import { consumeSubAgentControls } from "@/lib/subAgentControl.server";
 import type { NexoModelId } from "@/lib/models";
 import type { ProgressTrackerLike } from "@/lib/progressStream.server";
 import {
@@ -36,6 +38,7 @@ const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models
 
 export interface ParallelOrchestrationInput {
   originUrl: string;
+  runId?: string;
   prompt: string;
   mode: SubAgentWorkflowMode;
   modelId: NexoModelId;
@@ -57,6 +60,7 @@ export interface ParallelOrchestrationInput {
 }
 
 export interface ParallelOrchestrationOutput {
+  runId: string;
   tasks: SubAgentTask[];
   results: SubAgentResult[];
   contextBlock: string;
@@ -222,6 +226,8 @@ function resolveWorkerUrl(originUrl: string): string {
 
 export async function runParallelSubAgents(input: ParallelOrchestrationInput): Promise<ParallelOrchestrationOutput> {
   const startedAt = Date.now();
+  const runId = (input.runId ?? randomUUID()).slice(0, 80);
+  input.progress?.setSubAgentRunId?.(runId);
   const conversationHistory = sanitizeSubAgentConversationHistory(input.conversationHistory);
   const conversationContext = formatSubAgentConversationContext(conversationHistory, 3_500);
   const remainingOverall = input.softDeadlineAt ? Math.max(15_000, input.softDeadlineAt - startedAt) : SUB_AGENT_WORKER_SOFT_TIMEOUT_MS;
@@ -265,16 +271,13 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
   for (const task of tasks) {
     activeTaskTitles.set(task.id, task.title);
     input.progress?.start("subagent", { id: task.id, detail: task.title });
-    const queued = createActionEvent({
+    const running = createActionEvent({
       id: `subagent:${task.id}`,
       provider: "custom",
       operation: "sub_agent_worker",
       target: task.title,
       summary: `Sub-agent is running · ${task.title}`,
-    });
-    const running = transitionAction(queued, "running", {
-      summary: `Sub-agent is running · ${task.title}`,
-    });
+    }, "running");
     actionMap.set(task.id, running);
     collectedEvents.push(running);
     input.progress?.addEvent(running);
@@ -295,13 +298,46 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
         throw new DOMException("Aborted", "AbortError");
       }
 
+      const controls = await consumeSubAgentControls(runId, task.id);
+      const workerStart = Date.now();
+      if (controls.some((c) => c.action === "skip")) {
+        const skippedResult: SubAgentResult = {
+          ok: false,
+          subAgentId: task.id,
+          index: task.index,
+          title: task.title,
+          status: "failed",
+          output: "",
+          usedTools: [],
+          toolRuns: [],
+          tokensUsed: 0,
+          durationMs: Date.now() - workerStart,
+          error: "Skipped by user mid-flight.",
+        };
+        results[index] = skippedResult;
+        activeTaskTitles.delete(task.id);
+        input.progress?.fail("subagent", { id: task.id, detail: `${task.title} (skipped)` });
+        updateRunningHeadline();
+        await Promise.resolve(input.onProgressFlush?.()).catch(() => {});
+        return;
+      }
+
+      const steerInstructions = controls
+        .filter((c) => c.action === "steer" && c.instruction)
+        .map((c) => c.instruction);
+      const effectiveTask: SubAgentTask = steerInstructions.length > 0
+        ? {
+            ...task,
+            instruction: `${task.instruction}\n\n[LIVE USER STEERING DIRECTIVE]\n${steerInstructions.join("\n")}`.slice(0, 3_000),
+          }
+        : task;
+
       const token = signSubAgentToken({
         userId: input.userId,
         sessionId: input.sessionId,
         subAgentId: task.id,
       });
 
-      const workerStart = Date.now();
       let result: SubAgentResult;
       let childEvents: ActionEvent[] = [];
 
@@ -329,8 +365,9 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
               ...(bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {}),
             },
             body: JSON.stringify({
+              runId,
               sessionId: input.sessionId,
-              task,
+              task: effectiveTask,
               mode: input.mode,
               modelId: input.modelId,
               coderModel: input.coderModel,
@@ -493,6 +530,7 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
       : "";
 
   return {
+    runId,
     tasks,
     results: finalizedResults,
     contextBlock,
