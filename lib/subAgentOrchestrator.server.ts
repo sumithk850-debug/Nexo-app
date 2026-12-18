@@ -271,16 +271,13 @@ export async function runParallelSubAgents(input: ParallelOrchestrationInput): P
   for (const task of tasks) {
     activeTaskTitles.set(task.id, task.title);
     input.progress?.start("subagent", { id: task.id, detail: task.title });
-    const queued = createActionEvent({
+    const running = createActionEvent({
       id: `subagent:${task.id}`,
       provider: "custom",
       operation: "sub_agent_worker",
       target: task.title,
       summary: `Sub-agent is running · ${task.title}`,
-    });
-    const running = transitionAction(queued, "running", {
-      summary: `Sub-agent is running · ${task.title}`,
-    });
+    }, "running");
     actionMap.set(task.id, running);
     collectedEvents.push(running);
     input.progress?.addEvent(running);

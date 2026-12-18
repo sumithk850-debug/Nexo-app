@@ -21,7 +21,7 @@ export const runtime = "nodejs";
 export const maxDuration = 55;
 
 type StoredToolRun = { name: string; failed: boolean; status: string; summary: string };
-type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[]; acceptance?: "met" | "partial" | "not_met" | "unreported" };
+type StepResult = { title: string; output: string; completedAt: string; evidence?: MissionStepEvidence; toolRuns?: StoredToolRun[]; acceptance?: "met" | "partial" | "not_met" | "unreported"; recovered?: boolean };
 type MissionJob = {
   id: string;
   user_id: string;
@@ -33,6 +33,7 @@ type MissionJob = {
   step_results: StepResult[];
   attempt_count: number;
   max_attempts: number;
+  last_error?: string | null;
   lease_token: string;
   cancel_requested: boolean;
 };
@@ -495,6 +496,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     : { cleanText: output, decision: null };
   output = parsedCheckpoint.cleanText || output;
   const pendingDecision = parsedCheckpoint.decision;
+  const stepRecovered = job.attempt_count > 1 || Boolean(job.last_error) || toolRuns.some((run) => run.failed);
   const nextResults: StepResult[] = [...previous, {
     title: step.title,
     output: output.slice(0, MAX_OUTPUT_CHARS),
@@ -502,6 +504,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     evidence: stepEvidence(previous.length + 1, { title: step.title, output, toolRuns }),
     toolRuns,
     acceptance: step.acceptance ? accepted.verdict : undefined,
+    ...(stepRecovered ? { recovered: true } : {}),
   }];
   const finalResult = isFinal ? compileResult(nextResults) : null;
   const verification = verifyMission(job.plan.map((item) => item.title), nextResults, finalResult);
@@ -555,7 +558,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
   }
   if (isFinal) {
     await logEvent(job, "completed", null, { evidenceLevel: verification.evidenceLevel, status: verification.status });
-    const hadRecovery = job.attempt_count > 0 || nextResults.some((item) => (item.toolRuns ?? []).some((run) => run.failed));
+    const hadRecovery = nextResults.some((item) => item.recovered || (item.toolRuns ?? []).some((run) => run.failed));
     if (hadRecovery && finalResult) {
       await distillAndStorePlaybook({
         userId: job.user_id,

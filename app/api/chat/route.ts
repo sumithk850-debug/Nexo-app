@@ -711,7 +711,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         })
       : null;
     const isBackgroundDurable = Boolean(durableChatId && verifiedDurableMessageId);
-    let resolveBackgroundLifecycle: (() => void) | null = null;
+    let resolveBackgroundLifecycle: () => void = () => {};
     if (isBackgroundDurable) {
       const backgroundLifecyclePromise = new Promise<void>((resolve) => {
         resolveBackgroundLifecycle = resolve;
@@ -1660,7 +1660,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           });
         } else {
           cleanupBackgroundMonitor();
-          resolveBackgroundLifecycle?.();
+          resolveBackgroundLifecycle();
         }
         const preEncoder = new TextEncoder();
         const preNonce = Math.random().toString(36).slice(2);
@@ -1976,7 +1976,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           progress: progress.snapshot(),
         });
       }
-      resolveBackgroundLifecycle?.();
+      resolveBackgroundLifecycle();
       progress.fail("connect");
 
       return new Response(
@@ -2372,7 +2372,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         errorBrowserStream(err);
       } finally {
         cleanupBackgroundMonitor();
-        resolveBackgroundLifecycle?.();
+        resolveBackgroundLifecycle();
       }
     };
 

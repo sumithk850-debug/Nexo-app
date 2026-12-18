@@ -181,12 +181,17 @@ async function resolveMissionDecision(userId: string, missionId: string, rawChoi
     if (mission.cancel_requested || mission.status !== "awaiting_decision") {
       return jsonError("This mission is not currently awaiting a checkpoint decision.", 409);
     }
-    await admin.from("mission_steering").insert({
+    const decisionMessage = `Checkpoint decision selected: ${choice}`.slice(0, 1500);
+    const { error: steerErr } = await admin.from("mission_steering").insert({
       mission_id: missionId,
       user_id: userId,
       mode: "steer",
-      message: `Checkpoint decision selected: ${choice}`,
+      message: decisionMessage,
     });
+    if (steerErr) {
+      console.error("[missions:decide:steer]", steerErr.message);
+      return jsonError("Could not save your checkpoint decision.", 503);
+    }
     const { data: resumed, error: updErr } = await admin
       .from("mission_jobs")
       .update({

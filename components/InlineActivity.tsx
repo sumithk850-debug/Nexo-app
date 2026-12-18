@@ -19,10 +19,6 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
   const ui = PROGRESS_UI_TEXT[lang];
   const liveCommand = rows.some((row) => row.kind === "command" && row.status === "running" && row.jobId);
   const [override, setOverride] = useState<boolean | null>(null);
-  const [steeringLaneId, setSteeringLaneId] = useState<string | null>(null);
-  const [steerDraft, setSteerDraft] = useState("");
-  const [steerBusyId, setSteerBusyId] = useState<string | null>(null);
-  const [laneNotes, setLaneNotes] = useState<Record<string, { skipped?: boolean; label?: string }>>({});
   const expanded = override ?? liveCommand;
   const Icon = KIND_ICON[kind];
   const failed = rows.some((row) => row.status === "failed");
@@ -82,6 +78,10 @@ export function InlineActivity({
   const ui = PROGRESS_UI_TEXT[lang];
   const [clock, setClock] = useState(() => Date.now());
   const [override, setOverride] = useState<boolean | null>(null);
+  const [steeringLaneId, setSteeringLaneId] = useState<string | null>(null);
+  const [steerDraft, setSteerDraft] = useState("");
+  const [steerBusyId, setSteerBusyId] = useState<string | null>(null);
+  const [laneNotes, setLaneNotes] = useState<Record<string, { skipped?: boolean; label?: string }>>({});
 
   useEffect(() => {
     if (!streaming) return;

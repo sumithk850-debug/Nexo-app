@@ -66,6 +66,22 @@ alter table public.mission_jobs
 alter table public.mission_jobs
   add column if not exists pending_decision jsonb;
 
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid = 'public.mission_events'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%kind in (%'
+  loop
+    execute format('alter table public.mission_events drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.mission_events
+  add constraint mission_events_kind_check
+  check (kind in ('planned','step_started','tool_run','step_saved','steering_applied','decision_requested','quota_paused','quota_resumed','verified','completed','failed','cancelled'));
+
 -- 4. Event-driven Autonomous Watchers
 create table if not exists public.agent_watchers (
   id uuid primary key default gen_random_uuid(),
