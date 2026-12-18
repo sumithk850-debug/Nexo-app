@@ -26,6 +26,14 @@ $("connect-kyvorix").addEventListener("click", async () => {
     report(appTab ? "KYVORIX is connected to the selected website tab." : "Website tab selected. Return to KYVORIX and connect there.");
   } catch (e) { report(e.message || "Could not connect the local browser.", true); }
 });
+$("pick-element").addEventListener("click", async () => {
+  try {
+    report("Inspector active on this tab — click any element to send to KYVORIX.");
+    const r = await send("pick-element");
+    if (!r?.ok) throw new Error(r?.message || "DOM element capture cancelled.");
+    report("Element captured and sent to your KYVORIX AI workspace.");
+  } catch (e) { report(e.message || "Could not start DOM inspector.", true); }
+});
 $("read-page").addEventListener("click", async () => {
   try {
     const r = await send("read"); if (!r?.ok) throw new Error(r?.message || "Page read failed.");

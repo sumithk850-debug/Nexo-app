@@ -5,8 +5,11 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MISSION_FIELDS =
+import { triggerMissionWorkerBestEffort } from "@/lib/agentWatchers.server";
+
+const LEGACY_MISSION_FIELDS =
   "id,title,prompt,status,plan,current_step,step_results,result,verification,attempt_count,last_error,cancel_requested,created_at,updated_at,started_at,completed_at";
+const MISSION_FIELDS = `${LEGACY_MISSION_FIELDS},pending_decision`;
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -24,12 +27,22 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   if (!id) return jsonError("Mission not found.", 404);
 
   try {
-    const { data, error } = await getSupabaseAdmin()
+    let { data, error } = await getSupabaseAdmin()
       .from("mission_jobs")
       .select(MISSION_FIELDS)
       .eq("id", id)
       .eq("user_id", auth.user.id)
       .maybeSingle();
+    if (error?.code === "42703") {
+      const fallback = await getSupabaseAdmin()
+        .from("mission_jobs")
+        .select(LEGACY_MISSION_FIELDS)
+        .eq("id", id)
+        .eq("user_id", auth.user.id)
+        .maybeSingle();
+      data = fallback.data as typeof data;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error("[missions:read]", error.message);
@@ -61,13 +74,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const id = await getMissionId(context);
   if (!id) return jsonError("Mission not found.", 404);
 
-  let body: { action?: unknown; message?: unknown };
+  let body: { action?: unknown; message?: unknown; optionLabel?: unknown };
   try {
     body = await req.json();
   } catch {
     return jsonError("Invalid mission action.", 400);
   }
   if (body.action === "steer" || body.action === "follow_up") return queueSteering(auth.user.id, id, body.action, body.message);
+  if (body.action === "decide") return resolveMissionDecision(auth.user.id, id, body.optionLabel ?? body.message, req.url);
   if (body.action !== "cancel") return jsonError("Unsupported mission action.", 400);
 
   try {
@@ -89,7 +103,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ status: mission.status }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const queued = mission.status === "queued" || mission.status === "retry_wait" || mission.status === "waiting_for_quota";
+    const queued = mission.status === "queued" || mission.status === "retry_wait" || mission.status === "waiting_for_quota" || mission.status === "awaiting_decision";
     const { data, error } = await admin
       .from("mission_jobs")
       .update({
@@ -100,7 +114,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       })
       .eq("id", id)
       .eq("user_id", auth.user.id)
-      .in("status", ["queued", "running", "retry_wait", "waiting_for_quota"])
+      .in("status", ["queued", "running", "retry_wait", "waiting_for_quota", "awaiting_decision"])
       .select("id,status,cancel_requested")
       .maybeSingle();
 
@@ -129,7 +143,7 @@ async function queueSteering(userId: string, missionId: string, mode: "steer" | 
       .from("mission_jobs").select("id,status,cancel_requested").eq("id", missionId).eq("user_id", userId).maybeSingle();
     if (readError) return jsonError("Could not read this mission.", 503);
     if (!mission) return jsonError("Mission not found.", 404);
-    if (mission.cancel_requested || !["queued", "running", "retry_wait", "waiting_for_quota"].includes(mission.status)) {
+    if (mission.cancel_requested || !["queued", "running", "retry_wait", "waiting_for_quota", "awaiting_decision"].includes(mission.status)) {
       return jsonError("This mission is no longer running, so it cannot be steered.", 409);
     }
     const { count, error: countError } = await admin
@@ -146,5 +160,51 @@ async function queueSteering(userId: string, missionId: string, mode: "steer" | 
   } catch (error) {
     console.error("[missions:steer]", error instanceof Error ? error.message : "unknown error");
     return jsonError("Mission service is not configured yet.", 503);
+  }
+}
+
+async function resolveMissionDecision(userId: string, missionId: string, rawChoice: unknown, originUrl?: string) {
+  const choice = typeof rawChoice === "string" ? rawChoice.replace(/\u0000/g, "").trim() : "";
+  if (choice.length < 1 || choice.length > 1500) {
+    return jsonError("Select an option or write a brief decision (1-1500 chars).", 400);
+  }
+  try {
+    const admin = getSupabaseAdmin();
+    const { data: mission, error: readErr } = await admin
+      .from("mission_jobs")
+      .select("id,status,cancel_requested")
+      .eq("id", missionId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (readErr) return jsonError("Could not read this mission.", 503);
+    if (!mission) return jsonError("Mission not found.", 404);
+    if (mission.cancel_requested || mission.status !== "awaiting_decision") {
+      return jsonError("This mission is not currently awaiting a checkpoint decision.", 409);
+    }
+    await admin.from("mission_steering").insert({
+      mission_id: missionId,
+      user_id: userId,
+      mode: "steer",
+      message: `Checkpoint decision selected: ${choice}`,
+    });
+    const { data: resumed, error: updErr } = await admin
+      .from("mission_jobs")
+      .update({
+        status: "queued",
+        pending_decision: null,
+        next_run_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", missionId)
+      .eq("user_id", userId)
+      .eq("status", "awaiting_decision")
+      .select("id,status")
+      .maybeSingle();
+    if (updErr || !resumed) return jsonError("Could not resume mission after decision.", 409);
+    await triggerMissionWorkerBestEffort(originUrl);
+    return NextResponse.json({ ok: true, status: resumed.status }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("[missions:decide]", error instanceof Error ? error.message : "unknown error");
+    return jsonError("Mission decision service is unavailable.", 503);
   }
 }

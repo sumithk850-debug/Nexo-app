@@ -57,6 +57,8 @@ export interface ProgressSnapshot {
   toolEvents?: ActionEvent[];
   /** Server-managed background execution status so replies survive browser disconnects and reloads. */
   backgroundStatus?: BackgroundExecutionStatus;
+  /** Live parallel sub-agent run identifier used for mid-flight worker steering. */
+  subAgentRunId?: string;
 }
 
 /** Per-message progress held in browser state (steps from every request of the reply). */
@@ -68,6 +70,7 @@ export interface MessageProgress {
   /** Brief user-facing approach summary; never private chain-of-thought. */
   thoughtSummary?: string;
   backgroundStatus?: BackgroundExecutionStatus;
+  subAgentRunId?: string;
 }
 
 const FIXED_LABELS: Record<Exclude<ProgressStepKey, "tool">, Record<ProgressLanguage, string>> = {
@@ -271,6 +274,8 @@ export function createProgressMarker(snapshot: ProgressSnapshot): string {
     ...(snapshot.headline ? { headline: snapshot.headline } : {}),
     ...(snapshot.thoughtSummary ? { thoughtSummary: snapshot.thoughtSummary } : {}),
     ...(snapshot.toolEvents?.length ? { toolEvents: snapshot.toolEvents.slice(-30) } : {}),
+    ...(snapshot.backgroundStatus ? { backgroundStatus: snapshot.backgroundStatus } : {}),
+    ...(snapshot.subAgentRunId ? { subAgentRunId: snapshot.subAgentRunId } : {}),
   }).replace(/</g, "\\u003c");
   return `${PROGRESS_MARKER_OPEN}${json}${PROGRESS_MARKER_CLOSE}`;
 }
@@ -284,7 +289,7 @@ function cleanText(value: unknown, max: number): string | undefined {
 
 export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown; toolEvents?: unknown };
+  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown; toolEvents?: unknown; backgroundStatus?: unknown; subAgentRunId?: unknown };
   const lang: ProgressLanguage = candidate.lang === "si" ? "si" : "en";
   if (!Array.isArray(candidate.steps)) return null;
   const steps: ProgressStep[] = [];
@@ -317,7 +322,8 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   const backgroundStatus = typeof candidate.backgroundStatus === "string" && BACKGROUND_STATUSES.has(candidate.backgroundStatus as BackgroundExecutionStatus)
     ? (candidate.backgroundStatus as BackgroundExecutionStatus)
     : undefined;
-  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}), ...(backgroundStatus ? { backgroundStatus } : {}) };
+  const subAgentRunId = cleanText(candidate.subAgentRunId, 80);
+  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) };
 }
 
 /** A model-written task sentence, reduced to safe single-line plain text. */
@@ -462,7 +468,8 @@ export function applyProgressSnapshot(
   const incoming = snapshot.steps.map((step) => ({ ...step, id: `${prefix}${step.id}` }));
   const headline = previous?.headline ?? snapshot.headline;
   const thoughtSummary = previous?.thoughtSummary ?? snapshot.thoughtSummary;
-  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}) };
+  const subAgentRunId = snapshot.subAgentRunId ?? previous?.subAgentRunId;
+  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(previous?.backgroundStatus ? { backgroundStatus: previous.backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) };
 }
 
 /** Adds a step, or replaces the step with the same id, keeping its position. */
@@ -474,7 +481,7 @@ export function upsertProgressStep(
   const steps = previous?.steps ?? [];
   const index = steps.findIndex((existing) => existing.id === step.id);
   const next = index >= 0 ? steps.map((existing, i) => (i === index ? step : existing)) : [...steps, step];
-  return { lang: previous?.lang ?? lang, steps: next, ...(previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}) };
+  return { lang: previous?.lang ?? lang, steps: next, ...(previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}), ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}) };
 }
 
 export function removeProgressStep(previous: MessageProgress | undefined, id: string): MessageProgress | undefined {
@@ -490,7 +497,7 @@ export function setProgressHeadline(
   headline: string
 ): MessageProgress {
   const clean = cleanHeadline(headline);
-  return { lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}) };
+  return { lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}), ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}) };
 }
 
 /** Records a short user-facing approach summary separately from the answer. */
@@ -505,6 +512,7 @@ export function setProgressThoughtSummary(
     steps: previous?.steps ?? [],
     ...(previous?.headline ? { headline: previous.headline } : {}),
     ...(clean ? { thoughtSummary: clean } : previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}),
+    ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}),
   };
 }
 
@@ -618,8 +626,9 @@ export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null
   const thoughtSummary = snapshot.thoughtSummary;
   const toolEvents = snapshot.toolEvents;
   const backgroundStatus = snapshot.backgroundStatus;
+  const subAgentRunId = snapshot.subAgentRunId;
   let events = toolEvents;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}), ...(backgroundStatus ? { backgroundStatus } : {}) });
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) });
   // Tool cards matter more than the oldest timeline steps: shrink the event list first (details, then oldest
   // events) so a long run never loses its cards on reload.
   if (events?.length && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {

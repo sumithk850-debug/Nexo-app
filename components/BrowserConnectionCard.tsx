@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, ExternalLink, Globe2, Loader2, ShieldCheck, Unplug, BookOpen, X } from "lucide-react";
+import { CheckCircle2, Crosshair, ExternalLink, Globe2, Loader2, ShieldCheck, Unplug, BookOpen, X } from "lucide-react";
 
 export type BrowserConnectionState = "unknown" | "connected" | "not-connected" | "connecting" | "error";
 
@@ -11,6 +11,7 @@ export function BrowserConnectionCard({
   error,
   onConnect,
   onRead,
+  onPickElement,
   onDisconnect,
   onDismiss,
 }: {
@@ -19,6 +20,7 @@ export function BrowserConnectionCard({
   error?: string | null;
   onConnect: () => void;
   onRead: () => void;
+  onPickElement?: () => void;
   onDisconnect: () => void;
   onDismiss?: () => void;
 }) {
@@ -58,6 +60,7 @@ export function BrowserConnectionCard({
             <p className="mt-1 truncate font-mono text-[10px] text-ink-faint" title={activeTab?.url}>{activeTab?.title || "Active browser tab available"}{activeTab?.url ? ` · ${activeTab.url}` : ""}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => run("read", onRead)} className="inline-flex items-center gap-2 rounded-full bg-cyan px-3 py-2 text-xs font-semibold text-void disabled:opacity-50"><BookOpen className="h-3.5 w-3.5" /> Read current page</button>
+              {onPickElement && <button type="button" disabled={busy} onClick={() => run("read", onPickElement)} className="inline-flex items-center gap-2 rounded-full border border-cyan/35 bg-cyan/10 px-3 py-2 text-xs font-semibold text-cyan hover:bg-cyan/20 disabled:opacity-50"><Crosshair className="h-3.5 w-3.5" /> Pick UI element to fix</button>}
               <button type="button" onClick={onDisconnect} className="inline-flex items-center gap-2 rounded-full border border-edge px-3 py-2 text-xs font-semibold text-ink-muted hover:border-red-400/40 hover:text-red-300"><Unplug className="h-3.5 w-3.5" /> Disconnect</button>
             </div>
           </div>
