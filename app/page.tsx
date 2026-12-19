@@ -1676,7 +1676,7 @@ export default function ChatPage() {
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? { ...m, modelId: persistedModelId, content: pausedMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
+                  ? { ...m, modelId: persistedModelId as NexoModelId, content: pausedMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
                   : m
               )
             );
