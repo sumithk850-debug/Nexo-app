@@ -1641,11 +1641,14 @@ export default function ChatPage() {
 
         if (res.status === 429) {
           const fallbackResetAt = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString();
+          const hasAuthoritativeResetAt = typeof errData?.resetAt === "string" || typeof errData?.checkpoint?.resetAt === "string";
+          const freeQuotaPending = !effectiveCoder && errData?.error === "daily_ai_token_limit_reached"
+            && !hasAuthoritativeResetAt && errData?.checkpoint?.mode !== "max";
           const resetAt = typeof errData?.resetAt === "string"
             ? errData.resetAt
             : typeof errData?.checkpoint?.resetAt === "string"
               ? errData.checkpoint.resetAt
-              : fallbackResetAt;
+              : freeQuotaPending ? new Date(Date.now() + 15_000).toISOString() : fallbackResetAt;
           const resumeAt = new Date(resetAt).toLocaleString();
           const checkpointObj = errData?.checkpoint && typeof errData.checkpoint === "object"
             ? errData.checkpoint as Record<string, unknown>
@@ -1670,6 +1673,20 @@ export default function ChatPage() {
             ...(checkpointCycle !== undefined ? { cycle: checkpointCycle } : {}),
             ...(checkpointHash ? { progressHash: checkpointHash } : {}),
           };
+
+          if (freeQuotaPending) {
+            const retryNotice = "⏳ **Free Credits are temporarily reserved**\n\nAnother active request is currently holding the remaining Free Credits. Please retry shortly. The five-hour cooldown starts only if completed usage fully exhausts the 500-Credit allowance.";
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, content: retryNotice, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
+                  : m
+              )
+            );
+            await persistAssistantContent(retryNotice, "quota_paused", quotaPauseInfo);
+            setIsStreaming(false);
+            return;
+          }
 
           // Keep the active Craft task in place when its token allowance ends.
           // It must never be silently retried with another model because that
