@@ -99,5 +99,10 @@ assert.match(store, /redactSecrets/);
  const fallbackMigration = readFileSync("supabase/migrations/20261219062659_durable_checkpoint_fallbacks.sql", "utf8");
  assert.match(fallbackMigration, /enable row level security/i);
  assert.match(fallbackMigration, /to service_role/i);
+ const cleanupMigration = readFileSync("supabase/migrations/20261219063517_cleanup_expired_checkpoint_fallbacks.sql", "utf8");
+ assert.match(cleanupMigration, /cron\.schedule/i);
+ assert.match(cleanupMigration, /kyvorix-cleanup-expired-checkpoint-fallbacks/);
+ assert.match(cleanupMigration, /delete from public\.kyvorix_checkpoint_fallbacks/i);
+ assert.match(cleanupMigration, /expires_at <= now\(\)/i);
 
 console.log("Checkpoint & 10-cycle auto-resume verification checks passed.");
