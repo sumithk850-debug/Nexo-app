@@ -19,6 +19,9 @@ alter table public.kyvorix_free_ai_quota_state enable row level security;
 revoke all on public.kyvorix_free_ai_quota_state from anon, authenticated;
 grant all on public.kyvorix_free_ai_quota_state to service_role;
 
+alter table public.kyvorix_ai_usage_reservations
+  add column if not exists free_window_id uuid null;
+
 -- Preserve current-day Free consumption when rolling state is introduced.
 insert into public.kyvorix_free_ai_quota_state(
   owner_key,user_id,session_id,low_tokens,medium_tokens,reserved_low_tokens,reserved_medium_tokens,reset_at
@@ -50,9 +53,6 @@ where q.owner_key=r.owner_key
   and r.status='reserved'
   and r.mode in ('low','medium')
   and r.free_window_id is null;
-
-alter table public.kyvorix_ai_usage_reservations
-  add column if not exists free_window_id uuid null;
 
 create or replace function public.kyvorix_sync_free_quota_reservation()
 returns trigger
