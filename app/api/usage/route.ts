@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
       coderReserved: tokensToCredits(usage.coderReserved),
       coderRemaining: tokensToCredits(usage.coderRemaining),
       coderLimit: tokensToCredits(CODER_DAILY_TOKEN_LIMIT),
+      maxLimit: tokensToCredits(getMaxDailyTokenLimit(plan)),
       used: tokensToCredits(usage.used),
       reserved: tokensToCredits(usage.reserved),
       remaining: tokensToCredits(usage.remaining),
