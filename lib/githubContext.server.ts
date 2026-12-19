@@ -5,7 +5,7 @@
 // system prompt. Never import this into a "use client" file.
 
 import { createClient } from "@supabase/supabase-js";
-import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
   MAX_AUTO_FILE_CHARS,
   MAX_AUTO_TOTAL_CHARS,
@@ -250,6 +250,19 @@ export async function buildGithubContext(
 
   if (!repoFullName) {
     return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\\n\\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
+  }
+
+  if (connection.installation_id && credential.source === "github-app") {
+    const access = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
+    if (!access?.ok) {
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\\n\\nThe selected repository is not included in the GitHub App installation. Do not use OAuth to bypass the App repository boundary.`, fetchedFilePaths: [] };
+    }
+    const metadata = await access.json() as { id?: number };
+    if (!Number.isSafeInteger(metadata.id)) {
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\\n\\nGitHub did not return a valid repository identifier for the selected repository.`, fetchedFilePaths: [] };
+    }
+    const scoped = await createInstallationAccessToken(connection.installation_id, [metadata.id as number]);
+    credential = { token: scoped.token, source: "github-app", expiresAt: scoped.expiresAt };
   }
 
   // Verify effective push permission. Prefer the scoped GitHub App token,
