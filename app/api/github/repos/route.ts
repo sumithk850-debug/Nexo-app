@@ -153,6 +153,13 @@ export async function POST(req: NextRequest) {
   }
 
   if (repoFullName === null || repoFullName === undefined) {
+    const allCredential = await resolveGithubConnectionCredential({
+      installationId: connection.installation_id,
+      encryptedOAuthToken: connection.access_token,
+    });
+    if (!allCredential || (connection.installation_id && allCredential.source !== "github-app")) {
+      return new Response(JSON.stringify({ error: "The GitHub App installation is unavailable. Reconnect it before enabling All Repositories." }), { status: 401 });
+    }
     const { error } = await supabase
       .from("github_connections")
       .update({ selected_repo: null })
