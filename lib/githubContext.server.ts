@@ -5,7 +5,7 @@
 // system prompt. Never import this into a "use client" file.
 
 import { createClient } from "@supabase/supabase-js";
-import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
   MAX_AUTO_FILE_CHARS,
   MAX_AUTO_TOTAL_CHARS,
