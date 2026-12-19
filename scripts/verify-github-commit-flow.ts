@@ -242,7 +242,7 @@ async function main() {
   assert.match(result.body.error, /Could not read the proposed repository/);
   assert.equal(writeCalls().length, 0, "D: no repository mutation occurs after a denied read");
 
-  // E. The installation token exchange fails: the shared resolver falls back to OAuth.
+  // E. A failed App token exchange must not fall back to broader OAuth access.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
@@ -250,8 +250,9 @@ async function main() {
       call.method === "POST" && call.url === TOKEN_EXCHANGE_URL ? { status: 500, body: { message: "boom" } } : happy(call),
   });
   result = await silenced(run);
-  assert.equal(result.status, 200, `E: OAuth fallback after a failed token exchange should succeed, got ${JSON.stringify(result.body)}`);
-  assert.equal(state.calls.find((c) => c.method === "POST" && c.url === `${API}/git/blobs`)?.token, OAUTH_TOKEN);
+  assert.equal(result.status, 409, "E: failed App token exchange must require reconnect");
+  assert.equal(result.body.needsWriteAccess, true);
+  assert.equal(writeCalls().length, 0, "E: no OAuth fallback writes are allowed");
 
   // F. No usable credential at all: reconnect, with the flag the UI needs.
   setup({ installationId: null, accessToken: null, handler: happy });
