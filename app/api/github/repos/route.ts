@@ -43,51 +43,32 @@ export async function GET(req: NextRequest) {
       return new Response(JSON.stringify({ error: "GitHub credentials are unavailable. Reconnect GitHub." }), { status: 401 });
     }
 
-    const appResponse = credential.source === "github-app"
-      ? await fetch("https://api.github.com/installation/repositories?per_page=100", {
-          headers: githubApiHeaders(credential.token),
-          cache: "no-store",
-        })
-      : null;
-    const response = appResponse?.ok
-      ? appResponse
-      : await fetch("https://api.github.com/user/repos?sort=updated&per_page=50", {
-          headers: githubApiHeaders(credential.token),
-          cache: "no-store",
+    // The App installation is the authoritative repository boundary. Never
+    // union OAuth-visible repositories into this list.
+    let repos: any[] = [];
+    if (credential.source === "github-app") {
+      for (let page = 1; page <= 100; page += 1) {
+        const response = await fetch("https://api.github.com/installation/repositories?per_page=100&page=" + page, {
+          headers: githubApiHeaders(credential.token), cache: "no-store",
         });
-
-    if (!response.ok) {
-      return new Response(JSON.stringify({ error: "Failed to fetch repos from GitHub" }), { status: 502 });
-    }
-
-    const payload = await response.json();
-    const repos = Array.isArray(payload) ? payload : payload.repositories;
-    if (!Array.isArray(repos)) {
-      return new Response(JSON.stringify({ error: "GitHub returned an invalid repository list" }), { status: 502 });
-    }
-
-    // Include repositories created through the user's OAuth connection even
-    // when the GitHub App installation is restricted to selected repositories.
-    let combinedRepos = repos;
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    if (credential.source === "github-app" && oauthToken) {
-      const oauthResponse = await fetch("https://api.github.com/user/repos?sort=updated&per_page=50", {
-        headers: githubApiHeaders(oauthToken),
-        cache: "no-store",
-      });
-      if (oauthResponse.ok) {
-        const oauthPayload = await oauthResponse.json();
-        if (Array.isArray(oauthPayload)) {
-          const byFullName = new Map<string, any>();
-          for (const item of [...repos, ...oauthPayload]) {
-            if (item && typeof item.full_name === "string") byFullName.set(item.full_name.toLowerCase(), item);
-          }
-          combinedRepos = Array.from(byFullName.values());
-        }
+        if (!response.ok) return new Response(JSON.stringify({ error: "Failed to fetch repositories from the GitHub App installation." }), { status: 502 });
+        const payload = await response.json();
+        const batch = payload?.repositories;
+        if (!Array.isArray(batch)) return new Response(JSON.stringify({ error: "GitHub returned an invalid App repository list." }), { status: 502 });
+        repos.push(...batch);
+        if (batch.length < 100) break;
       }
+    } else {
+      const response = await fetch("https://api.github.com/user/repos?sort=updated&per_page=100", {
+        headers: githubApiHeaders(credential.token), cache: "no-store",
+      });
+      if (!response.ok) return new Response(JSON.stringify({ error: "Failed to fetch repos from GitHub" }), { status: 502 });
+      const payload = await response.json();
+      if (!Array.isArray(payload)) return new Response(JSON.stringify({ error: "GitHub returned an invalid repository list" }), { status: 502 });
+      repos = payload;
     }
 
-    const simplified = combinedRepos.map((repo: any) => ({
+    const simplified = repos.map((repo: any) => ({
       id: repo.id,
       name: repo.name,
       fullName: repo.full_name,
@@ -102,19 +83,9 @@ export async function GET(req: NextRequest) {
       // The lists above are capped (no pagination), so absence proves nothing: ask GitHub about this repository itself.
       // Only a definite "gone / no access" answer may clear the selection; a timeout or 5xx keeps it.
       try {
-        let direct = await fetch("https://api.github.com/repos/" + connection.selected_repo, {
-          headers: githubApiHeaders(credential.token),
-          cache: "no-store",
-          signal: AbortSignal.timeout(10_000),
+        const direct = await fetch("https://api.github.com/repos/" + connection.selected_repo, {
+          headers: githubApiHeaders(credential.token), cache: "no-store", signal: AbortSignal.timeout(10_000),
         });
-        // A repository created through OAuth may be invisible to a restricted App installation.
-        if (!direct.ok && oauthToken && oauthToken !== credential.token) {
-          direct = await fetch("https://api.github.com/repos/" + connection.selected_repo, {
-            headers: githubApiHeaders(oauthToken),
-            cache: "no-store",
-            signal: AbortSignal.timeout(10_000),
-          });
-        }
         if (direct.ok) selectedIsAvailable = true;
         else selectedIsGone = direct.status === 404 || direct.status === 403 || direct.status === 401;
         if (!direct.ok && !selectedIsGone) selectedIsAvailable = true;
@@ -149,15 +120,7 @@ export async function POST(req: NextRequest) {
   if (!body || typeof body !== "object") {
     return new Response(JSON.stringify({ error: "Invalid request body" }), { status: 400 });
   }
-  const { userId, repoFullName } = body as { userId?: string; repoFullName?: string };
-
-  if (!userId || !repoFullName) {
-    return new Response(JSON.stringify({ error: "Missing userId or repoFullName" }), { status: 400 });
-  }
-  if (typeof repoFullName !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repoFullName) || repoFullName.split("/").some((part) => part === "." || part === "..")) {
-    return new Response(JSON.stringify({ error: "Invalid repository name" }), { status: 400 });
-  }
-  const verified = await requireVerifiedUser(req, userId);
+  const { userId, repoFullName } = body as { userId?: string; repoFullName?: string | null };,,  if (!userId || (repoFullName !== null && repoFullName !== undefined && typeof repoFullName !== "string")) {,    return new Response(JSON.stringify({ error: "Missing userId or invalid repoFullName" }), { status: 400 });,  },  if (typeof repoFullName === "string" && (!/^[\\w.-]+\\/[\\w.-]+$/.test(repoFullName) || repoFullName.split("/").some((part) => part === "." || part === ".."))) {,    return new Response(JSON.stringify({ error: "Invalid repository name" }), { status: 400 });,  },  const verified = await requireVerifiedUser(req, userId);
   if (verified.response) return verified.response;
 
   const supabase = getSupabaseAdmin();
@@ -170,7 +133,7 @@ export async function POST(req: NextRequest) {
     return new Response(JSON.stringify({ error: "GitHub is not connected. Connect GitHub before selecting a repository." }), { status: 404 });
   }
 
-  const credential = await resolveGithubConnectionCredential({
+  if (repoFullName === null || repoFullName === undefined) {,    const { error } = await supabase.from("github_connections").update({ selected_repo: null }).eq("user_id", verified.user.id);,    if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });,    return new Response(JSON.stringify({ success: true, selectedRepo: null, scope: "all-installed-repositories" }), { status: 200 });,  },  const credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
@@ -183,7 +146,6 @@ export async function POST(req: NextRequest) {
     cache: "no-store",
   });
   if (!repoResponse.ok) {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
     if (oauthToken) {
       repoResponse = await fetch(`https://api.github.com/repos/${repoFullName}`, {
         headers: githubApiHeaders(oauthToken),
