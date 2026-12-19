@@ -40,6 +40,17 @@ left join (
 where d.usage_date=(timezone('utc',now()))::date
 on conflict(owner_key) do nothing;
 
+-- Bind in-flight pre-migration Free reservations to the new rolling window so
+-- their normal finalization/release updates the correct reservation counters.
+update public.kyvorix_ai_usage_reservations r
+set free_window_id=q.window_id
+from public.kyvorix_free_ai_quota_state q
+where q.owner_key=r.owner_key
+  and r.usage_date=(timezone('utc',now()))::date
+  and r.status='reserved'
+  and r.mode in ('low','medium')
+  and r.free_window_id is null;
+
 alter table public.kyvorix_ai_usage_reservations
   add column if not exists free_window_id uuid null;
 
