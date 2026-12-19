@@ -1401,7 +1401,8 @@ Structure your review with clear sections and use code examples where helpful.`;
         ? Math.max(0, dailyIntelligenceLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
         : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
     const buildQuotaPausedResponse = async (remainingTokens: number, resetAtValue?: string | null) => {
-      const resetAt = resetAtValue || new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString();
+      const freeQuotaPending = !isCoderMode && requestIntelligenceMode !== "max" && !resetAtValue;
+      const resetAt = resetAtValue ?? (freeQuotaPending ? null : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString());
       const hasPartialOutput = Boolean(accumulatedPrefix.trim() || loadedCheckpoint);
       let checkpointMeta: { checkpointId?: string; cycle?: number; progressHash?: string; fallbackToken?: string } = {};
       if (hasPartialOutput) {
@@ -1443,10 +1444,12 @@ Structure your review with clear sections and use code examples where helpful.`;
         ...(checkpointMeta.progressHash ? { progressHash: checkpointMeta.progressHash } : {}),
       };
       const message = isCoderMode
-        ? "Your shared Coder and Craft V5 daily allowance of 120 Credits has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC."
+        ? "Your shared Coder and Craft V5 daily allowance of 120 Credits has been reached. A checkpoint has been saved — press Continue after its 24-hour reset."
         : requestIntelligenceMode === "max"
           ? "Your daily Max allowance has been reached. A checkpoint has been saved — press Continue after it resets."
-          : "Your shared daily Low and Medium allowance of 500 Credits has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC.";
+          : freeQuotaPending
+            ? "The remaining Free Credits are temporarily reserved by another active request. Please retry shortly. The five-hour cooldown starts only if completed usage exhausts the allowance."
+            : "Your shared Low and Medium allowance of 500 Free Credits has been exhausted. A five-hour cooldown has started; press Continue after it resets.";
       if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
         cleanupBackgroundMonitor();
         const savedText = accumulatedPrefix.trim()
