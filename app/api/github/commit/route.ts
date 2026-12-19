@@ -7,7 +7,6 @@ import {
 } from "@/lib/githubApp.server";
 import {
   checkGithubOAuthRepositoryWrite,
-  resolveGithubOAuthToken,
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
