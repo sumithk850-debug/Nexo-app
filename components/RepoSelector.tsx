@@ -127,7 +127,6 @@ export function RepoSelector({ userId }: { userId: string }) {
       <div className="max-h-64 space-y-1 overflow-y-auto">
         {repos.map((repo) => {
           const isSelected = selectedRepo === repo.fullName;
-          const isSwitching = switching === repo.fullName;
           return (
             <button
               key={repo.id}
