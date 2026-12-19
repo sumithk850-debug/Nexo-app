@@ -268,7 +268,7 @@ export default function ChatPage() {
     return "craft-v3-lite";
   });
   const [craftV5Trial, setCraftV5Trial] = useState<CraftV5TrialView | null>(null);
-  const [craftV5TokenWindow, setCraftV5TokenWindow] = useState<{ remainingTokens: number; resetAt: string | null }>({ remainingTokens: 15_000, resetAt: null });
+  const [craftV5TokenWindow, setCraftV5TokenWindow] = useState<{ remainingCredits: number; resetAt: string | null }>({ remainingCredits: 120, resetAt: null });
   const [craftV5LaunchOpen, setCraftV5LaunchOpen] = useState(false);
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -966,7 +966,7 @@ export default function ChatPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return;
       setCraftV5Trial(data.trial ?? null);
-      if (data.tokenWindow) setCraftV5TokenWindow(data.tokenWindow);
+      if (data.creditsWindow) setCraftV5TokenWindow(data.creditsWindow);
       if (coderModel === "craft-v5" && !data.trial) {
         setCoderModel("craft-v3-lite");
         window.localStorage.setItem(CODER_MODEL_STORAGE_KEY, "craft-v3-lite");
@@ -1666,9 +1666,9 @@ export default function ChatPage() {
           // would break the user's coding workflow and lose model continuity.
           if (effectiveCoder && errData?.error === "coder_token_limit_reached") {
             const resetAt = typeof errData?.resetAt === "string" ? errData.resetAt : fallbackResetAt;
-            const remainingTokens = typeof errData?.remainingTokens === "number" ? errData.remainingTokens : 0;
-            setCraftV5TokenWindow({ remainingTokens, resetAt });
-            const noticeBody = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික token 15,000 සීමාව අවසන් වී ඇත."}\n\n**Checkpoint saved** · නැවත ලබාගත හැකි වේලාව: **${resumeAt}**`;
+            const remainingCredits = typeof errData?.remainingCredits === "number" ? errData.remainingCredits : 0;
+            setCraftV5TokenWindow({ remainingCredits, resetAt });
+            const noticeBody = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික Credits 120 සීමාව අවසන් වී ඇත."}\n\n**Checkpoint saved** · නැවත ලබාගත හැකි වේලාව: **${resumeAt}**`;
             const pausedMessage = accumulated.trim()
               ? `${accumulated.trim()}\n\n---\n\n${noticeBody}`
               : noticeBody;
@@ -3160,8 +3160,8 @@ export default function ChatPage() {
             />
           )}
           {isCoderMode && coderModel === "craft-v5" && (
-            <span className="hidden items-center gap-1 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1 font-mono text-[10px] font-bold text-violet-200 sm:flex" title="Craft V5 token allowance">
-              V5 · {craftV5TokenWindow.remainingTokens.toLocaleString()} tokens
+            <span className="hidden items-center gap-1 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1 font-mono text-[10px] font-bold text-violet-200 sm:flex" title="Coder and Craft V5 Credits allowance">
+              V5 · {craftV5TokenWindow.remainingCredits.toLocaleString("en-US", { maximumFractionDigits: 3 })} Credits
             </span>
           )}
           {isCoderMode && (
