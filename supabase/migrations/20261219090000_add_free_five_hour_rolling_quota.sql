@@ -175,16 +175,23 @@ returns boolean language plpgsql security definer set search_path=public,pg_temp
 as $$
 declare
   v_user_owner_key text := 'user:' || p_user_id::text;
+  v_date date := (timezone('utc',now()))::date;
   v_guest public.kyvorix_free_ai_quota_state%rowtype;
   v_user public.kyvorix_free_ai_quota_state%rowtype;
 begin
   if p_guest_owner_key is null or p_user_id is null or p_session_id is null or p_guest_owner_key not like 'guest:%' then
     raise exception 'Invalid guest Free quota claim';
   end if;
+  -- Match the daily ledger's owner/day lock before locking reservations, preventing
+  -- a guest-claim/finalization lock inversion while the trigger updates quota state.
   if p_guest_owner_key < v_user_owner_key then
+    perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_date::text,0));
+    perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_date::text,0));
     perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':free-quota',0));
     perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':free-quota',0));
   else
+    perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_date::text,0));
+    perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_date::text,0));
     perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':free-quota',0));
     perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':free-quota',0));
   end if;
