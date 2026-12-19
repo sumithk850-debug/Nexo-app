@@ -211,3 +211,27 @@ end;
 $$;
 revoke all on function public.kyvorix_claim_guest_free_ai_quota(text,uuid,text) from public,anon,authenticated;
 grant execute on function public.kyvorix_claim_guest_free_ai_quota(text,uuid,text) to service_role;
+
+
+create or replace function public.kyvorix_refresh_free_ai_quota(p_owner_key text)
+returns boolean language plpgsql security definer set search_path=public,pg_temp
+as $$
+declare v_reset_at timestamptz;
+begin
+  if p_owner_key is null or char_length(p_owner_key)<1 or char_length(p_owner_key)>160 then
+    raise exception 'Invalid Free quota owner';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_owner_key || ':free-quota',0));
+  select q.reset_at into v_reset_at
+  from public.kyvorix_free_ai_quota_state q
+  where q.owner_key=p_owner_key for update;
+  if not found or v_reset_at is null or v_reset_at > now() then return false; end if;
+  update public.kyvorix_free_ai_quota_state q
+  set window_id=gen_random_uuid(),low_tokens=0,medium_tokens=0,
+      reserved_low_tokens=0,reserved_medium_tokens=0,reset_at=null,updated_at=now()
+  where q.owner_key=p_owner_key;
+  return true;
+end;
+$$;
+revoke all on function public.kyvorix_refresh_free_ai_quota(text) from public,anon,authenticated;
+grant execute on function public.kyvorix_refresh_free_ai_quota(text) to service_role;
