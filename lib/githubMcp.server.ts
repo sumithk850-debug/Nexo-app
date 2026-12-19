@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { mapMcpToolDefinition, originalMcpToolName, isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "@/lib/githubMcpSchema";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
 import { validateToolCall } from "@/lib/toolCallGuard";
@@ -49,7 +49,7 @@ async function githubCredential(userId: string) {
     if (!response.ok) throw new Error("The selected repository is not included in the GitHub App installation.");
     const repository = await response.json() as { id?: number };
     if (!Number.isSafeInteger(repository.id)) throw new Error("GitHub did not return a valid selected repository id.");
-    const scoped = await (await import("@/lib/githubApp.server")).createInstallationAccessToken(data.installation_id, [repository.id as number]);
+    const scoped = await createInstallationAccessToken(data.installation_id, [repository.id as number]);
     return { repository: data.selected_repo as string, token: scoped.token };
   }
 
