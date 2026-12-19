@@ -33,7 +33,7 @@ async function checkGitHubConnection(userId: string) {
     .maybeSingle();
 
   if (!data) {
-    return { connected: false, username: null as string | null, canWrite: false, selectedRepo: null as string | null };
+    return { connected: false, username: null as string | null, canWrite: false, selectedRepo: null as string | null, hasAppInstallation: false };
   }
 
   let canWrite = false;
@@ -65,6 +65,7 @@ async function checkGitHubConnection(userId: string) {
     username: data.github_username ?? null,
     canWrite,
     selectedRepo: data.selected_repo ?? null,
+    hasAppInstallation: Boolean(data.installation_id),
   };
 }
 
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
 
   const github = userId
     ? await checkGitHubConnection(userId)
-    : { connected: false, username: null, canWrite: false, selectedRepo: null };
+    : { connected: false, username: null, canWrite: false, selectedRepo: null, hasAppInstallation: false };
 
   const vercel = userId
     ? await checkVercelConnection(userId, req.signal)

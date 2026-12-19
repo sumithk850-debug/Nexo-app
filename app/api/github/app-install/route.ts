@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    path: "/api/github/app-callback",
+    path: "/api/github",
     maxAge: 15 * 60,
   });
   return response;

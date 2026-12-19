@@ -25,6 +25,7 @@ interface IntegrationStatus {
     username: string | null;
     canWrite: boolean;
     selectedRepo: string | null;
+    hasAppInstallation?: boolean;
   };
   vercel: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
   supabase: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
@@ -39,7 +40,7 @@ interface IntegrationsPanelProps {
 }
 
 const INITIAL_STATUS: IntegrationStatus = {
-  github: { connected: false, username: null, canWrite: false, selectedRepo: null },
+  github: { connected: false, username: null, canWrite: false, selectedRepo: null, hasAppInstallation: false },
   vercel: { connected: false, username: null, state: "disconnected" },
   supabase: { connected: false, username: null, state: "disconnected" },
 };
@@ -298,6 +299,7 @@ export function IntegrationsPanel({
     const githubUpgrade = params.get("github_upgrade");
     if (githubState === "connected") {
       setConnectionMessage({ kind: "success", text: `GitHub connected successfully${params.get("mode") === "app" ? " with App installation permissions" : ""}.` });
+      void loadStatus();
     } else if (githubState === "error") {
       setConnectionMessage({ kind: "error", text: `GitHub connection failed: ${params.get("reason") ?? "unknown error"}` });
     } else if (githubUpgrade === "pending") {
@@ -344,7 +346,13 @@ export function IntegrationsPanel({
 
   function connectGithub() {
     if (!userId) return;
-    void beginOAuth("/api/github/login").catch((error) => console.error("[github] OAuth start failed:", error));
+    void beginOAuth("/api/github/app-install").catch((error) => {
+      console.error("[github] App installation start failed:", error);
+      setConnectionMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "Could not start GitHub App installation.",
+      });
+    });
   }
 
   // ---- Vercel ----
@@ -831,16 +839,24 @@ export function IntegrationsPanel({
               </div>
             )}
 
-            {status.github.connected && !status.github.canWrite && (
+            {status.github.connected && (!status.github.hasAppInstallation || !status.github.canWrite) && (
               <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-amber-300">Read-only connection active</div>
+                  <div className="text-xs font-semibold text-amber-300">
+                    {!status.github.hasAppInstallation ? "GitHub App not installed" : "Read-only connection active"}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => void beginOAuth("/api/github/app-install").catch((error) => console.error("[github] App installation start failed:", error))}
+                    onClick={() => void beginOAuth("/api/github/app-install").catch((error) => {
+                      console.error("[github] App installation start failed:", error);
+                      setConnectionMessage({
+                        kind: "error",
+                        text: error instanceof Error ? error.message : "Could not start GitHub App installation.",
+                      });
+                    })}
                     className="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-void transition hover:bg-amber-400"
                   >
-                    Enable Read & Write
+                    {!status.github.hasAppInstallation ? "Install GitHub App" : "Enable Read & Write"}
                   </button>
                 </div>
                 <p className="mt-1 text-[11px] text-amber-200/80">
