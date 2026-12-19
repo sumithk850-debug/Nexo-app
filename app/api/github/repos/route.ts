@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { userId, repoFullName } = body as { userId?: string; repoFullName?: string | null };
-  if (!userId || (repoFullName !== null && repoFullName !== undefined && typeof repoFullName !== "string")) {
+  if (!userId || !Object.prototype.hasOwnProperty.call(body, "repoFullName") || (repoFullName !== null && typeof repoFullName !== "string")) {
     return new Response(JSON.stringify({ error: "Missing userId or invalid repoFullName" }), { status: 400 });
   }
   if (
@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
     return new Response(JSON.stringify({ error: "GitHub is not connected. Connect GitHub before selecting a repository." }), { status: 404 });
   }
 
-  if (repoFullName === null || repoFullName === undefined) {
+  if (repoFullName === null) {
     const allCredential = await resolveGithubConnectionCredential({
       installationId: connection.installation_id,
       encryptedOAuthToken: connection.access_token,
