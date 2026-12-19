@@ -30,7 +30,7 @@ export async function reserveIntelligenceTokens(input: {
   mode: IntelligenceMode;
   reservedTokens: number;
   dailyLimit?: number;
-}): Promise<{ allowed: boolean; reservation?: UsageReservation; remainingTokens: number; resetAt: string }> {
+}): Promise<{ allowed: boolean; reservation?: UsageReservation; remainingTokens: number; resetAt: string | null }> {
   const supabase = getSupabaseAdmin();
   const ownerKey = buildOwnerKey(input.userId, input.sessionId);
   if (input.userId) {
@@ -78,7 +78,7 @@ export async function reserveIntelligenceTokens(input: {
     allowed: Boolean(row.allowed),
     reservation,
     remainingTokens: Number(row.remaining_tokens ?? 0),
-    resetAt: String(row.reset_at),
+    resetAt: row.reset_at ? String(row.reset_at) : null,
   };
 }
 
