@@ -528,7 +528,7 @@ async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unk
   const skip = typeof rawSkip === "number" && Number.isFinite(rawSkip) && rawSkip > 0 ? Math.floor(rawSkip) : 0;
   const prefix = cleanString(rawPrefix, 300).replace(/^\/+|\/+$/g, "");
   if (prefix && !safeRepoPath(prefix)) throw new Error("Provide a safe folder prefix.");
-  const { repository, token } = await githubConnection(userId);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   const headers = githubApiHeaders(token);
   const base = "https://api.github.com/repos/" + repository.owner + "/" + repository.repo;
   const repoResponse = await fetch(base, { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) });
