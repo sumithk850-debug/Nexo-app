@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
       headers: githubApiHeaders(serverToken),
     });
     if (!access.response.ok) {
-      return json({ error: "The proposal repository is not included in the GitHub App installation.", needsWriteAccess: true }, 403);
+      return json({ error: "The proposal repository is not included in the connected GitHub App installation.", needsWriteAccess: true }, 403);
     }
     const metadata = JSON.parse(access.text) as { id?: number };
     if (!Number.isSafeInteger(metadata.id)) return json({ error: "GitHub did not return a valid repository id." }, 409);
