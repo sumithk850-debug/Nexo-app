@@ -8,7 +8,7 @@ const proposalRoute = readFileSync("app/api/github/proposals/route.ts", "utf8");
 
 assert.match(source, /connection\.selected_repo && connection\.selected_repo\.toLowerCase\(\) !== String\(approvedRepo\)/, "a selected repository must reject proposals targeting another repository");
 assert.match(source, /createInstallationAccessToken\(connection\.installation_id, \[metadata\.id as number\]\)/, "commit execution must use a repository-scoped App token");
-assert.match(source, /The proposal repository is not included in the GitHub App installation/, "App access denial must be explicit");
+assert.match(source, /The proposal repository is not included in the connected GitHub App installation/, "App access denial must explicitly identify the connected GitHub App installation boundary");
 assert.doesNotMatch(source, /resolveGithubOAuthToken/, "commit execution must not widen an App installation boundary through OAuth");
 assert.match(source, /proposalId/);
 assert.match(source, /github_write_proposals/);
