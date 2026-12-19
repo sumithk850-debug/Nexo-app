@@ -19,6 +19,27 @@ alter table public.kyvorix_free_ai_quota_state enable row level security;
 revoke all on public.kyvorix_free_ai_quota_state from anon, authenticated;
 grant all on public.kyvorix_free_ai_quota_state to service_role;
 
+-- Preserve current-day Free consumption when rolling state is introduced.
+insert into public.kyvorix_free_ai_quota_state(
+  owner_key,user_id,session_id,low_tokens,medium_tokens,reserved_low_tokens,reserved_medium_tokens,reset_at
+)
+select
+  d.owner_key,d.user_id,d.session_id,d.low_tokens,d.medium_tokens,
+  coalesce(r.low_reserved,0),coalesce(r.medium_reserved,0),
+  case when d.low_tokens+d.medium_tokens+coalesce(r.low_reserved,0)+coalesce(r.medium_reserved,0) >= 500000
+    then now()+interval '5 hours' else null end
+from public.kyvorix_daily_ai_usage d
+left join (
+  select owner_key,usage_date,
+    sum(case when mode='low' then reserved_tokens else 0 end) as low_reserved,
+    sum(case when mode='medium' then reserved_tokens else 0 end) as medium_reserved
+  from public.kyvorix_ai_usage_reservations
+  where status='reserved' and mode in ('low','medium')
+  group by owner_key,usage_date
+) r on r.owner_key=d.owner_key and r.usage_date=d.usage_date
+where d.usage_date=(timezone('utc',now()))::date
+on conflict(owner_key) do nothing;
+
 alter table public.kyvorix_ai_usage_reservations
   add column if not exists free_window_id uuid null;
 
