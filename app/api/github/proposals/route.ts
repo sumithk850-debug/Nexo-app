@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { resolveGithubOAuthToken } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 
@@ -33,7 +33,7 @@ async function gh(url: string, token: string, init: RequestInit = {}) {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => null) as { userId?: string; files?: ProposalFile[]; commitMessage?: string; mode?: "direct" | "pr"; branchName?: string } | null;
+  const body = await req.json().catch(() => null) as { userId?: string; repository?: string; files?: ProposalFile[]; commitMessage?: string; mode?: "direct" | "pr"; branchName?: string } | null;
   if (!body || !body.userId || !Array.isArray(body.files) || body.files.length === 0 || body.files.length > MAX_FILES) {
     return json({ error: `Provide between 1 and ${MAX_FILES} proposed files.` }, 400);
   }
@@ -59,46 +59,31 @@ export async function POST(req: NextRequest) {
   const { data: connection } = await supabase.from("github_connections")
     .select("selected_repo, installation_id, access_token")
     .eq("user_id", verified.user.id).maybeSingle();
-  if (!connection?.selected_repo) return json({ error: "No GitHub repository is selected." }, 400);
-  const parts = repoParts(connection.selected_repo);
-  if (!parts) return json({ error: "The selected GitHub repository is invalid." }, 400);
+  if (!connection) return json({ error: "GitHub is not connected." }, 404);
+  const targetRepo = connection.selected_repo ?? (typeof body.repository === "string" ? body.repository.trim() : "");
+  if (!targetRepo) return json({ error: "All Repositories is selected. Specify the exact owner/repository in the repository field." }, 400);
+  if (connection.selected_repo && body.repository && body.repository.toLowerCase() !== connection.selected_repo.toLowerCase()) {
+    return json({ error: "Settings restricts GitHub access to the selected repository." }, 403);
+  }
+  const parts = repoParts(targetRepo);
+  if (!parts) return json({ error: "Provide a valid owner/repository target." }, 400);
   let credential = await resolveGithubConnectionCredential({ installationId: connection.installation_id, encryptedOAuthToken: connection.access_token });
-  if (!credential) return json({ error: "GitHub needs to be reconnected before proposing changes." }, 409);
+  if (!credential || (connection.installation_id && credential.source !== "github-app")) {
+    return json({ error: "The GitHub App installation is unavailable. Reconnect the App before proposing changes." }, 409);
+  }
+  if (credential.source === "github-app" && connection.installation_id) {
+    const access = await gh("https://api.github.com/repos/" + parts.owner + "/" + parts.repo, credential.token);
+    if (!access.response.ok) return json({ error: "The target repository is not included in the GitHub App installation." }, 403);
+    const metadata = JSON.parse(access.text) as { id?: number };
+    if (!Number.isSafeInteger(metadata.id)) return json({ error: "GitHub did not return a valid repository id." }, 409);
+    const scoped = await createInstallationAccessToken(connection.installation_id, [metadata.id as number]);
+    credential = { token: scoped.token, source: "github-app", expiresAt: scoped.expiresAt };
+  }
 
   const api = `https://api.github.com/repos/${parts.owner}/${parts.repo}`;
-  let repo = await gh(api, credential.token);
-  if (!repo.response.ok && credential.source === "github-app") {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    if (oauthToken) {
-      const oauthRepo = await gh(api, oauthToken);
-      if (oauthRepo.response.ok) {
-        credential = { token: oauthToken, source: "oauth", expiresAt: null };
-        repo = oauthRepo;
-      }
-    }
-  }
-  if (!repo.response.ok) return json({ error: "The selected repository could not be verified with the connected GitHub account." }, 409);
+  const repo = await gh(api, credential.token);
+  if (!repo.response.ok) return json({ error: "The target repository could not be verified inside the connected GitHub access scope." }, 409);
   let repoData = JSON.parse(repo.text) as { default_branch?: string; permissions?: { push?: boolean } };
-
-  // A GitHub App installation can read repository metadata without having
-  // Contents write permission. If that happens, try the user's separately
-  // verified OAuth connection before rejecting the proposal. The commit
-  // endpoint already follows this fallback, so proposal validation must do
-  // the same or users get blocked before they can push any changes.
-  if (credential.source === "github-app" && repoData.permissions?.push !== true) {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    if (oauthToken) {
-      const oauthRepo = await gh(api, oauthToken);
-      if (oauthRepo.response.ok) {
-        const oauthRepoData = JSON.parse(oauthRepo.text) as { default_branch?: string; permissions?: { push?: boolean } };
-        if (oauthRepoData.permissions?.push === true && oauthRepoData.default_branch) {
-          credential = { token: oauthToken, source: "oauth", expiresAt: null };
-          repo = oauthRepo;
-          repoData = oauthRepoData;
-        }
-      }
-    }
-  }
 
   if (!repoData.default_branch || repoData.permissions?.push !== true) {
     return json({
@@ -130,7 +115,7 @@ export async function POST(req: NextRequest) {
 
   const { data, error } = await supabase.from("github_write_proposals").insert({
     user_id: verified.user.id,
-    repo_full_name: connection.selected_repo,
+    repo_full_name: targetRepo,
     base_commit_sha: baseCommitSha,
     base_tree_sha: baseTreeSha,
     default_branch: repoData.default_branch,
