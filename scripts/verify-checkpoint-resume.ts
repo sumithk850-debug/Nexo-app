@@ -93,6 +93,7 @@ assert.match(store, /redactSecrets/);
  assert.match(page, /override\?: \{ modelId: NexoModelId; isCoder: boolean; coderModel\?: string \}/);
  assert.match(page, /const targetModel = targetIsCoder \? "craft-v3"/);
  assert.match(page, /coderModel: targetCoderModel/);
+ assert.match(page, /modelId: persistedModelId, content: pausedMessage, generationState: "quota_paused"/, "In-place Coder quota pause must keep the selected sub-model in local state.");
  assert.match(store, /persistFallbackCheckpointToken/);
  assert.match(store, /loadPersistedFallbackCheckpointToken/);
  assert.match(store, /kyvorix_checkpoint_fallbacks/);
