@@ -73,7 +73,7 @@ export function githubApiHeaders(token: string, includeJsonContentType = false):
  * The returned token is scoped by the repositories and permissions selected
  * during installation and expires in roughly one hour, so it is never stored.
  */
-export async function createInstallationAccessToken(installationId: string): Promise<GitHubInstallationToken> {
+export async function createInstallationAccessToken(installationId: string, repositoryIds?: number[]): Promise<GitHubInstallationToken> {
   if (!/^\d+$/.test(installationId)) {
     throw new Error("Saved GitHub App installation reference is invalid.");
   }
@@ -81,6 +81,7 @@ export async function createInstallationAccessToken(installationId: string): Pro
   const response = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     headers: githubApiHeaders(createGitHubAppJwt(), true),
+    body: repositoryIds?.length ? JSON.stringify({ repository_ids: repositoryIds }) : undefined,
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
   });

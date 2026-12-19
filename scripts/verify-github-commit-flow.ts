@@ -109,7 +109,7 @@ function happy(call: Call): Result {
     return { status: 201, body: { token: INSTALL_TOKEN, expires_at: "2099-01-01T00:00:00Z" } };
   }
   if (method === "GET" && url === API) {
-    return { status: 200, body: { default_branch: "main", permissions: { push: true } } };
+    return { status: 200, body: { id: 123, default_branch: "main", permissions: { push: true } } };
   }
   if (method === "GET" && url === `${API}/git/ref/heads/main`) return { status: 200, body: { object: { sha: "base1" } } };
   if (method === "GET" && url === `${API}/git/commits/base1`) return { status: 200, body: { tree: { sha: "tree1" } } };
@@ -193,7 +193,7 @@ async function main() {
   assert.ok(state.calls.every((c) => !c.url.endsWith("/")), "A: no GitHub URL may end with a trailing slash");
   assert.ok(state.calls.some((c) => c.method === "GET" && c.url === API), "A: the repository must be read at the exact repository URL");
 
-  // B. The App installation cannot see the repo (404) but the user's OAuth token can.
+  // B. An App installation denial must not widen access through OAuth.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
@@ -203,9 +203,10 @@ async function main() {
         : happy(call),
   });
   result = await run();
-  assert.equal(result.status, 200, `B: OAuth fallback should succeed, got ${result.status} ${JSON.stringify(result.body)}`);
-  const blobCall = state.calls.find((c) => c.method === "POST" && c.url === `${API}/git/blobs`);
-  assert.equal(blobCall?.token, OAUTH_TOKEN, "B: writes must use the verified OAuth credential");
+  assert.equal(result.status, 403, "B: App-scoped access denial must be rejected");
+  assert.match(result.body.error, /not included in the GitHub App installation/i);
+  assert.equal(state.calls.some((call) => call.method === "GET" && call.url === API && call.token === OAUTH_TOKEN), false);
+  assert.equal(writeCalls().length, 0, "B: no writes occur outside App installation scope");
 
   // C. Neither credential can see the repo: a clear 403, and nothing is written.
   setup({
@@ -238,12 +239,10 @@ async function main() {
   });
   result = await run();
   assert.equal(result.status, 403, "D: a denied repository read must be a 403");
-  assert.equal(result.body.needsWriteAccess, true);
-  assert.match(result.body.error, /could not find or access the selected repository/i);
-  assert.match(result.body.error, /HTTP 404/);
-  assert.doesNotMatch(result.body.error, /^Could not read the selected repository: Not Found$/);
+  assert.match(result.body.error, /Could not read the proposed repository/);
+  assert.equal(writeCalls().length, 0, "D: no repository mutation occurs after a denied read");
 
-  // E. The installation token exchange fails: the shared resolver falls back to OAuth.
+  // E. A failed App token exchange must not fall back to broader OAuth access.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
@@ -251,8 +250,9 @@ async function main() {
       call.method === "POST" && call.url === TOKEN_EXCHANGE_URL ? { status: 500, body: { message: "boom" } } : happy(call),
   });
   result = await silenced(run);
-  assert.equal(result.status, 200, `E: OAuth fallback after a failed token exchange should succeed, got ${JSON.stringify(result.body)}`);
-  assert.equal(state.calls.find((c) => c.method === "POST" && c.url === `${API}/git/blobs`)?.token, OAUTH_TOKEN);
+  assert.equal(result.status, 409, "E: failed App token exchange must require reconnect");
+  assert.equal(result.body.needsWriteAccess, true);
+  assert.equal(writeCalls().length, 0, "E: no OAuth fallback writes are allowed");
 
   // F. No usable credential at all: reconnect, with the flag the UI needs.
   setup({ installationId: null, accessToken: null, handler: happy });
@@ -261,26 +261,19 @@ async function main() {
   assert.equal(result.body.needsWriteAccess, true);
   assert.equal(writeCalls().length, 0);
 
-  // G. Read-only App token, and the OAuth re-read then fails: the UI must get needsWriteAccess.
-  let userReads = 0;
+  // G. A read-only App token cannot be upgraded through a broader OAuth credential.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
-    handler: (call) => {
-      if (call.method === "GET" && call.url === API) {
-        if (call.token === INSTALL_TOKEN) return { status: 200, body: { default_branch: "main", permissions: { push: false } } };
-        userReads += 1;
-        return userReads === 1
-          ? { status: 200, body: { default_branch: "main", permissions: { push: true } } }
-          : { status: 500, body: { message: "Server Error" } };
-      }
-      return happy(call);
-    },
+    handler: (call) =>
+      call.method === "GET" && call.url === API
+        ? { status: 200, body: { default_branch: "main", permissions: { push: false } } }
+        : happy(call),
   });
   result = await run();
-  assert.equal(result.status, 403, "G: failing to verify write access must be a 403");
-  assert.equal(result.body.needsWriteAccess, true, "G: the UI needs needsWriteAccess to offer reconnecting");
-  assert.match(result.body.error, /Could not verify GitHub write access/);
+  assert.equal(result.status, 403, "G: a read-only App installation must be rejected");
+  assert.match(result.body.error, /does not have verified write permission/i);
+  assert.equal(writeCalls().length, 0, "G: no OAuth fallback write is allowed");
 
   // H. The feature branch creation is rejected: no files are applied and the proposal stays retryable.
   setup({
@@ -297,7 +290,7 @@ async function main() {
   assert.doesNotMatch(result.body.error, /commit was created/i, "H: must not claim a commit landed");
   assert.equal(state.consumed, null, "H: the approval must stay valid for a retry");
 
-  console.log("GitHub commit flow checks passed: exact repository URLs, App-to-OAuth fallback, clear access errors, and retry-safe failures.");
+  console.log("GitHub commit flow checks passed: exact repository URLs, App-scoped access, clear access errors, and retry-safe failures.");
 }
 
 main().catch((error) => {

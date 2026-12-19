@@ -1,12 +1,12 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
+  createInstallationAccessToken,
   githubApiHeaders,
   resolveGithubConnectionCredential,
 } from "@/lib/githubApp.server";
 import {
   checkGithubOAuthRepositoryWrite,
-  resolveGithubOAuthToken,
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
@@ -172,134 +172,55 @@ export async function POST(req: NextRequest) {
     .eq("user_id", verified.user.id)
     .maybeSingle();
 
-  if (connectionError || !connection?.selected_repo) {
-    return json({ error: "No GitHub repository is selected. Choose one in Settings before approving changes." }, 400);
+  if (connectionError || !connection) {
+    return json({ error: "GitHub is not connected. Reconnect the GitHub App before approving changes." }, 400);
   }
-  if (connection.selected_repo !== approvedRepo) {
-    return json({ error: "The selected repository changed after approval. Review the change again." }, 409);
+  if (connection.selected_repo && connection.selected_repo.toLowerCase() !== String(approvedRepo).toLowerCase()) {
+    return json({ error: "Settings restricts access to a different repository than the one in this proposal. Review the change again." }, 409);
   }
-  const repository = normalizeRepo(connection.selected_repo);
+  const repository = normalizeRepo(String(approvedRepo ?? ""));
   if (!repository) {
-    return json({ error: "The selected GitHub repository is invalid. Select it again in Settings." }, 400);
+    return json({ error: "The prepared proposal does not contain a valid repository target." }, 400);
   }
 
-  // Prefer the narrower GitHub App installation token when it can access the
-  // selected repository. A GitHub App can be installed for only selected
-  // repositories, so a successful token exchange alone does not prove this
-  // repository is in scope; 403/404 reads below safely fall back to verified
-  // OAuth access before any repository mutation is attempted.
-  // Use the same credential resolver as the proposal step (App installation
-  // token first, encrypted OAuth connection as the fallback) so both routes
-  // always pick the same credential for the same user.
   const credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
-  if (!credential) {
-    return json(
-      {
-        error: "GitHub needs to be reconnected before repository changes can be approved.",
-        needsWriteAccess: true,
-      },
-      409
-    );
+  if (!credential || (connection.installation_id && credential.source !== "github-app")) {
+    return json({ error: "The GitHub App installation is unavailable. Reconnect it before approving changes.", needsWriteAccess: true }, 409);
   }
-  let serverToken: string = credential.token;
-  let credentialSource: "github-app" | "oauth" = credential.source;
 
-  if (credentialSource === "oauth") {
-    const oauthWriteCheck = await checkGithubOAuthRepositoryWrite(serverToken, connection.selected_repo);
+  let serverToken = credential.token;
+  const credentialSource = credential.source;
+  if (credentialSource === "github-app" && connection.installation_id) {
+    const access = await githubRequest(`https://api.github.com/repos/${repository.owner}/${repository.repo}`, {
+      headers: githubApiHeaders(serverToken),
+    });
+    if (!access.response.ok) {
+      return json({ error: "The proposal repository is not included in the connected GitHub App installation.", needsWriteAccess: true }, 403);
+    }
+    const metadata = JSON.parse(access.text) as { id?: number };
+    if (!Number.isSafeInteger(metadata.id)) return json({ error: "GitHub did not return a valid repository id." }, 409);
+    const scoped = await createInstallationAccessToken(connection.installation_id, [metadata.id as number]);
+    serverToken = scoped.token;
+  } else {
+    const oauthWriteCheck = await checkGithubOAuthRepositoryWrite(serverToken, String(approvedRepo));
     if (!oauthWriteCheck.canWrite) {
-      return json(
-        {
-          error: "Your connected GitHub account cannot push to the selected repository. Reconnect GitHub and grant repository access, or select a repository where you have write permission.",
-          needsWriteAccess: true,
-        },
-        403
-      );
+      return json({ error: "Your linked GitHub account cannot push to the proposed repository." }, 403);
     }
   }
 
-  // An empty path must produce https://api.github.com/repos/{owner}/{repo} with no
-  // trailing slash, matching the other GitHub helpers. The repository read used
-  // to end in "/", which differs from the proposal step that verified the same repo.
   const api = (path: string) =>
     `https://api.github.com/repos/${repository.owner}/${repository.repo}${path ? `/${path}` : ""}`;
-  let headers = githubApiHeaders(serverToken, true);
-
-  // Resolve the repository's configured default branch. Never assume "main".
-  let repositoryResponse = await githubRequest(api(""), { headers });
-  const repositoryAccessDenied = repositoryResponse.response.status === 403 || repositoryResponse.response.status === 404;
-
-  if (credentialSource === "github-app" && repositoryAccessDenied) {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    const oauthWriteCheck = oauthToken
-      ? await checkGithubOAuthRepositoryWrite(oauthToken, connection.selected_repo)
-      : { canWrite: false as const };
-
-    if (oauthToken && oauthWriteCheck.canWrite) {
-      // The App installation is not scoped to this repo, but the user's
-      // verified OAuth connection can write it. Re-read the repository with
-      // that user-authorized fallback before proceeding.
-      serverToken = oauthToken;
-      credentialSource = "oauth";
-      headers = githubApiHeaders(serverToken, true);
-      repositoryResponse = await githubRequest(api(""), { headers });
-    }
-  }
-
+  const headers = githubApiHeaders(serverToken, true);
+  const repositoryResponse = await githubRequest(api(""), { headers });
   if (!repositoryResponse.response.ok) {
-    if (credentialSource === "github-app" && repositoryAccessDenied) {
-      return json(
-        {
-          error: "The selected repository is not included in the connected GitHub App installation, and the saved GitHub connection could not verify push access. Reconnect GitHub with access to this repository, then try again.",
-          needsWriteAccess: true,
-        },
-        403,
-      );
-    }
-    const finalStatus = repositoryResponse.response.status;
-    if (finalStatus === 403 || finalStatus === 404) {
-      // GitHub answers 404 (and sometimes 403) when the connected account cannot
-      // see the repository, so a bare "Not Found" is misleading. Say what to fix.
-      // This uses the status of the final read, which may be the OAuth re-read.
-      return json(
-        {
-          error: `GitHub could not find or access the selected repository with the connected account (HTTP ${finalStatus}). Reconnect GitHub with access to this repository, or select a repository you can push to.`,
-          needsWriteAccess: true,
-        },
-        403,
-      );
-    }
-    return json({ error: `Could not read the selected repository: ${safeGitHubMessage(repositoryResponse.text)}` }, 400);
+    return json({ error: `Could not read the proposed repository: ${safeGitHubMessage(repositoryResponse.text)}` }, 403);
   }
-  let repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
-  // An installation token can sometimes read repository metadata even when the
-  // installed App has Contents permission set to read-only. Do not wait until
-  // blob/tree/ref creation fails: use the user's verified OAuth write token
-  // before starting any mutation operation.
-  if (credentialSource === "github-app" && repositoryData.permissions?.push !== true) {
-    const oauthToken = resolveGithubOAuthToken(connection.access_token);
-    const oauthWriteCheck = oauthToken
-      ? await checkGithubOAuthRepositoryWrite(oauthToken, connection.selected_repo)
-      : { canWrite: false as const };
-
-    if (oauthToken && oauthWriteCheck.canWrite) {
-      serverToken = oauthToken;
-      credentialSource = "oauth";
-      headers = githubApiHeaders(serverToken, true);
-      repositoryResponse = await githubRequest(api(""), { headers });
-      if (!repositoryResponse.response.ok) {
-        return json(
-          {
-            error: `Could not verify GitHub write access: ${safeGitHubMessage(repositoryResponse.text)}`,
-            needsWriteAccess: true,
-          },
-          403,
-        );
-      }
-      repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
-    }
+  const repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
+  if (repositoryData.permissions?.push !== true) {
+    return json({ error: "The GitHub App does not have verified write permission for this repository. Update the App's repository permissions and reconnect." }, 403);
   }
   const defaultBranch = repositoryData.default_branch;
   if (!defaultBranch) return json({ error: "GitHub did not provide a default branch for this repository." }, 400);

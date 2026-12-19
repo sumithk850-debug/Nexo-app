@@ -24,7 +24,7 @@ const fakeAdmin = {
 const stubs: Record<string, unknown> = {
   "server-only": {},
   "@/lib/supabaseAdmin.server": { getSupabaseAdmin: () => fakeAdmin },
-  "@/lib/githubApp.server": { githubApiHeaders: (token: string) => ({ Authorization: "Bearer " + token }), resolveGithubConnectionCredential: async () => ({ token: "gh-token" }) },
+  "@/lib/githubApp.server": { createInstallationAccessToken: async () => ({ token: "gh-token-scoped", expiresAt: "2099-01-01T00:00:00Z" }), githubApiHeaders: (token: string) => ({ Authorization: "Bearer " + token }), resolveGithubConnectionCredential: async () => ({ token: "gh-token", source: "github-app" }) },
   "@/lib/supabaseClient.server": { SupabaseClient: class {} },
   "@/lib/vercelClient.server": { getVercelConnection: async () => null, listAccessibleVercelProjects: async () => ({ projects: [] }), VercelClient: class {} },
   "@/lib/wikipediaGate.server": { getWikipediaEnabled: async () => false },
@@ -64,7 +64,7 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   }
   // Provider-readiness preflight must see the selected repository as accessible.
   if (url === "https://api.github.com/repos/me/app") {
-    return Response.json({ full_name: "me/app", permissions: { contents: "read" } });
+    return Response.json({ id: 123, full_name: "me/app", permissions: { contents: "read" } });
   }
   if (url.startsWith("https://api.github.com/repos/me/app/contents/")) {
     githubCalls.push(url);
