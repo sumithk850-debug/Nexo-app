@@ -91,6 +91,10 @@ assert.doesNotMatch(usagePanel, /tokens/);
 assert.match(usagePanel, /Coder \+ Craft V5/);
 assert.match(usagePanel, /coderRemaining/);
 assert.doesNotMatch(usagePanel, /1,000/);
+const usageWarning = readFileSync("components/UsageWarningBanner.tsx", "utf8");
+assert.match(usageWarning, /Free.*Coder.*Max/);
+assert.match(usageWarning, /Credits allowance/);
+assert.doesNotMatch(usageWarning, /tokens/i);
 
 const craftTrialServer = readFileSync("lib/craftV5Trial.server.ts", "utf8");
 assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens|getCraftV5TokenWindow/);
@@ -98,6 +102,7 @@ const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
 assert.match(craftTrialRoute, /usage\.coderRemaining/);
 assert.match(craftTrialRoute, /creditsWindow/);
 assert.doesNotMatch(craftTrialRoute, /tokenWindow|tokensUsed|remainingTokens/);
+const chatPage = readFileSync("app/page.tsx", "utf8");
 const usageApiRoute = readFileSync("app/api/usage/route.ts", "utf8");
 assert.match(usageApiRoute, /freeDailyCredits/);
 assert.match(usageApiRoute, /coderDailyCredits/);
@@ -105,9 +110,8 @@ assert.match(usageApiRoute, /tokensToCredits\(usage\.used\)/);
 assert.doesNotMatch(usageApiRoute, /freeDailyTokens|coderDailyTokens|maxDailyTokens/);
 assert.match(chatPage, /data\.creditsWindow/);
 assert.doesNotMatch(chatPage, /data\.tokenWindow/);
-// Coder quota exhaustion must display the server's current allowance message and reset time,
-// never the retired 3,000-token Craft V5 message or legacy pausedUntil field.
-const chatPage = readFileSync("app/page.tsx", "utf8");
+// Coder quota exhaustion must display the server's current Credits allowance and reset time,
+// never the retired token-count message or legacy pausedUntil field.
 const coderLimitHandler = chatPage.slice(chatPage.indexOf('errData?.error === "coder_token_limit_reached"'), chatPage.indexOf("const limitMessage", chatPage.indexOf('errData?.error === "coder_token_limit_reached"')));
 assert.match(coderLimitHandler, /errData\?\.message/);
 assert.match(coderLimitHandler, /errData\?\.resetAt/);
