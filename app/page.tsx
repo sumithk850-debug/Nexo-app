@@ -1664,6 +1664,7 @@ export default function ChatPage() {
           // It must never be silently retried with another model because that
           // would break the user's coding workflow and lose model continuity.
           if (effectiveCoder && errData?.error === "coder_token_limit_reached") {
+            const resetAt = typeof errData?.resetAt === "string" ? errData.resetAt : fallbackResetAt;
             const remainingTokens = typeof errData?.remainingTokens === "number" ? errData.remainingTokens : 0;
             setCraftV5TokenWindow({ remainingTokens, resetAt });
             const noticeBody = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික token 15,000 සීමාව අවසන් වී ඇත."}\n\n**Checkpoint saved** · නැවත ලබාගත හැකි වේලාව: **${resumeAt}**`;
