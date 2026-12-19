@@ -96,7 +96,7 @@ assert.match(store, /redactSecrets/);
  assert.match(store, /persistFallbackCheckpointToken/);
  assert.match(store, /loadPersistedFallbackCheckpointToken/);
  assert.match(store, /kyvorix_checkpoint_fallbacks/);
- const fallbackMigration = readFileSync("supabase/migrations/20261219070000_durable_checkpoint_fallbacks.sql", "utf8");
+ const fallbackMigration = readFileSync("supabase/migrations/20261219062659_durable_checkpoint_fallbacks.sql", "utf8");
  assert.match(fallbackMigration, /enable row level security/i);
  assert.match(fallbackMigration, /to service_role/i);
 
