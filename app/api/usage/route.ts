@@ -3,7 +3,7 @@ import { getDailyUsage } from "@/lib/rateLimits.server";
 import { getIntelligenceUsage } from "@/lib/unifiedUsage.server";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
-import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit, tokensToCredits } from "@/lib/intelligenceQuota";
 
 export const runtime = "nodejs";
 
@@ -28,15 +28,36 @@ export async function GET(request: NextRequest) {
       getIntelligenceUsage(userId, sessionId),
       getDailyUsage(sessionId),
     ]);
+    const creditUsage = {
+      ...usage,
+      low: tokensToCredits(usage.low),
+      medium: tokensToCredits(usage.medium),
+      max: tokensToCredits(usage.max),
+      lowReserved: tokensToCredits(usage.lowReserved),
+      mediumReserved: tokensToCredits(usage.mediumReserved),
+      maxReserved: tokensToCredits(usage.maxReserved),
+      coder: tokensToCredits(usage.coder),
+      coderReserved: tokensToCredits(usage.coderReserved),
+      coderRemaining: tokensToCredits(usage.coderRemaining),
+      coderLimit: tokensToCredits(CODER_DAILY_TOKEN_LIMIT),
+      used: tokensToCredits(usage.used),
+      reserved: tokensToCredits(usage.reserved),
+      remaining: tokensToCredits(usage.remaining),
+      limit: tokensToCredits(FREE_DAILY_TOKEN_LIMIT),
+    };
     return Response.json({
-      usage,
+      usage: creditUsage,
       legacyActivity: {
         messageCount: legacyUsage?.messageCount ?? 0,
         coderCount: legacyUsage?.coderCount ?? 0,
         coderPausedUntil: legacyUsage?.coderPausedUntil ?? null,
       },
       plan,
-      limits: { freeDailyTokens: FREE_DAILY_TOKEN_LIMIT, coderDailyTokens: CODER_DAILY_TOKEN_LIMIT, maxDailyTokens: getMaxDailyTokenLimit(plan) },
+      limits: {
+        freeDailyCredits: tokensToCredits(FREE_DAILY_TOKEN_LIMIT),
+        coderDailyCredits: tokensToCredits(CODER_DAILY_TOKEN_LIMIT),
+        maxDailyCredits: tokensToCredits(getMaxDailyTokenLimit(plan)),
+      },
     }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Usage is temporarily unavailable." }, { status: 503 });
