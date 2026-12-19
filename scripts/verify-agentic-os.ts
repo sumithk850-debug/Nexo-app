@@ -18,7 +18,7 @@ import {
   formatDomFixPrompt,
   sanitizeDomFixCapture,
 } from "../lib/browserDomFix";
-import { createProgressMarker, parseProgressSnapshot } from "../lib/progressSteps";
+import { createProgressMarker, parseProgressSnapshot, prepareProgressForStorage } from "../lib/progressSteps";
 
 function read(rel: string): string {
   return readFileSync(rel, "utf8");
@@ -194,5 +194,59 @@ assert.match(browserCard, /Pick UI element to fix/);
 const extContent = read("browser-extension/content.js");
 assert.match(extContent, /pick-element/);
 assert.match(extContent, /KYVORIX_DOM_FIX_CAPTURED/);
+
+
+// 6. Multi-user webhook tenant isolation & uninstall handling
+assert.match(webhookRoute, /deactivateWatchersForInstallation/);
+assert.match(webhookRoute, /eq\("installation_id", installationId\)/);
+assert.match(webhookRoute, /is\("installation_id", null\)/);
+assert.match(webhookRoute, /event === "installation"/);
+const watchersRouteCheck = read("app/api/watchers/route.ts");
+assert.match(watchersRouteCheck, /verifyUserRepositoryAccess/);
+const watchersPanelCheck = read("components/AgentWatchersPanel.tsx");
+assert.match(watchersPanelCheck, /githubAppInstalled/);
+assert.match(watchersPanelCheck, /Platform owner webhook setup/);
+
+// 7. Quota-limit checkpoint save & Continue after reset
+const qpStored = prepareProgressForStorage({
+  lang: "en",
+  steps: [],
+  backgroundStatus: "quota_paused",
+  quotaPause: {
+    resetAt: "2026-12-19T00:00:00.000Z",
+    mode: "coder",
+    checkpointId: "ckpt_quota123",
+    cycle: 1,
+    hasPartialOutput: true,
+  },
+});
+assert.equal(qpStored?.backgroundStatus, "quota_paused");
+assert.equal(qpStored?.quotaPause?.mode, "coder");
+assert.equal(qpStored?.quotaPause?.checkpointId, "ckpt_quota123");
+assert.equal(qpStored?.quotaPause?.hasPartialOutput, true);
+
+const badQpParsed = parseProgressSnapshot({
+  lang: "en",
+  steps: [],
+  backgroundStatus: "quota_paused",
+  quotaPause: { resetAt: "not-a-date", mode: "hacked" },
+});
+assert.equal(badQpParsed?.quotaPause, undefined);
+
+const chatRouteCheck = read("app/api/chat/route.ts");
+assert.match(chatRouteCheck, /buildQuotaPausedResponse/);
+assert.match(chatRouteCheck, /checkpointSaved: true/);
+assert.match(chatRouteCheck, /backgroundStatus: "quota_paused"/);
+
+const bubbleCheck = read("components/MessageBubble.tsx");
+assert.match(bubbleCheck, /message\.generationState === "quota_paused"/);
+assert.match(bubbleCheck, /Limit reset · Ready to continue/);
+assert.match(bubbleCheck, /Checkpoint saved · Limit reached/);
+assert.match(bubbleCheck, /Check & Continue/);
+
+const missionRouteCheck = read("app/api/missions/[id]/route.ts");
+assert.match(missionRouteCheck, /resume_quota/);
+const missionCenterCheck = read("components/MissionCenter.tsx");
+assert.match(missionCenterCheck, /resumeQuotaMission/);
 
 console.log("All KYVORIX Agentic OS v2 checks passed (Playbooks, Self-Heal, Mid-Flight Steering & Checkpoints, Watchers, DOM-to-Code).");

@@ -88,6 +88,7 @@ import {
   type ProgressLanguage,
   type ProgressSnapshot,
   type ProgressStep,
+  type QuotaPauseInfo,
 } from "@/lib/progressSteps";
 import { LIVE_PROGRESS_REQUEST_HEADER, resolveLiveProgressResponse } from "@/lib/liveProgress";
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
@@ -421,6 +422,7 @@ export default function ChatPage() {
   // can be saved together with it (React state would lag behind by a render).
   const progressByMessageRef = useRef<Map<string, MessageProgress | undefined>>(new Map());
   const latestMessagesRef = useRef<ChatMessage[]>([]);
+  const quotaFallbackTokensRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     latestMessagesRef.current = messages;
   }, [messages]);
@@ -1038,7 +1040,7 @@ export default function ChatPage() {
                       ...m,
                       content: nextContent,
                       ...(storedProgress?.toolEvents?.length ? { actionEvents: storedProgress.toolEvents } : {}),
-                      ...(bgStatus === "failed" ? { generationState: "failed" as const } : bgStatus === "stopped" ? { generationState: "stopped" as const } : {}),
+                      ...(bgStatus === "failed" ? { generationState: "failed" as const } : bgStatus === "stopped" ? { generationState: "stopped" as const } : bgStatus === "quota_paused" ? { generationState: "quota_paused" as const, ...(storedProgress?.quotaPause ? { quotaPause: storedProgress.quotaPause } : {}) } : {}),
                       persisted: true,
                     }
                   : m
@@ -1089,7 +1091,14 @@ export default function ChatPage() {
                     ...(storedProgress.headline ? { headline: storedProgress.headline } : {}),
                     ...(storedProgress.thoughtSummary ? { thoughtSummary: storedProgress.thoughtSummary } : {}),
                     ...(storedProgress.backgroundStatus ? { backgroundStatus: storedProgress.backgroundStatus } : {}),
+                    ...(storedProgress.quotaPause ? { quotaPause: storedProgress.quotaPause } : {}),
                   },
+                }
+              : {}),
+            ...(storedProgress?.backgroundStatus === "quota_paused"
+              ? {
+                  generationState: "quota_paused" as const,
+                  ...(storedProgress.quotaPause ? { quotaPause: storedProgress.quotaPause } : {}),
                 }
               : {}),
             persisted: true,
@@ -1499,13 +1508,18 @@ export default function ChatPage() {
     let lastCheckpointAt = Date.now();
     let responseBodyCompleted = false;
 
-    const persistAssistantContent = async (content: string, backgroundStatus?: "running" | "completed" | "failed" | "stopped") => {
+    const persistAssistantContent = async (
+      content: string,
+      backgroundStatus?: "running" | "completed" | "failed" | "stopped" | "quota_paused",
+      quotaPause?: QuotaPauseInfo
+    ) => {
       if (!chatId || !content) return;
       const baseProgress = progressByMessageRef.current.get(assistantId);
       const toolEvents = latestMessagesRef.current.find((m) => m.id === assistantId)?.actionEvents;
       const mergedBase: MessageProgress = {
         ...(baseProgress ?? { lang: progressLanguage, steps: [] }),
         ...(backgroundStatus ? { backgroundStatus } : {}),
+        ...(quotaPause ? { quotaPause } : {}),
       };
       const progress = toolEvents?.length
         ? ({ ...mergedBase, toolEvents: latestActionEvents(toolEvents).slice(-12) } as MessageProgress)
@@ -1615,31 +1629,73 @@ export default function ChatPage() {
         }
 
         if (res.status === 429) {
+          const fallbackResetAt = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString();
+          const resetAt = typeof errData?.resetAt === "string"
+            ? errData.resetAt
+            : typeof errData?.checkpoint?.resetAt === "string"
+              ? errData.checkpoint.resetAt
+              : fallbackResetAt;
+          const resumeAt = new Date(resetAt).toLocaleString();
+          const checkpointObj = errData?.checkpoint && typeof errData.checkpoint === "object"
+            ? errData.checkpoint as Record<string, unknown>
+            : null;
+          const hasPartial = Boolean(accumulated.trim() || checkpointObj?.hasPartialOutput);
+          const checkpointId = typeof checkpointObj?.checkpointId === "string" ? checkpointObj.checkpointId : undefined;
+          const checkpointCycle = typeof checkpointObj?.cycle === "number" ? checkpointObj.cycle : undefined;
+          const checkpointHash = typeof checkpointObj?.progressHash === "string" ? checkpointObj.progressHash : undefined;
+          const fallbackTok = typeof checkpointObj?.fallbackToken === "string" ? checkpointObj.fallbackToken : undefined;
+          if (fallbackTok) {
+            quotaFallbackTokensRef.current.set(assistantId, fallbackTok);
+          }
+          const quotaPauseInfo: QuotaPauseInfo = {
+            resetAt,
+            mode: effectiveCoder
+              ? "coder"
+              : typeof checkpointObj?.mode === "string" && ["coder", "low", "medium", "max", "rate"].includes(checkpointObj.mode)
+                ? (checkpointObj.mode as QuotaPauseInfo["mode"])
+                : "medium",
+            hasPartialOutput: hasPartial,
+            ...(checkpointId ? { checkpointId } : {}),
+            ...(checkpointCycle !== undefined ? { cycle: checkpointCycle } : {}),
+            ...(checkpointHash ? { progressHash: checkpointHash } : {}),
+          };
+
           // Keep the active Craft task in place when its token allowance ends.
           // It must never be silently retried with another model because that
           // would break the user's coding workflow and lose model continuity.
           if (effectiveCoder && errData?.error === "coder_token_limit_reached") {
-            const resetAt = typeof errData?.resetAt === "string" ? errData.resetAt : null;
-            const resumeAt = resetAt ? new Date(resetAt).toLocaleString() : "midnight UTC";
             const remainingTokens = typeof errData?.remainingTokens === "number" ? errData.remainingTokens : 0;
             setCraftV5TokenWindow({ remainingTokens, resetAt });
-            const pausedMessage = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික token 15,000 සීමාව අවසන් වී ඇත."}\n\n**නැවත ලබාගත හැකි වේලාව:** ${resumeAt}`;
+            const noticeBody = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික token 15,000 සීමාව අවසන් වී ඇත."}\n\n**Checkpoint saved** · නැවත ලබාගත හැකි වේලාව: **${resumeAt}**`;
+            const pausedMessage = accumulated.trim()
+              ? `${accumulated.trim()}\n\n---\n\n${noticeBody}`
+              : noticeBody;
 
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId ? { ...m, content: pausedMessage } : m
+                m.id === assistantId
+                  ? { ...m, content: pausedMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
+                  : m
               )
             );
-            await persistAssistantContent(pausedMessage);
+            await persistAssistantContent(pausedMessage, "quota_paused", quotaPauseInfo);
             setIsStreaming(false);
             return;
           }
 
-          const limitMessage = errData?.message ?? "You've reached today's message limit. Come back tomorrow, or upgrade for unlimited access.";
+          const rawLimitMessage = errData?.message ?? "You've reached today's AI limit. A checkpoint has been saved — press Continue once it resets.";
+          const limitNotice = `⏸️ **Checkpoint saved — daily limit reached**\n\n${rawLimitMessage}\n\n**Resets at:** ${resumeAt}`;
+          const limitMessage = accumulated.trim()
+            ? `${accumulated.trim()}\n\n---\n\n${limitNotice}`
+            : limitNotice;
           setMessages((prev) =>
-            prev.map((m) => m.id === assistantId ? { ...m, content: limitMessage } : m)
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: limitMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
+                : m
+            )
           );
-          await persistAssistantContent(limitMessage);
+          await persistAssistantContent(limitMessage, "quota_paused", quotaPauseInfo);
           setIsStreaming(false);
           return;
         }
@@ -2157,17 +2213,69 @@ export default function ChatPage() {
     if (isStreaming || streamingLockRef.current) return;
     const interruptedIndex = messages.findIndex((message) => message.id === messageId && message.role === "assistant");
     if (interruptedIndex < 0) return;
-    const conversationSoFar = messages.slice(0, interruptedIndex + 1);
+    const pausedMessage = messages[interruptedIndex];
+    const quotaPause = pausedMessage.generationState === "quota_paused" ? pausedMessage.quotaPause : undefined;
+    const assistantId = crypto.randomUUID();
+    const targetModel = pausedMessage.modelId ?? (isCoderMode ? "craft-v3" : selectedModel);
+    const targetIsCoder = String(targetModel).startsWith("craft-");
+
+    setPendingApproval(null);
+
+    // If quota ran out before any partial answer was generated, re-run the exact preceding user turn cleanly.
+    if (pausedMessage.generationState === "quota_paused" && !quotaPause?.hasPartialOutput) {
+      const priorConversation = messages.slice(0, interruptedIndex);
+      if (priorConversation.length === 0) return;
+      const cleanedMessages = [...priorConversation, { id: assistantId, role: "assistant" as const, content: "", modelId: targetModel, modelLabel: pausedMessage.modelLabel ?? activeModelLabel }];
+      setMessages(cleanedMessages);
+      const controller = startStreamingTurn(assistantId);
+      await streamResponse(activeChatId, priorConversation, assistantId, { modelId: targetModel, isCoder: targetIsCoder }, undefined, controller);
+      return;
+    }
+
+    // Strip the saved-checkpoint divider footer before sending partial output back to the model.
+    const rawContent = pausedMessage.content;
+    const dividerIdx = rawContent.lastIndexOf("\n\n---\n\n");
+    const cleanPartial = dividerIdx > 0 && pausedMessage.generationState === "quota_paused"
+      ? rawContent.slice(0, dividerIdx).trim()
+      : rawContent;
+    const conversationSoFar = [
+      ...messages.slice(0, interruptedIndex),
+      { ...pausedMessage, content: cleanPartial },
+    ];
     const continuationPrompt: ChatMessage = {
       id: `continue-${messageId}`,
       role: "user",
       content: "Continue exactly from where the previous response stopped. Do not repeat text that was already provided.",
     };
-    const assistantId = crypto.randomUUID();
-    setPendingApproval(null);
-    setMessages([...messages, { id: assistantId, role: "assistant", content: "", modelId: isCoderMode ? "craft-v3" : selectedModel, modelLabel: activeModelLabel }]);
+    const fallbackTok = quotaFallbackTokensRef.current.get(messageId);
+    const resumeSignal: CheckpointResumeSignal | undefined =
+      quotaPause?.checkpointId
+        ? {
+            checkpointId: quotaPause.checkpointId,
+            cycle: quotaPause.cycle ?? 1,
+            progressHash: quotaPause.progressHash ?? `resume_${messageId}`,
+            ...(fallbackTok ? { fallbackToken: fallbackTok } : {}),
+          }
+        : undefined;
+    setMessages([...messages, { id: assistantId, role: "assistant", content: "", modelId: targetModel, modelLabel: pausedMessage.modelLabel ?? activeModelLabel }]);
     const controller = startStreamingTurn(assistantId);
-    await streamResponse(activeChatId, [...conversationSoFar, continuationPrompt], assistantId, undefined, undefined, controller);
+    await streamResponse(
+      activeChatId,
+      [...conversationSoFar, continuationPrompt],
+      assistantId,
+      { modelId: targetModel, isCoder: targetIsCoder },
+      undefined,
+      controller,
+      "",
+      0,
+      0,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      false,
+      resumeSignal
+    );
   }
 
   function persistCurrentDraft(): void {

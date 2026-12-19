@@ -177,6 +177,7 @@ export async function flushBackgroundAssistantMessage(input: {
       ...(input.progress?.headline ? { headline: input.progress.headline } : {}),
       ...(input.progress?.thoughtSummary ? { thoughtSummary: input.progress.thoughtSummary } : {}),
       ...(input.progress?.toolEvents?.length ? { toolEvents: input.progress.toolEvents } : {}),
+      ...(input.progress?.quotaPause ? { quotaPause: input.progress.quotaPause } : {}),
       backgroundStatus: input.backgroundStatus,
     });
 

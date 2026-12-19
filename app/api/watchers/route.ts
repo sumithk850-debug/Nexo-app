@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { buildWatcherPrompt, spawnWatcherMission, type WatcherType } from "@/lib/agentWatchers.server";
+import { buildWatcherPrompt, spawnWatcherMission, verifyUserRepositoryAccess, type WatcherType } from "@/lib/agentWatchers.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   if (auth.response) return auth.response;
 
   const admin = getSupabaseAdmin();
-  const [watchersRes, eventsRes] = await Promise.all([
+  const [watchersRes, eventsRes, connRes] = await Promise.all([
     admin
       .from("agent_watchers")
       .select("id,repo_full_name,watcher_type,branch_filter,enabled,last_triggered_at,last_status,last_summary,last_mission_id,created_at,updated_at")
@@ -31,12 +31,19 @@ export async function GET(req: NextRequest) {
       .eq("user_id", auth.user.id)
       .order("created_at", { ascending: false })
       .limit(30),
+    admin
+      .from("github_connections")
+      .select("installation_id,selected_repo")
+      .eq("user_id", auth.user.id)
+      .maybeSingle(),
   ]);
 
   return NextResponse.json(
     {
       watchers: watchersRes.error ? [] : (watchersRes.data ?? []),
       events: eventsRes.error ? [] : (eventsRes.data ?? []),
+      githubAppInstalled: Boolean(connRes.data?.installation_id),
+      selectedRepo: typeof connRes.data?.selected_repo === "string" ? connRes.data.selected_repo : null,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -59,9 +66,23 @@ export async function POST(req: NextRequest) {
   if (action === "toggle") {
     const id = typeof body?.id === "string" ? body.id.trim() : "";
     if (!id) return NextResponse.json({ error: "Watcher ID is required." }, { status: 400 });
+    const nextEnabled = Boolean(body?.enabled);
+    if (nextEnabled) {
+      const { data: existing } = await admin
+        .from("agent_watchers")
+        .select("repo_full_name")
+        .eq("id", id)
+        .eq("user_id", auth.user.id)
+        .maybeSingle();
+      if (!existing) return NextResponse.json({ error: "Watcher not found." }, { status: 404 });
+      const access = await verifyUserRepositoryAccess(auth.user.id, existing.repo_full_name);
+      if (!access.ok) {
+        return NextResponse.json({ error: access.error }, { status: access.status });
+      }
+    }
     const { data, error } = await admin
       .from("agent_watchers")
-      .update({ enabled: Boolean(body?.enabled), updated_at: new Date().toISOString() })
+      .update({ enabled: nextEnabled, updated_at: new Date().toISOString() })
       .eq("id", id)
       .eq("user_id", auth.user.id)
       .select("*")
@@ -122,8 +143,13 @@ export async function POST(req: NextRequest) {
     ? body.branchFilter.trim().slice(0, 80)
     : "main";
 
-  if (!watcherType || !repoFullName || !/^[^/]+\/[^/]+$/.test(repoFullName)) {
+  if (!watcherType || !repoFullName || !/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(repoFullName)) {
     return NextResponse.json({ error: "Valid watcherType and owner/repo repository are required." }, { status: 400 });
+  }
+
+  const access = await verifyUserRepositoryAccess(auth.user.id, repoFullName);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const { data: saved, error } = await admin
@@ -131,7 +157,7 @@ export async function POST(req: NextRequest) {
     .upsert(
       {
         user_id: auth.user.id,
-        repo_full_name: repoFullName,
+        repo_full_name: access.canonicalRepo,
         watcher_type: watcherType,
         branch_filter: branchFilter,
         enabled: body?.enabled !== false,

@@ -246,6 +246,31 @@ export function MissionCenter() {
     }
   }
 
+  async function resumeQuotaMission(mission: Mission) {
+    if (busyId) return;
+    setBusyId(mission.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await authenticatedFetch(`/api/missions/${mission.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resume_quota" }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(payload.error || "Could not continue this mission right now.");
+        return;
+      }
+      setNotice("Mission queued to continue from its saved checkpoint.");
+      await loadMissions(true);
+    } catch {
+      setError("Could not reach the mission service.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function cancelMission(mission: Mission) {
     if (busyId) return;
     setBusyId(mission.id);
@@ -482,7 +507,19 @@ export function MissionCenter() {
                           </form>
                         </div>
                       )}
-                      {mission.status === "waiting_for_quota" && <p className="mt-3 text-xs text-amber-300">The free AI quota is used up for now. Your progress is saved and the mission resumes automatically when it recovers.</p>}
+                      {mission.status === "waiting_for_quota" && (
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-200">
+                          <p>AI quota limit reached. Your progress checkpoint is saved and it will continue when quota resets.</p>
+                          <button
+                            type="button"
+                            disabled={busyId === mission.id}
+                            onClick={() => void resumeQuotaMission(mission)}
+                            className="shrink-0 rounded-lg bg-cyan px-3 py-1.5 text-xs font-semibold text-void transition hover:brightness-110 disabled:opacity-50"
+                          >
+                            Continue
+                          </button>
+                        </div>
+                      )}
                       {active && (
                         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); void steerMission(mission); }}>
                           <input value={steerDrafts[mission.id] ?? ""} onChange={(event) => setSteerDrafts((drafts) => ({ ...drafts, [mission.id]: event.target.value.slice(0, 1500) }))} placeholder="Steer this mission (applied at the next step)" className="min-w-0 flex-1 rounded-lg border border-edge bg-canvas px-3 py-2 text-xs outline-none focus:border-cyan/50" />

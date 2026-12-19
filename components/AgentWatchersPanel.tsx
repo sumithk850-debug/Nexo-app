@@ -50,6 +50,7 @@ export function AgentWatchersPanel({
   const [branchFilter, setBranchFilter] = useState("main");
   const [saving, setSaving] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [githubAppInstalled, setGithubAppInstalled] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -67,6 +68,11 @@ export function AgentWatchersPanel({
       if (res.ok) {
         setWatchers(Array.isArray(data.watchers) ? data.watchers : []);
         setEvents(Array.isArray(data.events) ? data.events : []);
+        setGithubAppInstalled(typeof data.githubAppInstalled === "boolean" ? data.githubAppInstalled : null);
+        if (typeof data.selectedRepo === "string" && data.selectedRepo) {
+          const sel = data.selectedRepo;
+          setRepoFullName((prev) => prev || sel);
+        }
         setError("");
       } else {
         setError(data.error || "Could not load watchers.");
@@ -181,25 +187,41 @@ export function AgentWatchersPanel({
       </div>
 
       <div className="space-y-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan/20 bg-cyan/5 px-4 py-3 text-xs">
-          <div className="min-w-0">
-            <p className="font-semibold text-ink">GitHub Webhook Endpoint</p>
-            <p className="truncate font-mono text-[11px] text-ink-muted">{webhookUrl}</p>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(webhookUrl);
-                setCopiedWebhook(true);
-                setTimeout(() => setCopiedWebhook(false), 1500);
-              } catch {}
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan/30 bg-panel px-3 py-1.5 text-xs font-medium text-cyan"
-          >
-            {copiedWebhook ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedWebhook ? "Copied" : "Copy URL"}
-          </button>
+        <div className={`rounded-2xl border px-4 py-3 text-xs ${
+          githubAppInstalled
+            ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-200"
+            : "border-cyan/20 bg-cyan/5 text-ink-muted"
+        }`}>
+          <p className="font-semibold text-ink">
+            {githubAppInstalled
+              ? "GitHub App connected — events arrive automatically"
+              : "Automatic GitHub App delivery"}
+          </p>
+          <p className="mt-0.5 leading-5">
+            {githubAppInstalled
+              ? "No webhook setup is needed on your repositories. Toggle watchers below for any repo where the KYVORIX GitHub App is installed."
+              : "Install the KYVORIX GitHub App on your repositories to receive automatic CI failure and PR events — no manual webhook secret or URL required."}
+          </p>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[11px] font-medium text-cyan">Platform owner webhook setup (optional)</summary>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-panel px-3 py-2">
+              <span className="min-w-0 truncate font-mono text-[11px] text-ink-muted">{webhookUrl}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(webhookUrl);
+                    setCopiedWebhook(true);
+                    setTimeout(() => setCopiedWebhook(false), 1500);
+                  } catch {}
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan/30 bg-cyan/10 px-2.5 py-1 text-[11px] font-medium text-cyan"
+              >
+                {copiedWebhook ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copiedWebhook ? "Copied" : "Copy URL"}
+              </button>
+            </div>
+          </details>
         </div>
 
         <form onSubmit={addWatcher} className="grid gap-3 rounded-2xl border border-edge bg-canvas/60 p-4 sm:grid-cols-4">
