@@ -133,6 +133,11 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   });
   if (expiryError) throw new Error(`Unable to recover expired token reservations: ${expiryError.message}`);
 
+  const { error: freeRefreshError } = await supabase.rpc("kyvorix_refresh_free_ai_quota", {
+    p_owner_key: ownerKey,
+  });
+  if (freeRefreshError) throw new Error(`Unable to refresh rolling Free quota: ${freeRefreshError.message}`);
+
   const [{ data, error }, { data: freeState, error: freeStateError }, { data: activeReservations, error: reservationError }] = await Promise.all([
     supabase
       .from("kyvorix_daily_ai_usage")
