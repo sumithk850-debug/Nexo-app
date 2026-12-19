@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
-import { resolveGithubOAuthToken } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 
 export const runtime = "nodejs";
@@ -39,8 +38,8 @@ export async function GET(req: NextRequest) {
       installationId: connection.installation_id,
       encryptedOAuthToken: connection.access_token,
     });
-    if (!credential) {
-      return new Response(JSON.stringify({ error: "GitHub credentials are unavailable. Reconnect GitHub." }), { status: 401 });
+    if (!credential || (connection.installation_id && credential.source !== "github-app")) {
+      return new Response(JSON.stringify({ error: "GitHub App installation credentials are unavailable. Reconnect the App; OAuth access cannot replace the App repository boundary." }), { status: 401 });
     }
 
     // The App installation is the authoritative repository boundary. Never
@@ -137,8 +136,8 @@ export async function POST(req: NextRequest) {
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
   });
-  if (!credential) {
-    return new Response(JSON.stringify({ error: "GitHub credentials are unavailable. Reconnect GitHub." }), { status: 401 });
+  if (!credential || (connection.installation_id && credential.source !== "github-app")) {
+    return new Response(JSON.stringify({ error: "GitHub App installation credentials are unavailable. Reconnect the App; OAuth access cannot replace the App repository boundary." }), { status: 401 });
   }
 
   let repoResponse = await fetch(`https://api.github.com/repos/${repoFullName}`, {
