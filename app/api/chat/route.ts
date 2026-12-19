@@ -21,7 +21,7 @@ import { isValidSessionId } from "@/lib/sessionValidation";
 import { deriveSupabaseReadIntent } from "@/lib/supabaseReadIntent";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
-import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit, tokensToCredits } from "@/lib/intelligenceQuota";
 import { MAX_AUTOMATIC_RESPONSE_CONTINUATIONS, RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import {
   BACKGROUND_RESUME_HEADER,
@@ -1443,10 +1443,10 @@ Structure your review with clear sections and use code examples where helpful.`;
         ...(checkpointMeta.progressHash ? { progressHash: checkpointMeta.progressHash } : {}),
       };
       const message = isCoderMode
-        ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC."
+        ? "Your shared Coder and Craft V5 daily allowance of 120 Credits has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC."
         : requestIntelligenceMode === "max"
           ? "Your daily Max allowance has been reached. A checkpoint has been saved — press Continue after it resets."
-          : "Your shared daily Low and Medium token allowance has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC.";
+          : "Your shared daily Low and Medium allowance of 500 Credits has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC.";
       if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
         cleanupBackgroundMonitor();
         const savedText = accumulatedPrefix.trim()
@@ -1466,7 +1466,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       return Response.json({
         error: isCoderMode ? "coder_token_limit_reached" : "daily_ai_token_limit_reached",
         message,
-        remainingTokens,
+        remainingCredits: tokensToCredits(remainingTokens),
         resetAt,
         checkpointSaved: true,
         checkpoint: {
