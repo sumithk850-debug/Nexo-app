@@ -92,7 +92,7 @@ assert.match(usagePanel, /Coder \+ Craft V5/);
 assert.match(usagePanel, /coderRemaining/);
 assert.doesNotMatch(usagePanel, /1,000/);
 const usageWarning = readFileSync("components/UsageWarningBanner.tsx", "utf8");
-assert.match(usageWarning, /Free.*Coder.*Max/);
+assert.match(usageWarning, /label: "Free"[\s\S]*label: "Coder"[\s\S]*label: "Max"/);
 assert.match(usageWarning, /Credits allowance/);
 assert.doesNotMatch(usageWarning, /tokens/i);
 
