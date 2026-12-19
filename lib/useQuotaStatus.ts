@@ -134,6 +134,7 @@ export function useQuotaStatus({
   const [usage, setUsage] = useState<CreditsUsageSnapshot | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const inFlightRef = useRef(false);
+  const activePoolKey = resolveActivePool(selectedModel, isCoderMode);
 
   const refresh = useCallback(async () => {
     if (!sessionId || inFlightRef.current) return;
@@ -172,8 +173,6 @@ export function useQuotaStatus({
     }, 30_000);
     return () => window.clearInterval(interval);
   }, [lockOverride?.resetAt, usage?.resetAt, usage?.coderResetAt, usage?.maxResetAt, activePoolKey, refresh]);
-
-  const activePoolKey = resolveActivePool(selectedModel, isCoderMode);
 
   const pools = useMemo(() => {
     if (!usage) return null;
