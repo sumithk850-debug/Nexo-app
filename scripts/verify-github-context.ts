@@ -99,6 +99,15 @@ assert.match(repoRoute, /installation\/repositories\?per_page=100&page=/, "Repos
 assert.doesNotMatch(repoRoute, /Include repositories created through the user.s OAuth connection/, "OAuth repositories are not unioned into the App installation inventory");
 assert.match(githubMcp, /createInstallationAccessToken\(data\.installation_id, \[repository\.id as number\]\)/, "A selected repository receives an App token scoped to that repository");
 assert.match(githubMcp, /if \(!data\.selected_repo\) return \{ repository: null/, "No explicit selection uses the App installation-wide token");
+assert.match(native, /githubConnection\(userId, rawRepository\)/, "Native GitHub reads resolve the explicit repository target");
+assert.match(native, /createInstallationAccessToken\(data\.installation_id, \[metadata\.id as number\]\)/, "Native GitHub reads are scoped to the requested installed repository");
+assert.match(repoRoute, /OAuth access cannot replace the App repository boundary/, "The repository API fails closed rather than widening App access through OAuth");
+assert.match(read("lib/nativeToolDefinitions.ts"), /Required when Settings is set to All Repositories/, "Native read tools tell the model to pass an explicit repo in all-repository mode");
+assert.match(read("app/api/github/proposals/route.ts"), /const targetRepo = connection\.selected_repo \?\?/, "Write proposals can target a named repository when all-repository mode is enabled");
+assert.match(read("app/api/github/commit/route.ts"), /connection\.selected_repo && connection\.selected_repo\.toLowerCase\(\) !== String\(approvedRepo\)/, "Push execution rejects a proposal outside the selected repository scope");
+assert.match(read("app/api/github/commit/route.ts"), /createInstallationAccessToken\(connection\.installation_id, \[metadata\.id as number\]\)/, "Push execution uses a repository-scoped App token");
+assert.match(read("app/api/github/file/route.ts"), /const targetRepo = connection\.selected_repo \?\? requestedRepo/, "File reads support explicit targets when All Repositories is selected");
+assert.match(read("app/api/development-intelligence/repository-analysis/route.ts"), /const targetRepo = connection\.selected_repo \?\? requestedRepo/, "Repository analysis supports explicit targets in all-repository mode");
 assert.match(context, /const autoSelected = namedPaths\.length === 0 && isRepositoryQuestion\(latestUserMessage\)/, "Key files are read automatically for repository questions");
 assert.match(context, /chooseAutoFiles\(latestUserMessage, treePaths\)/);
 assert.match(context, /MAX_AUTO_TOTAL_CHARS/, "Automatic reads are bounded");
