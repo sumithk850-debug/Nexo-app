@@ -215,12 +215,20 @@ export async function buildGithubContext(
       return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\\n\\nGitHub is connected. No repository is selected, so repository access is available through the linked GitHub account. The user can mention a repository name to target it, or choose one in Settings.`, fetchedFilePaths: [] };
     }
     try {
-      const response = await fetchGithubRead(`${GITHUB_API}/installation/repositories?per_page=100`, credential.token);
-      if (!response?.ok) throw new Error("Could not list installed repositories.");
-      const payload = await response.json();
-      const available = Array.isArray(payload.repositories) ? payload.repositories : [];
+      const available: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const response = await fetchGithubRead(`${GITHUB_API}/installation/repositories?per_page=100&page=${page}`, credential.token);
+        if (!response?.ok) throw new Error("Could not list installed repositories.");
+        const payload = await response.json();
+        const batch = Array.isArray(payload.repositories) ? payload.repositories : null;
+        if (!batch) throw new Error("GitHub returned an invalid installed repository list.");
+        available.push(...batch);
+        if (batch.length < 100) break;
+      }
       const message = latestUserMessage.toLowerCase();
-      const mentioned = available.find((item: any) => typeof item.full_name === "string" && message.includes(item.full_name.toLowerCase()));
+      const exactMatches = available.filter((item: any) => typeof item.full_name === "string" && message.includes(item.full_name.toLowerCase()));
+      const shortMatches = available.filter((item: any) => typeof item.name === "string" && new RegExp("(^|[^a-z0-9_.-])" + item.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z0-9_.-]|$)", "i").test(latestUserMessage));
+      const mentioned = exactMatches.length === 1 ? exactMatches[0] : exactMatches.length > 1 ? null : shortMatches.length === 1 ? shortMatches[0] : null;
       if (mentioned?.full_name) repoFullName = mentioned.full_name;
       else {
         const names = available.map((item: any) => item.full_name).filter((name: unknown): name is string => typeof name === "string");
