@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Signal } from "./Signal";
 import { useState, useEffect } from "react";
 import { Plus, X, MessageSquare, Trash2, LogIn, LogOut, User, Sun, Moon, Edit2, Check, Code2, Atom, PenTool, BarChart2, Sparkles, Bookmark, Star, Plug, FolderOpen, FolderPlus, Folder, ChevronDown, ChevronRight, Info, ListTodo, Newspaper } from "lucide-react";
 import type { DbChat } from "@/lib/supabase";
@@ -242,9 +243,7 @@ export function ChatSidebar({
       >
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-edge px-4">
           <Link href="/" className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan text-panel font-bold shadow-md">
-              Nx
-            </div>
+            <Signal size="md" />
             <span className="font-display text-lg font-bold tracking-tight text-ink">
               Kyvorix
             </span>
