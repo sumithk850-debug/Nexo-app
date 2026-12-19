@@ -41,7 +41,7 @@ export function UsageWarningBanner({ sessionId, userId, isStreaming }: Props) {
       <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
       <span className="min-w-0 flex-1">
         <strong className="font-bold tracking-wide">{exhausted ? "LIMIT REACHED" : "WARNING"} · {threshold}%</strong>
-        <span className="ml-1.5 text-current/80">{exhausted ? "Your daily AI token allowance has been used." : "You have used most of your daily AI token allowance."}</span>
+        <span className="ml-1.5 text-current/80">{exhausted ? "Your daily AI Credits allowance has been used." : "You have used most of your daily AI Credits allowance."}</span>
       </span>
       <span className="hidden flex-shrink-0 items-center gap-1 text-[10px] text-current/70 sm:flex"><Clock3 className="h-3 w-3" /> {reset}</span>
     </div>
