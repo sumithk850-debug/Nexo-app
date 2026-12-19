@@ -19,7 +19,7 @@ interface UnifiedUsage {
   remaining: number;
   limit: number;
   requestCount: number;
-  resetAt: string;
+  resetAt: string | null;
 }
 interface VoiceUsage {
   usedSeconds: number;
@@ -130,7 +130,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
           <section className="rounded-2xl border border-cyan-400/15 bg-gradient-to-br from-cyan-400/10 via-slate-900 to-indigo-500/10 p-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-medium text-slate-300">AI Daily Usage</p>
+                <p className="text-xs font-medium text-slate-300">Free Rolling Usage</p>
                 <p className="mt-1 text-2xl font-bold tracking-tight text-white">{number(used)} <span className="text-xs font-medium text-slate-400">/ {number(limit)} Credits</span></p>
                 <p className="mt-1 text-[11px] text-slate-400">{number(usage?.remaining ?? limit)} Credits remaining</p>
               </div>
@@ -142,7 +142,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             <div className="mt-4"><Progress value={pct} /></div>
             {reserved > 0 && <p className="mt-2 text-[10px] text-slate-400">{number(reserved)} Credits currently reserved for active requests.</p>}
             <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
-              <span className="flex items-center gap-1"><Clock3 className="h-3 w-3" /> Resets in {String(Math.floor(resetSeconds / 3600)).padStart(2, "0")}:{String(Math.floor((resetSeconds % 3600) / 60)).padStart(2, "0")}:{String(resetSeconds % 60).padStart(2, "0")} UTC</span>
+              <span className="flex items-center gap-1"><Clock3 className="h-3 w-3" />{resetAt ? `Resets in ${String(Math.floor(resetSeconds / 3600)).padStart(2, "0")}:${String(Math.floor((resetSeconds % 3600) / 60)).padStart(2, "0")}:${String(resetSeconds % 60).padStart(2, "0")} UTC` : "5-hour reset starts when exhausted"}</span>
               <span>Shared Free Credits</span>
             </div>
           </section>
@@ -157,7 +157,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">500 shared Credits</span></div>
+            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">500 shared Credits · 5-hour reset</span></div>
             {[{ name: "Low", value: (usage?.low ?? 0) + (usage?.lowReserved ?? 0), color: "cyan" as const }, { name: "Medium", value: (usage?.medium ?? 0) + (usage?.mediumReserved ?? 0), color: "violet" as const }].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
                 <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}{(mode.name === "Low" ? usage?.lowReserved : usage?.mediumReserved) ? ` (${number(mode.name === "Low" ? usage?.lowReserved ?? 0 : usage?.mediumReserved ?? 0)} reserved)` : ""}</span></div>

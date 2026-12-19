@@ -245,7 +245,7 @@ export function ChatInput({
   });
 
   useEffect(() => {
-    if (isCoderMode && pools?.coder.exhausted) {
+    if (isCoderMode && pools?.coder.exhausted && pools.coder.resetAt) {
       onCoderQuotaExhausted?.(pools.coder.resetAt);
     }
   }, [isCoderMode, pools?.coder.exhausted, pools?.coder.resetAt, onCoderQuotaExhausted]);
