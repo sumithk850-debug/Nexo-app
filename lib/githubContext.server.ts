@@ -265,8 +265,7 @@ export async function buildGithubContext(
     credential = { token: scoped.token, source: "github-app", expiresAt: scoped.expiresAt };
   }
 
-  // Verify effective push permission. Prefer the scoped GitHub App token,
-  // but use the user's encrypted PAT/OAuth credential if the App is read-only.
+  // Verify effective push permission using only the App-scoped repository credential.
   let canWrite: boolean | null = null;
   try {
     const permissionResponse = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
