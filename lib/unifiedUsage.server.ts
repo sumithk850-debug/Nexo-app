@@ -35,6 +35,12 @@ export async function reserveIntelligenceTokens(input: {
   const ownerKey = buildOwnerKey(input.userId, input.sessionId);
   if (input.userId) {
     const guestOwnerKey = buildOwnerKey(null, input.sessionId);
+    const { error: freeClaimError } = await supabase.rpc("kyvorix_claim_guest_free_ai_quota", {
+      p_guest_owner_key: guestOwnerKey,
+      p_user_id: input.userId,
+      p_session_id: input.sessionId,
+    });
+    if (freeClaimError) throw new Error(`Unable to transfer guest Free quota: ${freeClaimError.message}`);
     const { error: claimError } = await supabase.rpc("kyvorix_claim_guest_ai_usage", {
       p_guest_owner_key: guestOwnerKey,
       p_user_id: input.userId,
@@ -45,14 +51,17 @@ export async function reserveIntelligenceTokens(input: {
   const dailyLimit = input.mode === "max" ? input.dailyLimit : input.mode === "coder" ? CODER_DAILY_TOKEN_LIMIT : FREE_DAILY_TOKEN_LIMIT;
   if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
   const reservedTokens = Math.max(1, Math.ceil(input.reservedTokens));
-  const { data, error } = await supabase.rpc("kyvorix_reserve_ai_tokens", {
-    p_owner_key: ownerKey,
-    p_user_id: input.userId,
-    p_session_id: input.sessionId,
-    p_mode: input.mode,
-    p_reserved_tokens: reservedTokens,
-    p_daily_limit: dailyLimit,
-  });
+  const { data, error } = await supabase.rpc(
+    input.mode === "low" || input.mode === "medium" ? "kyvorix_reserve_free_ai_tokens" : "kyvorix_reserve_ai_tokens",
+    {
+      p_owner_key: ownerKey,
+      p_user_id: input.userId,
+      p_session_id: input.sessionId,
+      p_mode: input.mode,
+      p_reserved_tokens: reservedTokens,
+      p_daily_limit: dailyLimit,
+    },
+  );
   if (error) throw new Error(`Unable to reserve daily AI tokens: ${error.message}`);
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error("The daily token reservation returned no result.");
@@ -102,6 +111,12 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   const ownerKey = buildOwnerKey(userId, sessionId);
   if (userId) {
     const guestOwnerKey = buildOwnerKey(null, sessionId);
+    const { error: freeClaimError } = await supabase.rpc("kyvorix_claim_guest_free_ai_quota", {
+      p_guest_owner_key: guestOwnerKey,
+      p_user_id: userId,
+      p_session_id: sessionId,
+    });
+    if (freeClaimError) throw new Error(`Unable to transfer guest Free quota: ${freeClaimError.message}`);
     const { error: claimError } = await supabase.rpc("kyvorix_claim_guest_ai_usage", {
       p_guest_owner_key: guestOwnerKey,
       p_user_id: userId,
@@ -118,34 +133,41 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   });
   if (expiryError) throw new Error(`Unable to recover expired token reservations: ${expiryError.message}`);
 
-  const [{ data, error }, { data: activeReservations, error: reservationError }] = await Promise.all([
+  const [{ data, error }, { data: freeState, error: freeStateError }, { data: activeReservations, error: reservationError }] = await Promise.all([
     supabase
       .from("kyvorix_daily_ai_usage")
-      .select("low_tokens,medium_tokens,max_tokens,coder_tokens,reserved_tokens,reserved_low_medium_tokens,reserved_max_tokens,reserved_coder_tokens,request_count,usage_date")
+      .select("max_tokens,coder_tokens,request_count,usage_date")
       .eq("owner_key", ownerKey)
       .eq("usage_date", today)
+      .maybeSingle(),
+    supabase
+      .from("kyvorix_free_ai_quota_state")
+      .select("low_tokens,medium_tokens,reserved_low_tokens,reserved_medium_tokens,reset_at")
+      .eq("owner_key", ownerKey)
       .maybeSingle(),
     supabase
       .from("kyvorix_ai_usage_reservations")
       .select("mode,reserved_tokens")
       .eq("owner_key", ownerKey)
       .eq("usage_date", today)
-      .eq("status", "reserved"),
+      .eq("status", "reserved")
+      .is("free_window_id", null),
   ]);
   if (error) throw new Error(`Unable to read daily AI usage: ${error.message}`);
+  if (freeStateError) throw new Error(`Unable to read rolling Free quota: ${freeStateError.message}`);
   if (reservationError) throw new Error(`Unable to read active token reservations: ${reservationError.message}`);
 
-  const resetAt = new Date(Date.UTC(
+  const dailyResetAt = new Date(Date.UTC(
     Number(today.slice(0, 4)),
     Number(today.slice(5, 7)) - 1,
     Number(today.slice(8, 10)) + 1,
   )).toISOString();
-  const low = Number(data?.low_tokens ?? 0);
-  const medium = Number(data?.medium_tokens ?? 0);
+  const low = Number(freeState?.low_tokens ?? 0);
+  const medium = Number(freeState?.medium_tokens ?? 0);
   const max = Number(data?.max_tokens ?? 0);
   const coder = Number(data?.coder_tokens ?? 0);
-  const lowReserved = (activeReservations ?? []).filter((row) => row.mode === "low").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
-  const mediumReserved = (activeReservations ?? []).filter((row) => row.mode === "medium").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
+  const lowReserved = Number(freeState?.reserved_low_tokens ?? 0);
+  const mediumReserved = Number(freeState?.reserved_medium_tokens ?? 0);
   const maxReserved = (activeReservations ?? []).filter((row) => row.mode === "max").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const coderReserved = (activeReservations ?? []).filter((row) => row.mode === "coder").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const reserved = lowReserved + mediumReserved;
@@ -166,6 +188,8 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
     remaining: Math.max(0, FREE_DAILY_TOKEN_LIMIT - used - reserved),
     limit: FREE_DAILY_TOKEN_LIMIT,
     requestCount: Number(data?.request_count ?? 0),
-    resetAt,
+    resetAt: freeState?.reset_at ? String(freeState.reset_at) : null,
+    coderResetAt: dailyResetAt,
+    maxResetAt: dailyResetAt,
   };
 }
