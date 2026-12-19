@@ -374,7 +374,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
     : "";
 
   const playbookCtx = await loadRelevantPlaybooksContext({ userId: job.user_id, query: `${job.title} ${step.title} ${step.instruction}` }).catch(() => ({ block: "", matchedIds: [] }));
-  const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification step, check consistency and completeness against the original request and clearly distinguish verified facts from assumptions. If a critical strategic ambiguity blocks the next step and cannot be inferred safely, append <decision_checkpoint>{\"question\":\"...\",\"options\":[{\"id\":\"a\",\"label\":\"...\"},{\"id\":\"b\",\"label\":\"...\"}]}</decision_checkpoint> with 2-4 options." + playbookCtx.block;
+  const system = "You are KYVORIX Mission Agent, completing one bounded step in a durable background task. You may call the read-only tools provided (connected GitHub repositories, web search and page reading) when the step genuinely needs facts you do not have; prefer at most two or three tool calls and then write the deliverable. You have NO shell, test runner, deployment or write access: never claim to have run code or tests, changed files, or deployed anything. State what came from a tool result and what is an assumption, and name the source (repository path or URL) for tool-derived facts. If a tool fails or returns nothing, say so instead of guessing. Produce a self-contained step deliverable. If this is a verification or final review step, read ALL prior step deliverables and Verified tool runs completely, report the exact final status (pass/fail/incomplete) with verified evidence or error causes, and finish with clear, concrete next steps for the user. If any tool result reports setupRequired: true, explain clearly where the setting is, how to reach it, and the exact setup steps in the user's language. If a critical strategic ambiguity blocks the next step and cannot be inferred safely, append <decision_checkpoint>{\"question\":\"...\",\"options\":[{\"id\":\"a\",\"label\":\"...\"},{\"id\":\"b\",\"label\":\"...\"}]}</decision_checkpoint> with 2-4 options." + playbookCtx.block;
   const prompt = `Mission: ${job.title}\n\nOriginal request:\n${job.prompt}\n\nFull plan:\n${job.plan.map((item, index) => `${index + 1}. ${item.title}: ${item.instruction}`).join("\n")}\n\nCompleted step results:\n${priorResults || "(This is the first execution step.)"}\n\nCurrent step (${job.current_step + 1} of ${job.plan.length}): ${step.title}\nInstruction: ${step.instruction}${step.acceptance ? `\nAcceptance criteria: ${step.acceptance}` : ""}${steeringText}\n\nReturn the deliverable for this step only; do not repeat the full previous output. ${step.acceptance ? "Finish with one last line exactly in the form `ACCEPTANCE: met`, `ACCEPTANCE: partially met` or `ACCEPTANCE: not met` (then a short reason), judged honestly against the acceptance criteria." : ""}`;
   await logEvent(job, "step_started", job.current_step, { title: step.title, steering: steering.length });
   await updateTask(admin, job, job.current_step, { status: "running", started_at: new Date().toISOString() });
@@ -430,7 +430,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
           argsHash: outputSha256(r.subAgentId + ":" + run.name),
           status: run.status,
           failed: run.failed,
-          summary: ("[" + r.title + "] " + run.summary).slice(0, 300),
+          summary: ("[" + r.title + "] " + run.summary).slice(0, 1800),
           durationMs: r.durationMs,
         })),
       );
@@ -472,7 +472,7 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
         apiKey, modelId: MODEL_CANDIDATES[0], system, prompt, userId: job.user_id, maxSteps: 4, totalMs: budget,
       });
       output = toolStep.text;
-      toolRuns = toolStep.runs.map((run) => ({ name: run.name, failed: run.failed, status: run.status, summary: run.summary.slice(0, 300) }));
+      toolRuns = toolStep.runs.map((run) => ({ name: run.name, failed: run.failed, status: run.status, summary: run.summary.slice(0, 1800) }));
       await persistToolRuns(job, job.current_step, toolStep.runs);
     } catch (error) {
       if (error instanceof ProviderQuotaError) throw error;

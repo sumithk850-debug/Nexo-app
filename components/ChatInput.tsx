@@ -32,11 +32,6 @@ function SmartToolsMenu({
   onClose: () => void;
   parallelAgentsEnabled?: boolean;
   onToggleParallelAgents?: () => void;
-  isCoderMode?: boolean;
-  quotaLockOverride?: QuotaLockOverride | null;
-  coderSwitchNotice?: { resetAt: string } | null;
-  onDismissCoderSwitchNotice?: () => void;
-  onCoderQuotaExhausted?: (resetAt: string) => void;
 }) {
   const tools: Array<{
     id: ToolItem;
@@ -228,6 +223,11 @@ export function ChatInput({
   userId?: string;
   parallelAgentsEnabled?: boolean;
   onToggleParallelAgents?: () => void;
+  isCoderMode?: boolean;
+  quotaLockOverride?: QuotaLockOverride | null;
+  coderSwitchNotice?: { resetAt: string } | null;
+  onDismissCoderSwitchNotice?: () => void;
+  onCoderQuotaExhausted?: (resetAt: string) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);

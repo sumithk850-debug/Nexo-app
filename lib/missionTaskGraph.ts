@@ -41,11 +41,26 @@ export function dependenciesSatisfied(step: MissionStep, doneCount: number): boo
 }
 
 /** Earlier results the step sees: dependencies in full, everything else shortened. Bounded in total size. */
-export function buildStepContext(plan: MissionStep[], results: Array<{ title: string; output: string }>, stepIndex: number, maxChars = 11_000): string {
+export function buildStepContext(
+  plan: MissionStep[],
+  results: Array<{
+    title: string;
+    output: string;
+    toolRuns?: Array<{ name: string; failed: boolean; status: string; summary: string }>;
+  }>,
+  stepIndex: number,
+  maxChars = 14_000
+): string {
   const dependencies = new Set(plan[stepIndex]?.dependsOn ?? []);
   const parts = results.slice(0, stepIndex).map((item, index) => {
-    const limit = dependencies.has(index) ? 2_800 : 700;
-    return `Step ${index + 1}: ${item.title}${dependencies.has(index) ? " (dependency)" : ""}\n${item.output.slice(0, limit)}`;
+    const limit = dependencies.has(index) ? 3_200 : 900;
+    const toolSummary = Array.isArray(item.toolRuns) && item.toolRuns.length > 0
+      ? "\nVerified tool runs:\n" + item.toolRuns.slice(0, 12).map((run) => {
+          const summaryLimit = dependencies.has(index) ? 900 : 350;
+          return `- ${run.name} [${run.status}${run.failed ? ", failed" : ""}]: ${run.summary.slice(0, summaryLimit)}`;
+        }).join("\n")
+      : "";
+    return `Step ${index + 1}: ${item.title}${dependencies.has(index) ? " (dependency)" : ""}\n${item.output.slice(0, limit)}${toolSummary}`;
   });
   return parts.join("\n\n").slice(-maxChars);
 }
