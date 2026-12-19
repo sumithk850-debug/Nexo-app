@@ -261,26 +261,19 @@ async function main() {
   assert.equal(result.body.needsWriteAccess, true);
   assert.equal(writeCalls().length, 0);
 
-  // G. Read-only App token, and the OAuth re-read then fails: the UI must get needsWriteAccess.
-  let userReads = 0;
+  // G. A read-only App token cannot be upgraded through a broader OAuth credential.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
-    handler: (call) => {
-      if (call.method === "GET" && call.url === API) {
-        if (call.token === INSTALL_TOKEN) return { status: 200, body: { default_branch: "main", permissions: { push: false } } };
-        userReads += 1;
-        return userReads === 1
-          ? { status: 200, body: { default_branch: "main", permissions: { push: true } } }
-          : { status: 500, body: { message: "Server Error" } };
-      }
-      return happy(call);
-    },
+    handler: (call) =>
+      call.method === "GET" && call.url === API
+        ? { status: 200, body: { default_branch: "main", permissions: { push: false } } }
+        : happy(call),
   });
   result = await run();
-  assert.equal(result.status, 403, "G: failing to verify write access must be a 403");
-  assert.equal(result.body.needsWriteAccess, true, "G: the UI needs needsWriteAccess to offer reconnecting");
-  assert.match(result.body.error, /Could not verify GitHub write access/);
+  assert.equal(result.status, 403, "G: a read-only App installation must be rejected");
+  assert.match(result.body.error, /does not have verified write permission/i);
+  assert.equal(writeCalls().length, 0, "G: no OAuth fallback write is allowed");
 
   // H. The feature branch creation is rejected: no files are applied and the proposal stays retryable.
   setup({
@@ -297,7 +290,7 @@ async function main() {
   assert.doesNotMatch(result.body.error, /commit was created/i, "H: must not claim a commit landed");
   assert.equal(state.consumed, null, "H: the approval must stay valid for a retry");
 
-  console.log("GitHub commit flow checks passed: exact repository URLs, App-to-OAuth fallback, clear access errors, and retry-safe failures.");
+  console.log("GitHub commit flow checks passed: exact repository URLs, App-scoped access, clear access errors, and retry-safe failures.");
 }
 
 main().catch((error) => {
