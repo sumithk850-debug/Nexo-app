@@ -66,7 +66,7 @@ assert.match(quotaRoute, /usageReservationManagedExternally: true/);
 assert.match(quotaRoute, /providerActualTokens \+ nativeToolActualTokens/);
 assert.doesNotMatch(quotaRoute, /checkCoderTokenAvailability|estimateTokens|recordTokenUsage|consumeCraftV5Tokens/);
 
-const quotaMigration = readFileSync("supabase/migrations/20261213120000_unify_coder_and_craft_v5_token_quota.sql", "utf8");
+const quotaMigration = readFileSync("supabase/migrations/20261219062540_unify_coder_and_craft_v5_token_quota.sql", "utf8");
 assert.match(quotaMigration, /add column if not exists coder_tokens/);
 assert.match(quotaMigration, /add column if not exists reserved_coder_tokens/);
 assert.match(quotaMigration, /mode in \('low','medium','max','coder'\)/);
