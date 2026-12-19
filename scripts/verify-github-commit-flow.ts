@@ -193,7 +193,7 @@ async function main() {
   assert.ok(state.calls.every((c) => !c.url.endsWith("/")), "A: no GitHub URL may end with a trailing slash");
   assert.ok(state.calls.some((c) => c.method === "GET" && c.url === API), "A: the repository must be read at the exact repository URL");
 
-  // B. The App installation cannot see the repo (404) but the user's OAuth token can.
+  // B. An App installation denial must not widen access through OAuth.
   setup({
     installationId: "555",
     accessToken: OAUTH_TOKEN,
@@ -203,9 +203,10 @@ async function main() {
         : happy(call),
   });
   result = await run();
-  assert.equal(result.status, 200, `B: OAuth fallback should succeed, got ${result.status} ${JSON.stringify(result.body)}`);
-  const blobCall = state.calls.find((c) => c.method === "POST" && c.url === `${API}/git/blobs`);
-  assert.equal(blobCall?.token, OAUTH_TOKEN, "B: writes must use the verified OAuth credential");
+  assert.equal(result.status, 403, "B: App-scoped access denial must be rejected");
+  assert.match(result.body.error, /not included in the GitHub App installation/i);
+  assert.equal(state.calls.some((call) => call.method === "GET" && call.url === API && call.token === OAUTH_TOKEN), false);
+  assert.equal(writeCalls().length, 0, "B: no writes occur outside App installation scope");
 
   // C. Neither credential can see the repo: a clear 403, and nothing is written.
   setup({
