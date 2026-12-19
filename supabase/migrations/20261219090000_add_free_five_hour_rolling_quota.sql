@@ -18,6 +18,8 @@ create table if not exists public.kyvorix_free_ai_quota_state (
 alter table public.kyvorix_free_ai_quota_state enable row level security;
 revoke all on public.kyvorix_free_ai_quota_state from anon, authenticated;
 grant all on public.kyvorix_free_ai_quota_state to service_role;
+create unique index if not exists kyvorix_free_ai_quota_window_id_idx
+  on public.kyvorix_free_ai_quota_state(window_id);
 
 alter table public.kyvorix_ai_usage_reservations
   add column if not exists free_window_id uuid null;
@@ -76,7 +78,7 @@ begin
           else null
         end,
         updated_at=now()
-    where q.owner_key=new.owner_key and q.window_id=old.free_window_id;
+    where q.window_id=old.free_window_id;
   end if;
   return new;
 end;
@@ -176,22 +178,35 @@ as $$
 declare
   v_user_owner_key text := 'user:' || p_user_id::text;
   v_date date := (timezone('utc',now()))::date;
+  v_lock_date date;
   v_guest public.kyvorix_free_ai_quota_state%rowtype;
   v_user public.kyvorix_free_ai_quota_state%rowtype;
 begin
   if p_guest_owner_key is null or p_user_id is null or p_session_id is null or p_guest_owner_key not like 'guest:%' then
     raise exception 'Invalid guest Free quota claim';
   end if;
-  -- Match the daily ledger's owner/day lock before locking reservations, preventing
-  -- a guest-claim/finalization lock inversion while the trigger updates quota state.
+  -- Lock every day containing an active guest reservation before the quota state
+  -- and reservation rows, matching finalization's owner/day -> reservation -> state order.
+  for v_lock_date in
+    select distinct usage_date
+    from public.kyvorix_ai_usage_reservations
+    where owner_key=p_guest_owner_key and status='reserved'
+    union
+    select v_date
+    order by 1
+  loop
+    if p_guest_owner_key < v_user_owner_key then
+      perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_lock_date::text,0));
+      perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_lock_date::text,0));
+    else
+      perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_lock_date::text,0));
+      perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_lock_date::text,0));
+    end if;
+  end loop;
   if p_guest_owner_key < v_user_owner_key then
-    perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_date::text,0));
-    perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_date::text,0));
     perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':free-quota',0));
     perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':free-quota',0));
   else
-    perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':' || v_date::text,0));
-    perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':' || v_date::text,0));
     perform pg_advisory_xact_lock(hashtextextended(v_user_owner_key || ':free-quota',0));
     perform pg_advisory_xact_lock(hashtextextended(p_guest_owner_key || ':free-quota',0));
   end if;
