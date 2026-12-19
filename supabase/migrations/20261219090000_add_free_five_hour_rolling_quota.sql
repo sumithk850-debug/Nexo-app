@@ -26,7 +26,7 @@ insert into public.kyvorix_free_ai_quota_state(
 select
   d.owner_key,d.user_id,d.session_id,d.low_tokens,d.medium_tokens,
   coalesce(r.low_reserved,0),coalesce(r.medium_reserved,0),
-  case when d.low_tokens+d.medium_tokens+coalesce(r.low_reserved,0)+coalesce(r.medium_reserved,0) >= 500000
+  case when d.low_tokens+d.medium_tokens >= 500000
     then now()+interval '5 hours' else null end
 from public.kyvorix_daily_ai_usage d
 left join (
@@ -118,7 +118,7 @@ begin
   v_used := v_low + v_medium;
   v_reserved := v_low_reserved + v_medium_reserved;
   if v_used + v_reserved + p_reserved_tokens > p_daily_limit then
-    if v_used + v_reserved >= p_daily_limit and v_reset_at is null then
+    if v_used >= p_daily_limit and v_reserved = 0 and v_reset_at is null then
       v_reset_at := now() + interval '5 hours';
       update public.kyvorix_free_ai_quota_state q set reset_at=v_reset_at,updated_at=now() where q.owner_key=p_owner_key;
     end if;
@@ -137,8 +137,7 @@ begin
   update public.kyvorix_free_ai_quota_state q
   set reserved_low_tokens=q.reserved_low_tokens+case when p_mode='low' then p_reserved_tokens else 0 end,
       reserved_medium_tokens=q.reserved_medium_tokens+case when p_mode='medium' then p_reserved_tokens else 0 end,
-      reset_at=case when v_used+v_reserved+p_reserved_tokens >= p_daily_limit
-        then coalesce(q.reset_at,now()+interval '5 hours') else q.reset_at end,
+      reset_at=q.reset_at,
       user_id=coalesce(p_user_id,q.user_id),session_id=coalesce(p_session_id,q.session_id),updated_at=now()
   where q.owner_key=p_owner_key;
 
@@ -194,9 +193,11 @@ begin
       reserved_low_tokens=q.reserved_low_tokens+v_guest.reserved_low_tokens,
       reserved_medium_tokens=q.reserved_medium_tokens+v_guest.reserved_medium_tokens,
       reset_at=case
-        when q.low_tokens+q.medium_tokens+v_guest.low_tokens+v_guest.medium_tokens
-          +q.reserved_low_tokens+q.reserved_medium_tokens+v_guest.reserved_low_tokens+v_guest.reserved_medium_tokens >= 500000
-        then coalesce(least(q.reset_at,v_guest.reset_at),q.reset_at,v_guest.reset_at,now()+interval '5 hours')
+        when q.low_tokens+q.medium_tokens+v_guest.low_tokens+v_guest.medium_tokens >= 500000
+        then coalesce(greatest(
+          case when q.reset_at > now() then q.reset_at end,
+          case when v_guest.reset_at > now() then v_guest.reset_at end
+        ),now()+interval '5 hours')
         else null end,
       user_id=p_user_id,session_id=p_session_id,updated_at=now()
   where q.owner_key=v_user_owner_key;
