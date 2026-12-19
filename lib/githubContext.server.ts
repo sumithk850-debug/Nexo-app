@@ -210,6 +210,14 @@ export async function buildGithubContext(
     };
   }
 
+  if (connection.installation_id && credential.source !== "github-app") {
+    return {
+      connected: true, repoFullName, canWrite: null,
+      contextBlock: "\\n\\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
+      fetchedFilePaths: [],
+    };
+  }
+
   if (!repoFullName) {
     if (credential.source !== "github-app" || !connection.installation_id) {
       return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\\n\\nGitHub is connected. No repository is selected, so repository access is available through the linked GitHub account. The user can mention a repository name to target it, or choose one in Settings.`, fetchedFilePaths: [] };
@@ -240,13 +248,6 @@ export async function buildGithubContext(
     }
   }
 
-  if (connection.installation_id && credential.source !== "github-app") {
-    return {
-      connected: true, repoFullName, canWrite: null,
-      contextBlock: "\\n\\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
-      fetchedFilePaths: [],
-    };
-  }
   if (!repoFullName) {
     return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\\n\\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
   }
