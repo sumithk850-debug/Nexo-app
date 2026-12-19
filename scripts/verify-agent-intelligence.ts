@@ -8,8 +8,8 @@ import { getModelToolCapability } from "../lib/modelToolCapabilities";
 import { getToolExecutionPolicy } from "../lib/toolDocumentation";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function main() {
-  assert(FREE_DAILY_TOKEN_LIMIT === 120_000, "Low and Medium must share the 120,000-token daily Free allowance");
-  assert(CODER_DAILY_TOKEN_LIMIT === 15_000, "Coder Mode and Craft V5 must share the 15,000-token daily allowance");
+  assert(FREE_DAILY_TOKEN_LIMIT === 500_000, "Low and Medium must share the 500,000-token daily Free allowance (500 Credits)");
+  assert(CODER_DAILY_TOKEN_LIMIT === 120_000, "Coder Mode and Craft V5 must share the separate 120,000-token daily allowance (120 Credits)");
   assert(getMaxDailyTokenLimit("pro") === 100_000, "Pro Max daily quota must be 100,000 tokens");
   assert(getMaxDailyTokenLimit("ultra") === 250_000, "Ultra Max daily quota must be 250,000 tokens");
   assert(getMaxDailyTokenLimit("free") === 0, "Free accounts must not receive a Max quota");
