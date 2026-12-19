@@ -232,6 +232,17 @@ export async function buildGithubContext(
     }
   }
 
+  if (connection.installation_id && credential.source !== "github-app") {
+    return {
+      connected: true, repoFullName, canWrite: null,
+      contextBlock: "\\n\\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
+      fetchedFilePaths: [],
+    };
+  }
+  if (!repoFullName) {
+    return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\\n\\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
+  }
+
   // Verify effective push permission. Prefer the scoped GitHub App token,
   // but use the user's encrypted PAT/OAuth credential if the App is read-only.
   let canWrite: boolean | null = null;
