@@ -34,7 +34,7 @@ interface Props {
   onClose: () => void;
 }
 
-const number = (value: number) => new Intl.NumberFormat("en-US").format(Math.max(0, value));
+const number = (value: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(Math.max(0, value));
 const percent = (used: number, limit: number) => limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
 const duration = (seconds: number) => {
   const value = Math.max(0, Math.floor(seconds));
@@ -53,7 +53,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState("free");
   const [maxDailyLimit, setMaxDailyLimit] = useState(0);
-  const [coderDailyLimit, setCoderDailyLimit] = useState(15_000);
+  const [coderDailyLimit, setCoderDailyLimit] = useState(120);
   const [now, setNow] = useState(Date.now());
 
   const fetchUsage = useCallback(async () => {
@@ -70,8 +70,8 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
         const data = await usageRes.json();
         setUsage(data.usage ?? null);
         setPlan(typeof data.plan === "string" && data.plan ? data.plan.toLowerCase() : "free");
-        setMaxDailyLimit(Number(data.limits?.maxDailyTokens ?? 0));
-        setCoderDailyLimit(Number(data.limits?.coderDailyTokens ?? 15_000));
+        setMaxDailyLimit(Number(data.limits?.maxDailyCredits ?? 0));
+        setCoderDailyLimit(Number(data.limits?.coderDailyCredits ?? 120));
         setActivity(data.legacyActivity ?? { messageCount: 0, coderCount: 0, coderPausedUntil: null });
       }
       if (voiceRes.ok) {
@@ -100,7 +100,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
 
   const used = usage?.used ?? 0;
   const reserved = usage?.reserved ?? 0;
-  const limit = usage?.limit ?? 120_000;
+  const limit = usage?.limit ?? 500;
   const pct = percent(used + reserved, limit);
   const resetAt = usage?.resetAt ? new Date(usage.resetAt) : null;
   const resetSeconds = resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now) / 1000)) : 0;
@@ -131,8 +131,8 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-slate-300">AI Daily Usage</p>
-                <p className="mt-1 text-2xl font-bold tracking-tight text-white">{number(used)} <span className="text-xs font-medium text-slate-400">/ {number(limit)} tokens</span></p>
-                <p className="mt-1 text-[11px] text-slate-400">{number(usage?.remaining ?? limit)} tokens remaining</p>
+                <p className="mt-1 text-2xl font-bold tracking-tight text-white">{number(used)} <span className="text-xs font-medium text-slate-400">/ {number(limit)} Credits</span></p>
+                <p className="mt-1 text-[11px] text-slate-400">{number(usage?.remaining ?? limit)} Credits remaining</p>
               </div>
               <div className="rounded-xl border border-cyan-300/15 bg-cyan-300/10 px-3 py-2 text-right">
                 <p className="text-lg font-bold text-cyan-200">{pct}%</p>
@@ -140,10 +140,10 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               </div>
             </div>
             <div className="mt-4"><Progress value={pct} /></div>
-            {reserved > 0 && <p className="mt-2 text-[10px] text-slate-400">{number(reserved)} tokens currently reserved for active requests.</p>}
+            {reserved > 0 && <p className="mt-2 text-[10px] text-slate-400">{number(reserved)} Credits currently reserved for active requests.</p>}
             <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
               <span className="flex items-center gap-1"><Clock3 className="h-3 w-3" /> Resets in {String(Math.floor(resetSeconds / 3600)).padStart(2, "0")}:{String(Math.floor((resetSeconds % 3600) / 60)).padStart(2, "0")}:{String(resetSeconds % 60).padStart(2, "0")} UTC</span>
-              <span>Shared Free allowance</span>
+              <span>Shared Free Credits</span>
             </div>
           </section>
 
@@ -157,7 +157,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">120,000 shared tokens</span></div>
+            <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">500 shared Credits</span></div>
             {[{ name: "Low", value: (usage?.low ?? 0) + (usage?.lowReserved ?? 0), color: "cyan" as const }, { name: "Medium", value: (usage?.medium ?? 0) + (usage?.mediumReserved ?? 0), color: "violet" as const }].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
                 <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}{(mode.name === "Low" ? usage?.lowReserved : usage?.mediumReserved) ? ` (${number(mode.name === "Low" ? usage?.lowReserved ?? 0 : usage?.mediumReserved ?? 0)} reserved)` : ""}</span></div>
@@ -166,11 +166,11 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             ))}
             <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[11px]">
               <span className="font-medium text-slate-200">Max <span className="text-[9px] text-slate-500">(Pro / Ultra)</span></span>
-              <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} tokens${maxReserved > 0 ? ` · ${number(maxReserved)} reserved` : ""}` : "Upgrade required"}</span>
+              <span className="tabular-nums text-slate-400">{maxDailyLimit > 0 ? `${number(maxUsed)} / ${number(maxDailyLimit)} Credits${maxReserved > 0 ? ` · ${number(maxReserved)} reserved` : ""}` : "Upgrade required"}</span>
             </div>
             {maxDailyLimit > 0 && <>
               <div className="mt-2"><Progress value={percent(maxUsed + maxReserved, maxDailyLimit)} tone="blue" /></div>
-              <p className="mt-1 text-[10px] text-slate-500">{number(maxRemaining)} Max tokens remaining today.</p>
+              <p className="mt-1 text-[10px] text-slate-500">{number(maxRemaining)} Max Credits remaining today.</p>
             </>}
           </section>
 
@@ -184,7 +184,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             <section className="rounded-2xl border border-blue-400/15 bg-blue-400/[0.06] p-3.5">
               <div className="flex items-center gap-2 text-blue-200"><Code2 className="h-4 w-4" /><span className="text-xs font-semibold">Coder + Craft V5</span></div>
               <p className="mt-2 text-lg font-bold text-white">{number((usage?.coder ?? 0) + (usage?.coderReserved ?? 0))}</p>
-              <p className="text-[10px] text-slate-400">{number(usage?.coderRemaining ?? coderDailyLimit)} / {number(coderDailyLimit)} tokens remaining</p>
+              <p className="text-[10px] text-slate-400">{number(usage?.coderRemaining ?? coderDailyLimit)} / {number(coderDailyLimit)} Credits remaining</p>
               <div className="mt-3"><Progress value={percent((usage?.coder ?? 0) + (usage?.coderReserved ?? 0), coderDailyLimit)} tone="blue" /></div>
             </section>
           </div>
@@ -196,7 +196,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               <div className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-rose-300" /><div><p className="text-lg font-bold text-white">{number(activity.coderCount)}</p><p className="text-[10px] text-slate-400">Coder actions</p></div></div>
             </div>
           </section>
-          <p className="text-center text-[10px] text-slate-500">AI usage is recorded from provider-reported token totals. Low + Medium share 120,000 tokens; Coder + Craft V5 share a separate 15,000-token daily allowance. Voice usage is separate.</p>
+          <p className="text-center text-[10px] text-slate-500">AI usage is measured from provider-reported usage and displayed in Credits. Low + Medium share 500 Credits; Coder + Craft V5 share a separate 120 Credits daily allowance. Voice usage is separate.</p>
         </div>
       </section>
     </div>
