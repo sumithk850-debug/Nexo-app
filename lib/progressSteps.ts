@@ -12,7 +12,7 @@ export type ProgressStepStatus = "running" | "done" | "failed" | "waiting";
 export type BackgroundExecutionStatus = "running" | "completed" | "failed" | "stopped" | "quota_paused";
 export type QuotaPauseMode = "coder" | "low" | "medium" | "max" | "rate";
 export interface QuotaPauseInfo {
-  resetAt: string;
+  resetAt: string | null;
   mode?: QuotaPauseMode;
   checkpointId?: string;
   cycle?: number;
@@ -276,16 +276,16 @@ const QUOTA_PAUSE_MODES = new Set<QuotaPauseMode>(["coder", "low", "medium", "ma
 function cleanQuotaPause(raw: unknown): QuotaPauseInfo | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
-  if (typeof obj.resetAt !== "string") return undefined;
-  const parsedDate = Date.parse(obj.resetAt);
-  if (!Number.isFinite(parsedDate)) return undefined;
+  if (obj.resetAt !== null && typeof obj.resetAt !== "string") return undefined;
+  const parsedDate = typeof obj.resetAt === "string" ? Date.parse(obj.resetAt) : null;
+  if (parsedDate !== null && !Number.isFinite(parsedDate)) return undefined;
   const mode = typeof obj.mode === "string" && QUOTA_PAUSE_MODES.has(obj.mode as QuotaPauseMode) ? (obj.mode as QuotaPauseMode) : undefined;
   const checkpointId = typeof obj.checkpointId === "string" && /^[a-zA-Z0-9_-]{4,80}$/.test(obj.checkpointId) ? obj.checkpointId : undefined;
   const cycle = typeof obj.cycle === "number" && Number.isInteger(obj.cycle) && obj.cycle >= 0 && obj.cycle <= 20 ? obj.cycle : undefined;
   const progressHash = typeof obj.progressHash === "string" && /^[a-zA-Z0-9_-]{4,120}$/.test(obj.progressHash) ? obj.progressHash : undefined;
   const hasPartialOutput = typeof obj.hasPartialOutput === "boolean" ? obj.hasPartialOutput : undefined;
   return {
-    resetAt: new Date(parsedDate).toISOString(),
+    resetAt: parsedDate === null ? null : new Date(parsedDate).toISOString(),
     ...(mode ? { mode } : {}),
     ...(checkpointId ? { checkpointId } : {}),
     ...(cycle !== undefined ? { cycle } : {}),
