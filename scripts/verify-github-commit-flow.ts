@@ -109,7 +109,7 @@ function happy(call: Call): Result {
     return { status: 201, body: { token: INSTALL_TOKEN, expires_at: "2099-01-01T00:00:00Z" } };
   }
   if (method === "GET" && url === API) {
-    return { status: 200, body: { default_branch: "main", permissions: { push: true } } };
+    return { status: 200, body: { id: 123, default_branch: "main", permissions: { push: true } } };
   }
   if (method === "GET" && url === `${API}/git/ref/heads/main`) return { status: 200, body: { object: { sha: "base1" } } };
   if (method === "GET" && url === `${API}/git/commits/base1`) return { status: 200, body: { tree: { sha: "tree1" } } };
