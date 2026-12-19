@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { strict as assert } from "node:assert";
 import { normalizeProviderUsage, requireProviderUsage } from "../lib/tokenAccounting";
+import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT, TOKENS_PER_CREDIT, tokensToCredits } from "../lib/intelligenceQuota";
 
 const groq = normalizeProviderUsage({ usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 } }, "groq");
 assert.deepEqual(groq, { promptTokens: 120, completionTokens: 30, totalTokens: 150, source: "provider" });
@@ -49,8 +50,17 @@ console.log("Provider token accounting and lifecycle source checks passed.");
 
 // Free quota and shared Coder/Craft V5 accounting regression checks.
 const quotaConfig = readFileSync("lib/intelligenceQuota.ts", "utf8");
-assert.match(quotaConfig, /FREE_DAILY_TOKEN_LIMIT = 120_000/);
-assert.match(quotaConfig, /CODER_DAILY_TOKEN_LIMIT = 15_000/);
+assert.match(quotaConfig, /FREE_DAILY_TOKEN_LIMIT = 500_000/);
+assert.match(quotaConfig, /CODER_DAILY_TOKEN_LIMIT = 120_000/);
+assert.equal(TOKENS_PER_CREDIT, 1_000);
+assert.equal(FREE_DAILY_TOKEN_LIMIT, 500_000);
+assert.equal(CODER_DAILY_TOKEN_LIMIT, 120_000);
+assert.equal(tokensToCredits(1), 0.001);
+assert.equal(tokensToCredits(999), 0.999);
+assert.equal(tokensToCredits(1_000), 1);
+assert.equal(tokensToCredits(500_000), 500);
+assert.equal(tokensToCredits(120_000), 120);
+assert.equal(tokensToCredits(-10), 0);
 
 const unifiedUsage = readFileSync("lib/unifiedUsage.server.ts", "utf8");
 assert.match(unifiedUsage, /"low" \| "medium" \| "max" \| "coder"/);
@@ -76,7 +86,8 @@ assert.match(quotaMigration, /p_mode='coder'/);
 assert.match(quotaMigration, /v_reservation\.mode='coder'/);
 
 const usagePanel = readFileSync("components/RateLimitationPanel.tsx", "utf8");
-assert.match(usagePanel, /120,000 shared tokens/);
+assert.match(usagePanel, /500 shared Credits/);
+assert.doesNotMatch(usagePanel, /tokens/);
 assert.match(usagePanel, /Coder \+ Craft V5/);
 assert.match(usagePanel, /coderRemaining/);
 assert.doesNotMatch(usagePanel, /1,000/);
@@ -85,11 +96,13 @@ const craftTrialServer = readFileSync("lib/craftV5Trial.server.ts", "utf8");
 assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens|getCraftV5TokenWindow/);
 const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
 assert.match(craftTrialRoute, /usage\.coderRemaining/);
+assert.match(craftTrialRoute, /creditsWindow/);
+assert.doesNotMatch(craftTrialRoute, /tokensUsed|remainingTokens/);
 // Coder quota exhaustion must display the server's current allowance message and reset time,
 // never the retired 3,000-token Craft V5 message or legacy pausedUntil field.
 const chatPage = readFileSync("app/page.tsx", "utf8");
 const coderLimitHandler = chatPage.slice(chatPage.indexOf('errData?.error === "coder_token_limit_reached"'), chatPage.indexOf("const limitMessage", chatPage.indexOf('errData?.error === "coder_token_limit_reached"')));
 assert.match(coderLimitHandler, /errData\?\.message/);
 assert.match(coderLimitHandler, /errData\?\.resetAt/);
-assert.match(coderLimitHandler, /setCraftV5TokenWindow\(\{ remainingTokens, resetAt \}\)/);
+assert.match(coderLimitHandler, /setCraftV5TokenWindow\(\{ remainingCredits, resetAt \}\)/);
 assert.doesNotMatch(coderLimitHandler, /3,000|pausedUntil/);
