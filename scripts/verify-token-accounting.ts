@@ -133,8 +133,8 @@ assert.match(rollingQuotaMigration, /d\.usage_date=\(timezone\('utc',now\(\)\)\)
 assert.match(rollingQuotaMigration, /p_mode not in \('low','medium'\)/);
 assert.match(rollingQuotaMigration, /p_daily_limit/);
 assert.match(rollingQuotaMigration, /create unique index if not exists kyvorix_free_ai_quota_window_id_idx/);
-assert.match(rollingQuotaMigration, /for v_lock_date in[\\s\\S]*?pg_advisory_xact_lock[\\s\\S]*?select \* into v_guest/i);
-assert.doesNotMatch(rollingQuotaMigration, /create or replace function public\\.kyvorix_reserve_ai_tokens/);
+assert.match(rollingQuotaMigration, /for v_lock_date in[\s\S]*?pg_advisory_xact_lock[\s\S]*?select \* into v_guest/i);
+assert.doesNotMatch(rollingQuotaMigration, /create or replace function public\.kyvorix_reserve_ai_tokens/);
 assert.match(quotaRoute, /freeQuotaPending/);
 assert.match(quotaRoute, /five-hour cooldown has started/);
 assert.match(chatPage, /freeQuotaPending/);
