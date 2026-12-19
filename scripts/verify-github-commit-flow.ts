@@ -239,10 +239,8 @@ async function main() {
   });
   result = await run();
   assert.equal(result.status, 403, "D: a denied repository read must be a 403");
-  assert.equal(result.body.needsWriteAccess, true);
-  assert.match(result.body.error, /could not find or access the selected repository/i);
-  assert.match(result.body.error, /HTTP 404/);
-  assert.doesNotMatch(result.body.error, /^Could not read the selected repository: Not Found$/);
+  assert.match(result.body.error, /Could not read the proposed repository/);
+  assert.equal(writeCalls().length, 0, "D: no repository mutation occurs after a denied read");
 
   // E. The installation token exchange fails: the shared resolver falls back to OAuth.
   setup({
