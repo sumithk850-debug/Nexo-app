@@ -16,7 +16,9 @@ export interface CreditsUsageSnapshot {
   max: number;
   maxReserved: number;
   maxLimit: number;
-  resetAt: string;
+  resetAt: string | null;
+  coderResetAt?: string;
+  maxResetAt?: string;
 }
 
 export type ActiveQuotaPool = "free" | "coder" | "max";
@@ -29,7 +31,7 @@ export interface PoolQuotaState {
   remaining: number;
   percent: number;
   exhausted: boolean;
-  resetAt: string;
+  resetAt: string | null;
 }
 
 export interface QuotaLockOverride {
@@ -110,7 +112,7 @@ function buildPoolState(
     remaining,
     percent: exhausted ? 100 : percent,
     exhausted,
-    resetAt: activeOverride?.resetAt ?? usage.resetAt,
+    resetAt: activeOverride?.resetAt ?? (pool === "coder" ? usage.coderResetAt ?? usage.resetAt : pool === "max" ? usage.maxResetAt ?? usage.resetAt : usage.resetAt),
   };
 }
 
@@ -158,7 +160,7 @@ export function useQuotaStatus({
   }, [refresh, selectedModel, isCoderMode, isStreaming]);
 
   useEffect(() => {
-    const resetAt = lockOverride?.resetAt ?? usage?.resetAt;
+    const resetAt = lockOverride?.resetAt ?? (activePoolKey === "coder" ? usage?.coderResetAt : activePoolKey === "max" ? usage?.maxResetAt : usage?.resetAt);
     if (!resetAt) return;
     const interval = window.setInterval(() => {
       const current = Date.now();
@@ -169,7 +171,7 @@ export function useQuotaStatus({
       }
     }, 30_000);
     return () => window.clearInterval(interval);
-  }, [lockOverride?.resetAt, usage?.resetAt, refresh]);
+  }, [lockOverride?.resetAt, usage?.resetAt, usage?.coderResetAt, usage?.maxResetAt, activePoolKey, refresh]);
 
   const activePoolKey = resolveActivePool(selectedModel, isCoderMode);
 
