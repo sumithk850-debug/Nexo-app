@@ -57,7 +57,7 @@ export function UsageWarningBanner({ activePool, usage, nowMs }: Props) {
       <span className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap text-[10px] text-amber-100/80">
         <Clock3 className="h-3 w-3" aria-hidden="true" />
         <span>
-          {resetLabel}
+          {resetIso ? resetLabel : "5-hour reset after exhaustion"}
           {countdown ? ` · ${countdown}` : ""}
         </span>
       </span>
