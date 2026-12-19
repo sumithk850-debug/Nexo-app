@@ -31,15 +31,31 @@ function requestSignal(parent?: AbortSignal, timeoutMs = 18_000): { signal: Abor
 async function githubCredential(userId: string) {
   const { data, error } = await getSupabaseAdmin().from("github_connections")
     .select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle();
-  if (error || !data?.selected_repo || !(data.installation_id || data.access_token)) {
-    throw new Error("GitHub is not connected to a selected repository.");
+  if (error || !data || !(data.installation_id || data.access_token)) {
+    throw new Error("GitHub is not connected. Connect the GitHub App installation to enable repository access.");
   }
-  const credential = await resolveGithubConnectionCredential({
-    installationId: data.installation_id,
-    encryptedOAuthToken: data.access_token,
-  });
-  if (!credential) throw new Error("GitHub needs to be reconnected before MCP tools can be used.");
-  return { repository: data.selected_repo, token: credential.token };
+
+  if (data.installation_id) {
+    const installation = await resolveGithubConnectionCredential({ installationId: data.installation_id });
+    if (!installation || installation.source !== "github-app") {
+      throw new Error("The GitHub App installation is unavailable. Reconnect the App before using GitHub tools.");
+    }
+    if (!data.selected_repo) return { repository: null as string | null, token: installation.token };
+
+    const response = await fetch("https://api.github.com/repos/" + data.selected_repo, {
+      headers: { Authorization: "Bearer " + installation.token, Accept: "application/vnd.github+json" },
+      cache: "no-store", signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("The selected repository is not included in the GitHub App installation.");
+    const repository = await response.json() as { id?: number };
+    if (!Number.isSafeInteger(repository.id)) throw new Error("GitHub did not return a valid selected repository id.");
+    const scoped = await (await import("@/lib/githubApp.server")).createInstallationAccessToken(data.installation_id, [repository.id as number]);
+    return { repository: data.selected_repo as string, token: scoped.token };
+  }
+
+  const legacy = await resolveGithubConnectionCredential({ encryptedOAuthToken: data.access_token });
+  if (!legacy) throw new Error("GitHub needs to be reconnected before MCP tools can be used.");
+  return { repository: data.selected_repo ?? null, token: legacy.token };
 }
 
 async function withClient<T>(
