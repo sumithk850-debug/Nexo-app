@@ -2,7 +2,7 @@ import type { NexoModelId } from "./models";
 import type { ArtifactDescriptor } from "./artifactTypes";
 import type { PresentationDescriptor } from "./presentationTypes";
 import type { ActionEvent } from "./actionEngine";
-import type { MessageProgress, ProgressLanguage } from "./progressSteps";
+import type { MessageProgress, ProgressLanguage, QuotaPauseInfo } from "./progressSteps";
 
 /** Live state of the web search card shown inside an assistant reply. */
 export interface WebResearchCardState {
@@ -35,7 +35,9 @@ export interface ChatMessage {
   /** True when this message was loaded from / saved to the database. */
   persisted?: boolean;
   /** Local-only recovery state for a streamed assistant response. */
-  generationState?: "stopped" | "failed";
+  generationState?: "stopped" | "failed" | "quota_paused";
+  /** Saved checkpoint metadata when paused due to daily AI quota exhaustion. */
+  quotaPause?: QuotaPauseInfo;
   /** Local artifact card payload returned by the first-party artifact route. */
   artifact?: ArtifactDescriptor | PresentationDescriptor;
   /** Verified lifecycle events emitted by server-side tool adapters. */

@@ -2,6 +2,8 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { createMissionWorkerSignature } from "@/lib/missionWorkerAuth";
+import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { resolveGithubOAuthToken } from "@/lib/githubOAuth.server";
 
 export type WatcherType =
   | "ci_failure_autofix"
@@ -192,4 +194,116 @@ export function buildWatcherPrompt(input: {
         ].join("\n\n"),
       };
   }
+}
+
+const REPO_NAME_PATTERN = /^[a-zA-Z0-9._-]{1,100}\/[a-zA-Z0-9._-]{1,100}$/;
+
+/**
+ * Confirms that the authenticated user actually has access to `owner/repo`
+ * via their GitHub App installation or OAuth connection before allowing a
+ * watcher to subscribe to repository events.
+ */
+export async function verifyUserRepositoryAccess(
+  userId: string,
+  repoFullName: string
+): Promise<{ ok: true; canonicalRepo: string; hasGithubApp: boolean } | { ok: false; status: number; error: string }> {
+  const cleanRepo = repoFullName.trim();
+  if (!REPO_NAME_PATTERN.test(cleanRepo)) {
+    return { ok: false, status: 400, error: "Provide a valid owner/repo repository name." };
+  }
+  const admin = getSupabaseAdmin();
+  const { data: conn, error } = await admin
+    .from("github_connections")
+    .select("access_token, selected_repo, installation_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !conn) {
+    return { ok: false, status: 403, error: "Connect your GitHub account before enabling repository watchers." };
+  }
+  const hasGithubApp = Boolean(conn.installation_id);
+  const credential = await resolveGithubConnectionCredential({
+    installationId: conn.installation_id,
+    encryptedOAuthToken: conn.access_token,
+  }).catch(() => null);
+  const tokensToTry: string[] = [];
+  if (credential?.token) tokensToTry.push(credential.token);
+  const oauthToken = resolveGithubOAuthToken(conn.access_token);
+  if (oauthToken && !tokensToTry.includes(oauthToken)) tokensToTry.push(oauthToken);
+  if (tokensToTry.length === 0) {
+    return { ok: false, status: 403, error: "Your GitHub connection needs to be reconnected before enabling watchers." };
+  }
+  const [owner, repo] = cleanRepo.split("/");
+  const checkUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  let sawNetworkError = false;
+  for (const token of tokensToTry) {
+    try {
+      const resp = await fetch(checkUrl, {
+        headers: githubApiHeaders(token),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (resp.ok) {
+        const meta = (await resp.json().catch(() => null)) as { full_name?: string; permissions?: { push?: boolean; admin?: boolean; pull?: boolean } } | null;
+        const canonicalRepo = typeof meta?.full_name === "string" && REPO_NAME_PATTERN.test(meta.full_name)
+          ? meta.full_name
+          : cleanRepo;
+        // Require push/admin access on the repo (or an installed app grant) so a user
+        // cannot subscribe to unrelated public repositories to receive webhook payloads.
+        const isInstalledApp = credential?.source === "github-app" && token === credential.token;
+        const hasWriteOrAdmin = Boolean(meta?.permissions?.push || meta?.permissions?.admin);
+        if (isInstalledApp || hasWriteOrAdmin) {
+          return { ok: true, canonicalRepo, hasGithubApp };
+        }
+      }
+    } catch {
+      sawNetworkError = true;
+    }
+  }
+  if (sawNetworkError) {
+    return { ok: false, status: 503, error: "Could not verify repository access with GitHub right now. Please try again." };
+  }
+  return {
+    ok: false,
+    status: 403,
+    error: "You can only enable watchers on repositories connected with write/app access in your GitHub account.",
+  };
+}
+
+/**
+ * Pauses all watchers belonging to a GitHub App installation when the app is
+ * uninstalled or suspended, preventing stale "Active" states.
+ */
+export async function deactivateWatchersForInstallation(
+  installationId: string,
+  clearInstallation: boolean
+): Promise<number> {
+  if (!/^\d+$/.test(installationId)) return 0;
+  const admin = getSupabaseAdmin();
+  const { data: conns, error } = await admin
+    .from("github_connections")
+    .select("user_id")
+    .eq("installation_id", installationId);
+  if (error || !conns?.length) return 0;
+  const userIds = conns.map((row) => String(row.user_id)).filter(Boolean);
+  if (!userIds.length) return 0;
+  const now = new Date().toISOString();
+  await admin
+    .from("agent_watchers")
+    .update({
+      enabled: false,
+      last_status: "ignored",
+      last_summary: clearInstallation
+        ? "Paused automatically: GitHub App was uninstalled."
+        : "Paused automatically: GitHub App installation was suspended.",
+      updated_at: now,
+    })
+    .in("user_id", userIds)
+    .eq("enabled", true);
+  if (clearInstallation) {
+    await admin
+      .from("github_connections")
+      .update({ installation_id: null })
+      .eq("installation_id", installationId);
+  }
+  return userIds.length;
 }

@@ -226,6 +226,23 @@ export function MessageBubble({
   const model = message.modelId ? getPublicModel(message.modelId) : undefined;
   const attachments = message.imageAttachments ?? (message.imageAttachment ? [message.imageAttachment] : []);
   const [copied, setCopied] = useState(false);
+  const [quotaNow, setQuotaNow] = useState(() => Date.now());
+  const quotaResetAtMs = message.generationState === "quota_paused" && message.quotaPause?.resetAt
+    ? Date.parse(message.quotaPause.resetAt)
+    : NaN;
+  const quotaIsReady = message.generationState === "quota_paused"
+    ? (!Number.isFinite(quotaResetAtMs) || quotaNow >= quotaResetAtMs)
+    : false;
+  useEffect(() => {
+    if (message.generationState !== "quota_paused" || !Number.isFinite(quotaResetAtMs)) return;
+    const remainingMs = quotaResetAtMs - Date.now();
+    if (remainingMs <= 0) {
+      setQuotaNow(Date.now());
+      return;
+    }
+    const timer = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(remainingMs + 500, 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [message.generationState, quotaResetAtMs]);
   const [feedback, setFeedback] = useState<"up" | "down" | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -637,19 +654,47 @@ export function MessageBubble({
 
         {isLast && message.generationState && !isStreaming && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold ${message.generationState === "stopped" ? "border-amber-400/30 bg-amber-400/10 text-amber-300" : "border-rose-400/30 bg-rose-400/10 text-rose-300"}`}>
-              <Square className="h-2.5 w-2.5 fill-current" />
-              {message.generationState === "stopped" ? "Stopped" : "Connection interrupted"}
-            </span>
-            {onRetry && (
-              <button onClick={() => onRetry(message.id)} className="inline-flex items-center gap-1 rounded-full border border-edge bg-panel px-2 py-1 text-[10px] font-bold text-ink-muted transition hover:border-cyan/40 hover:text-cyan" aria-label="Retry response">
-                <RotateCw className="h-3 w-3" /> Retry
-              </button>
-            )}
-            {message.generationState === "stopped" && onContinue && (
-              <button onClick={() => onContinue(message.id)} className="inline-flex items-center gap-1 rounded-full border border-edge bg-panel px-2 py-1 text-[10px] font-bold text-ink-muted transition hover:border-cyan/40 hover:text-cyan" aria-label="Continue response">
-                <Play className="h-3 w-3 fill-current" /> Continue
-              </button>
+            {message.generationState === "quota_paused" ? (
+              <>
+                <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+                  quotaIsReady
+                    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                    : "border-amber-400/30 bg-amber-400/10 text-amber-300"
+                }`}>
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  {quotaIsReady ? "Limit reset · Ready to continue" : "Checkpoint saved · Limit reached"}
+                </span>
+                {onContinue && (
+                  <button
+                    onClick={() => onContinue(message.id)}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[10px] font-bold transition ${
+                      quotaIsReady
+                        ? "bg-cyan text-void hover:brightness-110"
+                        : "border border-edge bg-panel text-ink-muted hover:border-cyan/40 hover:text-cyan"
+                    }`}
+                    aria-label="Continue from saved checkpoint"
+                  >
+                    <Play className="h-3 w-3 fill-current" /> {quotaIsReady ? "Continue" : "Check & Continue"}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold ${message.generationState === "stopped" ? "border-amber-400/30 bg-amber-400/10 text-amber-300" : "border-rose-400/30 bg-rose-400/10 text-rose-300"}`}>
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  {message.generationState === "stopped" ? "Stopped" : "Connection interrupted"}
+                </span>
+                {onRetry && (
+                  <button onClick={() => onRetry(message.id)} className="inline-flex items-center gap-1 rounded-full border border-edge bg-panel px-2 py-1 text-[10px] font-bold text-ink-muted transition hover:border-cyan/40 hover:text-cyan" aria-label="Retry response">
+                    <RotateCw className="h-3 w-3" /> Retry
+                  </button>
+                )}
+                {message.generationState === "stopped" && onContinue && (
+                  <button onClick={() => onContinue(message.id)} className="inline-flex items-center gap-1 rounded-full border border-edge bg-panel px-2 py-1 text-[10px] font-bold text-ink-muted transition hover:border-cyan/40 hover:text-cyan" aria-label="Continue response">
+                    <Play className="h-3 w-3 fill-current" /> Continue
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}

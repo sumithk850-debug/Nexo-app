@@ -82,6 +82,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   if (body.action === "steer" || body.action === "follow_up") return queueSteering(auth.user.id, id, body.action, body.message);
   if (body.action === "decide") return resolveMissionDecision(auth.user.id, id, body.optionLabel ?? body.message, req.url);
+  if (body.action === "resume_quota") return resumeQuotaPausedMission(auth.user.id, id, req.url);
   if (body.action !== "cancel") return jsonError("Unsupported mission action.", 400);
 
   try {
@@ -211,5 +212,32 @@ async function resolveMissionDecision(userId: string, missionId: string, rawChoi
   } catch (error) {
     console.error("[missions:decide]", error instanceof Error ? error.message : "unknown error");
     return jsonError("Mission decision service is unavailable.", 503);
+  }
+}
+
+async function resumeQuotaPausedMission(userId: string, missionId: string, originUrl?: string) {
+  try {
+    const admin = getSupabaseAdmin();
+    const { data: resumed, error } = await admin
+      .from("mission_jobs")
+      .update({
+        status: "queued",
+        next_run_at: new Date().toISOString(),
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", missionId)
+      .eq("user_id", userId)
+      .eq("status", "waiting_for_quota")
+      .eq("cancel_requested", false)
+      .select("id,status")
+      .maybeSingle();
+    if (error) return jsonError("Could not resume this mission right now.", 503);
+    if (!resumed) return jsonError("This mission is not waiting for quota recovery.", 409);
+    await triggerMissionWorkerBestEffort(originUrl);
+    return NextResponse.json({ ok: true, status: resumed.status }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("[missions:resume-quota]", error instanceof Error ? error.message : "unknown error");
+    return jsonError("Mission service is unavailable.", 503);
   }
 }

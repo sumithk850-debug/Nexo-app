@@ -9,7 +9,16 @@
 
 export type ProgressLanguage = "si" | "en";
 export type ProgressStepStatus = "running" | "done" | "failed" | "waiting";
-export type BackgroundExecutionStatus = "running" | "completed" | "failed" | "stopped";
+export type BackgroundExecutionStatus = "running" | "completed" | "failed" | "stopped" | "quota_paused";
+export type QuotaPauseMode = "coder" | "low" | "medium" | "max" | "rate";
+export interface QuotaPauseInfo {
+  resetAt: string;
+  mode?: QuotaPauseMode;
+  checkpointId?: string;
+  cycle?: number;
+  progressHash?: string;
+  hasPartialOutput?: boolean;
+}
 export type ProgressStepKey =
   | "send"
   | "plan"
@@ -59,6 +68,7 @@ export interface ProgressSnapshot {
   backgroundStatus?: BackgroundExecutionStatus;
   /** Live parallel sub-agent run identifier used for mid-flight worker steering. */
   subAgentRunId?: string;
+  quotaPause?: QuotaPauseInfo;
 }
 
 /** Per-message progress held in browser state (steps from every request of the reply). */
@@ -71,6 +81,7 @@ export interface MessageProgress {
   thoughtSummary?: string;
   backgroundStatus?: BackgroundExecutionStatus;
   subAgentRunId?: string;
+  quotaPause?: QuotaPauseInfo;
 }
 
 const FIXED_LABELS: Record<Exclude<ProgressStepKey, "tool">, Record<ProgressLanguage, string>> = {
@@ -260,7 +271,28 @@ export const PROGRESS_MARKER_CLOSE = "</kyvorix-progress>";
 const MAX_STEPS = 48;
 const MAX_HEADLINE_CHARS = 140;
 const STATUSES = new Set<string>(["running", "done", "failed", "waiting"]);
-const BACKGROUND_STATUSES = new Set<BackgroundExecutionStatus>(["running", "completed", "failed", "stopped"]);
+const BACKGROUND_STATUSES = new Set<BackgroundExecutionStatus>(["running", "completed", "failed", "stopped", "quota_paused"]);
+const QUOTA_PAUSE_MODES = new Set<QuotaPauseMode>(["coder", "low", "medium", "max", "rate"]);
+function cleanQuotaPause(raw: unknown): QuotaPauseInfo | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.resetAt !== "string") return undefined;
+  const parsedDate = Date.parse(obj.resetAt);
+  if (!Number.isFinite(parsedDate)) return undefined;
+  const mode = typeof obj.mode === "string" && QUOTA_PAUSE_MODES.has(obj.mode as QuotaPauseMode) ? (obj.mode as QuotaPauseMode) : undefined;
+  const checkpointId = typeof obj.checkpointId === "string" && /^[a-zA-Z0-9_-]{4,80}$/.test(obj.checkpointId) ? obj.checkpointId : undefined;
+  const cycle = typeof obj.cycle === "number" && Number.isInteger(obj.cycle) && obj.cycle >= 0 && obj.cycle <= 20 ? obj.cycle : undefined;
+  const progressHash = typeof obj.progressHash === "string" && /^[a-zA-Z0-9_-]{4,120}$/.test(obj.progressHash) ? obj.progressHash : undefined;
+  const hasPartialOutput = typeof obj.hasPartialOutput === "boolean" ? obj.hasPartialOutput : undefined;
+  return {
+    resetAt: new Date(parsedDate).toISOString(),
+    ...(mode ? { mode } : {}),
+    ...(checkpointId ? { checkpointId } : {}),
+    ...(cycle !== undefined ? { cycle } : {}),
+    ...(progressHash ? { progressHash } : {}),
+    ...(hasPartialOutput !== undefined ? { hasPartialOutput } : {}),
+  };
+}
 const KEYS = new Set<string>([
   "send", "plan", "read", "continue", "research", "links", "images", "preview", "github",
   "context", "wikipedia", "news", "tools", "tool", "subagent", "connect", "answer",
@@ -276,6 +308,7 @@ export function createProgressMarker(snapshot: ProgressSnapshot): string {
     ...(snapshot.toolEvents?.length ? { toolEvents: snapshot.toolEvents.slice(-30) } : {}),
     ...(snapshot.backgroundStatus ? { backgroundStatus: snapshot.backgroundStatus } : {}),
     ...(snapshot.subAgentRunId ? { subAgentRunId: snapshot.subAgentRunId } : {}),
+    ...(snapshot.quotaPause ? { quotaPause: snapshot.quotaPause } : {}),
   }).replace(/</g, "\\u003c");
   return `${PROGRESS_MARKER_OPEN}${json}${PROGRESS_MARKER_CLOSE}`;
 }
@@ -289,7 +322,7 @@ function cleanText(value: unknown, max: number): string | undefined {
 
 export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown; toolEvents?: unknown; backgroundStatus?: unknown; subAgentRunId?: unknown };
+  const candidate = raw as { lang?: unknown; steps?: unknown; headline?: unknown; thoughtSummary?: unknown; toolEvents?: unknown; backgroundStatus?: unknown; subAgentRunId?: unknown; quotaPause?: unknown };
   const lang: ProgressLanguage = candidate.lang === "si" ? "si" : "en";
   if (!Array.isArray(candidate.steps)) return null;
   const steps: ProgressStep[] = [];
@@ -323,7 +356,8 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
     ? (candidate.backgroundStatus as BackgroundExecutionStatus)
     : undefined;
   const subAgentRunId = cleanText(candidate.subAgentRunId, 80);
-  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) };
+  const quotaPause = cleanQuotaPause(candidate.quotaPause);
+  return { lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(toolEvents.length ? { toolEvents } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}), ...(quotaPause ? { quotaPause } : {}) };
 }
 
 /** A model-written task sentence, reduced to safe single-line plain text. */
@@ -469,7 +503,7 @@ export function applyProgressSnapshot(
   const headline = previous?.headline ?? snapshot.headline;
   const thoughtSummary = previous?.thoughtSummary ?? snapshot.thoughtSummary;
   const subAgentRunId = snapshot.subAgentRunId ?? previous?.subAgentRunId;
-  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(previous?.backgroundStatus ? { backgroundStatus: previous.backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) };
+  return { lang: snapshot.lang, steps: [...kept, ...incoming], ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(previous?.backgroundStatus ? { backgroundStatus: previous.backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}), ...(previous?.quotaPause ? { quotaPause: previous.quotaPause } : {}) };
 }
 
 /** Adds a step, or replaces the step with the same id, keeping its position. */
@@ -620,15 +654,16 @@ const MAX_STORED_PROGRESS_CHARS = 12_000;
  */
 export function prepareProgressForStorage(raw: unknown): ProgressSnapshot | null {
   const snapshot = parseProgressSnapshot(raw);
-  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary && !snapshot.toolEvents?.length && !snapshot.backgroundStatus)) return null;
+  if (!snapshot || (snapshot.steps.length === 0 && !snapshot.headline && !snapshot.thoughtSummary && !snapshot.toolEvents?.length && !snapshot.backgroundStatus && !snapshot.quotaPause)) return null;
   let steps = snapshot.steps;
   const headline = snapshot.headline;
   const thoughtSummary = snapshot.thoughtSummary;
   const toolEvents = snapshot.toolEvents;
   const backgroundStatus = snapshot.backgroundStatus;
   const subAgentRunId = snapshot.subAgentRunId;
+  const quotaPause = snapshot.quotaPause;
   let events = toolEvents;
-  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}) });
+  const build = () => ({ lang: snapshot.lang, steps, ...(headline ? { headline } : {}), ...(thoughtSummary ? { thoughtSummary } : {}), ...(events?.length ? { toolEvents: events } : {}), ...(backgroundStatus ? { backgroundStatus } : {}), ...(subAgentRunId ? { subAgentRunId } : {}), ...(quotaPause ? { quotaPause } : {}) });
   // Tool cards matter more than the oldest timeline steps: shrink the event list first (details, then oldest
   // events) so a long run never loses its cards on reload.
   if (events?.length && JSON.stringify(build()).length > MAX_STORED_PROGRESS_CHARS) {

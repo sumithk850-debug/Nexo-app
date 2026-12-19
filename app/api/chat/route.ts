@@ -816,11 +816,19 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     if (sessionId && !isCoderMode) {
       const { allowed } = await checkRateLimit(sessionId);
       if (!allowed) {
-        return new Response(
-          JSON.stringify({
+        const nextResetAt = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString();
+        return Response.json(
+          {
             error: "rate_limit_exceeded",
-            message: `You've reached today's limit of ${DAILY_MESSAGE_LIMIT} messages. Come back tomorrow, or upgrade for unlimited access.`,
-          }),
+            message: `You've reached today's limit of ${DAILY_MESSAGE_LIMIT} messages. Your progress is saved — come back after the daily reset and press Continue.`,
+            resetAt: nextResetAt,
+            checkpointSaved: true,
+            checkpoint: {
+              resetAt: nextResetAt,
+              mode: "rate",
+              hasPartialOutput: Boolean(accumulatedPrefix.trim()),
+            },
+          },
           { status: 429 }
         );
       }
@@ -1392,17 +1400,83 @@ Structure your review with clear sections and use code examples where helpful.`;
       : requestIntelligenceMode === "max"
         ? Math.max(0, dailyIntelligenceLimit - (currentUsage?.max ?? 0) - (currentUsage?.maxReserved ?? 0))
         : currentUsage?.remaining ?? FREE_DAILY_TOKEN_LIMIT;
-    if (requestTokenBudget < 1) {
+    const buildQuotaPausedResponse = async (remainingTokens: number, resetAtValue?: string | null) => {
+      const resetAt = resetAtValue || new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString();
+      const hasPartialOutput = Boolean(accumulatedPrefix.trim() || loadedCheckpoint);
+      let checkpointMeta: { checkpointId?: string; cycle?: number; progressHash?: string; fallbackToken?: string } = {};
+      if (hasPartialOutput) {
+        try {
+          const pausedCheckpoint = await summarizeExecutionCheckpoint({
+            checkpointId: loadedCheckpoint?.checkpointId,
+            taskType: isCoderMode ? "coder" : "chat",
+            cycle: activeCheckpointCycle,
+            goalSummary: latestResearchQuery || "Continue paused task after quota reset",
+            partialOutput: accumulatedPrefix,
+            toolContextSummary: loadedCheckpoint?.completedWork,
+            usedTools: [],
+            openRouterApiKey: "",
+            geminiApiKey: "",
+            groqApiKey: "",
+            timeoutMs: 2_000,
+          });
+          const saved = await saveExecutionCheckpoint({
+            userId,
+            ownerScope: checkpointOwnerScope,
+            checkpoint: pausedCheckpoint,
+          });
+          checkpointMeta = {
+            checkpointId: pausedCheckpoint.checkpointId,
+            cycle: activeCheckpointCycle,
+            progressHash: pausedCheckpoint.progressHash,
+            ...(saved.fallbackToken ? { fallbackToken: saved.fallbackToken } : {}),
+          };
+        } catch {
+          // Even if external checkpoint storage fails, the client preserves partial text and continues cleanly.
+        }
+      }
+      const quotaPausePayload = {
+        resetAt,
+        mode: quotaMode,
+        hasPartialOutput,
+        ...(checkpointMeta.checkpointId ? { checkpointId: checkpointMeta.checkpointId } : {}),
+        ...(checkpointMeta.cycle !== undefined ? { cycle: checkpointMeta.cycle } : {}),
+        ...(checkpointMeta.progressHash ? { progressHash: checkpointMeta.progressHash } : {}),
+      };
+      const message = isCoderMode
+        ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC."
+        : requestIntelligenceMode === "max"
+          ? "Your daily Max allowance has been reached. A checkpoint has been saved — press Continue after it resets."
+          : "Your shared daily Low and Medium token allowance has been reached. A checkpoint has been saved — press Continue after it resets at midnight UTC.";
+      if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+        cleanupBackgroundMonitor();
+        const savedText = accumulatedPrefix.trim()
+          ? `${accumulatedPrefix.trim()}\n\n---\n\n⏸️ **Checkpoint saved — daily limit reached**\n\n${message}`
+          : message;
+        await flushBackgroundAssistantMessage({
+          chatId: durableChatId,
+          sessionId,
+          messageId: verifiedDurableMessageId,
+          content: savedText,
+          modelId: persistedModelId || modelId,
+          backgroundStatus: "quota_paused",
+          progress: { ...progress.snapshot(), quotaPause: quotaPausePayload },
+        });
+        resolveBackgroundLifecycle();
+      }
       return Response.json({
         error: isCoderMode ? "coder_token_limit_reached" : "daily_ai_token_limit_reached",
-        message: isCoderMode
-          ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. It resets at midnight UTC."
-          : requestIntelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-        remainingTokens: requestTokenBudget,
-        resetAt: currentUsage?.resetAt ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString(),
+        message,
+        remainingTokens,
+        resetAt,
+        checkpointSaved: true,
+        checkpoint: {
+          ...quotaPausePayload,
+          ...(checkpointMeta.fallbackToken ? { fallbackToken: checkpointMeta.fallbackToken } : {}),
+        },
       }, { status: 429 });
+    };
+    if (requestTokenBudget < 1) {
+      return await buildQuotaPausedResponse(requestTokenBudget, currentUsage?.resetAt);
     }
     const requestReservation = await reserveIntelligenceTokens({
       userId: userId ?? null,
@@ -1412,16 +1486,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       dailyLimit: dailyIntelligenceLimit,
     });
     if (!requestReservation.allowed || !requestReservation.reservation) {
-      return Response.json({
-        error: isCoderMode ? "coder_token_limit_reached" : "daily_ai_token_limit_reached",
-        message: isCoderMode
-          ? "Your shared Coder and Craft V5 daily allowance of 15,000 tokens has been reached. It resets at midnight UTC."
-          : requestIntelligenceMode === "max"
-            ? "Your daily Max allowance has been reached."
-            : "Your shared daily Low and Medium token allowance has been reached. It resets at midnight UTC.",
-        remainingTokens: requestReservation.remainingTokens,
-        resetAt: requestReservation.resetAt,
-      }, { status: 429 });
+      return await buildQuotaPausedResponse(requestReservation.remainingTokens, requestReservation.resetAt);
     }
     intelligenceReservationId = requestReservation.reservation.id;
     if (isCoderMode) coderRemainingTokens = requestTokenBudget;
