@@ -24,16 +24,17 @@ export function RepoSelector({ userId }: { userId: string }) {
     setLoading(true);
     try {
       const res = await authenticatedFetch(`/api/github/repos?userId=${userId}`);
-      const data = await res.json();
-      if (data.repos) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? "Could not load repositories. Refresh GitHub access and try again.");
+      if (Array.isArray(data?.repos)) {
         setRepos(data.repos);
         setSelectedRepo(data.selectedRepo ?? null);
         setError(data.staleSelectedRepo
           ? `The previously selected repository (${data.staleSelectedRepo}) is no longer available. Please select a repository from this list.`
           : null);
       }
-    } catch {
-      setError("Could not load repositories. Refresh GitHub access and try again.");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load repositories. Refresh GitHub access and try again.");
     } finally {
       setLoading(false);
     }
@@ -131,7 +132,7 @@ export function RepoSelector({ userId }: { userId: string }) {
             <button
               key={repo.id}
               onClick={() => handleSelectRepo(repo.fullName)}
-              disabled={isSwitching}
+              disabled={switching !== null}
               className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition ${
                 isSelected
                   ? "border-cyan bg-cyan/10"
