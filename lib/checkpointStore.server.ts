@@ -253,6 +253,19 @@ async function persistFallbackCheckpointToken(input: {
   }
 }
 
+async function deletePersistedFallbackCheckpointToken(checkpointId: string, ownerScope: string): Promise<boolean> {
+  try {
+    const { error } = await getSupabaseAdmin()
+      .from("kyvorix_checkpoint_fallbacks")
+      .delete()
+      .eq("checkpoint_id", checkpointId)
+      .eq("owner_scope", ownerScope);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 async function loadPersistedFallbackCheckpointToken(checkpointId: string, ownerScope: string): Promise<string | null> {
   try {
     const { data, error } = await getSupabaseAdmin()
@@ -285,11 +298,28 @@ export async function saveExecutionCheckpoint(input: {
     }
   }
 
-  // Always issue a compact signed fallback token if GitHub write was unavailable
-  // (e.g., no repo connected yet or token lacks write permission) so resume never fails.
-  const fallbackToken = savedToGithub
-    ? undefined
-    : signCheckpointFallbackToken(input.checkpoint, input.ownerScope) ?? undefined;
+  // A successful GitHub save becomes the canonical checkpoint. Remove any older
+  // database fallback so a later GitHub read failure cannot resume stale context.
+  if (savedToGithub) {
+    const removed = await deletePersistedFallbackCheckpointToken(cleanId, input.ownerScope);
+    if (removed) return { savedToGithub: true };
+
+    // If cleanup is temporarily unavailable, refresh the fallback with this exact
+    // checkpoint rather than leaving an older cycle available for resume.
+    const refreshedToken = signCheckpointFallbackToken(input.checkpoint, input.ownerScope);
+    if (refreshedToken) {
+      await persistFallbackCheckpointToken({
+        checkpointId: cleanId,
+        ownerScope: input.ownerScope,
+        fallbackToken: refreshedToken,
+        expiresAt: input.checkpoint.expiresAt,
+      });
+    }
+    return { savedToGithub: true };
+  }
+
+  // GitHub was unavailable: persist and return the compact signed fallback token.
+  const fallbackToken = signCheckpointFallbackToken(input.checkpoint, input.ownerScope) ?? undefined;
   if (fallbackToken) {
     await persistFallbackCheckpointToken({
       checkpointId: cleanId,
@@ -299,7 +329,7 @@ export async function saveExecutionCheckpoint(input: {
     });
   }
 
-  return { savedToGithub, fallbackToken };
+  return { savedToGithub: false, fallbackToken };
 }
 
 export async function loadExecutionCheckpoint(input: {
