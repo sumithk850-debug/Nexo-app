@@ -205,7 +205,7 @@ export async function buildGithubContext(
       connected: true,
       repoFullName,
       canWrite: null,
-      contextBlock: `\\n\\nGitHub is connected, but its saved credentials could not be used. Ask the user to reconnect GitHub in Integrations.`,
+      contextBlock: `\n\nGitHub is connected, but its saved credentials could not be used. Ask the user to reconnect GitHub in Integrations.`,
       fetchedFilePaths: [],
     };
   }
@@ -213,14 +213,14 @@ export async function buildGithubContext(
   if (connection.installation_id && credential.source !== "github-app") {
     return {
       connected: true, repoFullName, canWrite: null,
-      contextBlock: "\\n\\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
+      contextBlock: "\n\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
       fetchedFilePaths: [],
     };
   }
 
   if (!repoFullName) {
     if (credential.source !== "github-app" || !connection.installation_id) {
-      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\\n\\nGitHub is connected. No repository is selected, so repository access is available through the linked GitHub account. The user can mention a repository name to target it, or choose one in Settings.`, fetchedFilePaths: [] };
+      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGitHub is connected. No repository is selected, so repository access is available through the linked GitHub account. The user can mention a repository name to target it, or choose one in Settings.`, fetchedFilePaths: [] };
     }
     try {
       const available: any[] = [];
@@ -241,25 +241,25 @@ export async function buildGithubContext(
       else {
         const names = available.map((item: any) => item.full_name).filter((name: unknown): name is string => typeof name === "string");
         const listing = names.length ? names.join(", ") : "No repositories are currently included in the GitHub App installation.";
-        return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\\n\\nGITHUB IS CONNECTED. No single repository is selected in Settings, so KYVORIX has access to ALL repositories included in the GitHub App installation. Available repositories: ${listing}. If the user asks for work on a particular repository, identify it from the message or use GitHub tools across the installation; do not ask them to select one in Settings.`, fetchedFilePaths: [] };
+        return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGITHUB IS CONNECTED. No single repository is selected in Settings, so KYVORIX has access to ALL repositories included in the GitHub App installation. Available repositories: ${listing}. If the user asks for work on a particular repository, identify it from the message or use GitHub tools across the installation; do not ask them to select one in Settings.`, fetchedFilePaths: [] };
       }
     } catch {
-      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\\n\\nGitHub is connected and no repository is selected. All repositories granted to the GitHub App installation are in scope, but the repository inventory could not be loaded for this turn. Do not say no repositories are available; retry the installed repository listing when needed.`, fetchedFilePaths: [] };
+      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGitHub is connected and no repository is selected. All repositories granted to the GitHub App installation are in scope, but the repository inventory could not be loaded for this turn. Do not say no repositories are available; retry the installed repository listing when needed.`, fetchedFilePaths: [] };
     }
   }
 
   if (!repoFullName) {
-    return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\\n\\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
+    return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\n\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
   }
 
   if (connection.installation_id && credential.source === "github-app") {
     const access = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
     if (!access?.ok) {
-      return { connected: true, repoFullName, canWrite: null, contextBlock: `\\n\\nThe selected repository is not included in the GitHub App installation. Do not use OAuth to bypass the App repository boundary.`, fetchedFilePaths: [] };
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\n\nThe selected repository is not included in the GitHub App installation. Do not use OAuth to bypass the App repository boundary.`, fetchedFilePaths: [] };
     }
     const metadata = await access.json() as { id?: number };
     if (!Number.isSafeInteger(metadata.id)) {
-      return { connected: true, repoFullName, canWrite: null, contextBlock: `\\n\\nGitHub did not return a valid repository identifier for the selected repository.`, fetchedFilePaths: [] };
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\n\nGitHub did not return a valid repository identifier for the selected repository.`, fetchedFilePaths: [] };
     }
     const scoped = await createInstallationAccessToken(connection.installation_id, [metadata.id as number]);
     credential = { token: scoped.token, source: "github-app", expiresAt: scoped.expiresAt };
