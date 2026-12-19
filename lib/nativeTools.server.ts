@@ -458,13 +458,13 @@ async function fetchRepoFileText(token: string, repository: { owner: string; rep
   return buffer.toString("utf8");
 }
 
-async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal) {
+async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal, rawRepository?: unknown) {
   const path = cleanString(rawPath, 400);
   if (!safeRepoPath(path)) throw new Error("Provide a safe repository-relative file path.");
   const offset = typeof rawOffset === "number" && Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   // Leave room for JSON escaping and the other fields, so a chunk always fits in one tool result.
   const chunkChars = Math.max(2_000, Math.floor(maxResultChars * 0.6));
-  const { repository, token } = await githubConnection(userId, undefined);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   const text = await fetchRepoFileText(token, repository, path, signal);
   if (offset >= text.length && text.length > 0) throw new Error("offset is past the end of this file (" + text.length + " characters).");
   const end = Math.min(text.length, offset + chunkChars);
@@ -481,11 +481,11 @@ async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unkn
 }
 
 /** Reads up to 25 files in one call, in order, within one shared size budget. */
-async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal) {
+async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal, rawRepository?: unknown) {
   const requested = Array.isArray(rawPaths) ? rawPaths.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean) : [];
   const paths = [...new Set(requested)].slice(0, BATCH_MAX_FILES);
   if (paths.length === 0) throw new Error("Provide at least one file path.");
-  const { repository, token } = await githubConnection(userId);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   type FileOutcome = { path: string; content?: string; startOffset?: number; endOffset?: number; totalChars?: number; hasMore?: boolean; nextOffset?: number; skipped?: boolean; error?: string };
   const files: FileOutcome[] = [];
   let budget = BATCH_RESULT_CHARS - 1_500 - paths.length * 120;
@@ -524,7 +524,7 @@ async function githubReadFiles(userId: string, rawPaths: unknown, signal?: Abort
     ...(incomplete.length ? { incompletePaths: incomplete, note: "Some files were cut or skipped to fit the size budget: call github_read_files again with incompletePaths (or github_read_file with nextOffset) to read the rest." } : {}),
   };
 }
-async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal) {
+async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal, rawRepository?: unknown) {
   const skip = typeof rawSkip === "number" && Number.isFinite(rawSkip) && rawSkip > 0 ? Math.floor(rawSkip) : 0;
   const prefix = cleanString(rawPrefix, 300).replace(/^\/+|\/+$/g, "");
   if (prefix && !safeRepoPath(prefix)) throw new Error("Provide a safe folder prefix.");
@@ -729,9 +729,9 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       };
     }
 
-    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal);
-    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal);
-    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal);
+    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal, args.repository);
+    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal, args.repository);
+    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal, args.repository);
     if (name === "supabase_list_projects") {
       const client = await SupabaseClient.forUser(userId, context.signal);
       const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;
