@@ -811,7 +811,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         : "";
 
     // Non-Coder chat keeps its message-rate guard. Coder and Craft V5 are
-    // protected by the unified, provider-actual 15,000-token reservation below.
+    // protected by the unified provider-actual Coder Credits reservation below.
     let coderRemainingTokens: number | undefined;
     if (sessionId && !isCoderMode) {
       const { allowed } = await checkRateLimit(sessionId);
