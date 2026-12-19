@@ -392,7 +392,7 @@ async function githubConnection(userId: string, rawRepository?: unknown) {
     throw new Error("GitHub is not connected. Connect the GitHub App installation first.");
   }
   const requested = cleanString(rawRepository, 200);
-  const target = data.selected_repo || requested;
+  const target: string = typeof data.selected_repo === "string" && data.selected_repo ? data.selected_repo : requested;
   if (!target) throw new Error("All Repositories is selected. Specify the exact owner/repository in the repository argument.");
   if (!/^[\w.-]+\/[\w.-]+$/.test(target) || target.split("/").some((part) => part === "." || part === "..")) {
     throw new Error("The requested GitHub repository must be an exact owner/repository name.");
