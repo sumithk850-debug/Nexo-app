@@ -53,7 +53,8 @@ export function buildStepContext(
 ): string {
   const dependencies = new Set(plan[stepIndex]?.dependsOn ?? []);
   const parts = results.slice(0, stepIndex).map((item, index) => {
-    const limit = dependencies.has(index) ? 3_200 : 900;
+    // Keep non-dependency output compact; dependency output retains the larger context window.
+    const limit = dependencies.has(index) ? 3_200 : 700;
     const toolSummary = Array.isArray(item.toolRuns) && item.toolRuns.length > 0
       ? "\nVerified tool runs:\n" + item.toolRuns.slice(0, 12).map((run) => {
           const summaryLimit = dependencies.has(index) ? 900 : 350;
