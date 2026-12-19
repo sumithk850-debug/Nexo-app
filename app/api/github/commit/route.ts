@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
     encryptedOAuthToken: connection.access_token,
   });
   if (!credential || (connection.installation_id && credential.source !== "github-app")) {
-    return json({ error: "The GitHub App installation is unavailable. Reconnect it before approving changes." }, 409);
+    return json({ error: "The GitHub App installation is unavailable. Reconnect it before approving changes.", needsWriteAccess: true }, 409);
   }
 
   let serverToken = credential.token;
