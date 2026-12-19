@@ -66,7 +66,9 @@ const unifiedUsage = readFileSync("lib/unifiedUsage.server.ts", "utf8");
 assert.match(unifiedUsage, /"low" \| "medium" \| "max" \| "coder"/);
 assert.match(unifiedUsage, /input\.mode === "coder" \? CODER_DAILY_TOKEN_LIMIT/);
 assert.match(unifiedUsage, /coderRemaining:/);
-assert.match(unifiedUsage, /reserved_coder_tokens/);
+assert.match(unifiedUsage, /\.select\("mode,reserved_tokens"\)/);
+assert.match(unifiedUsage, /filter\(\(row\) => row\.mode === "coder"\)/);
+assert.match(unifiedUsage, /coderReserved:|coderReserved =/);
 
 const quotaRoute = readFileSync("app/api/chat/route.ts", "utf8");
 assert.match(quotaRoute, /const quotaMode: IntelligenceMode = isCoderMode \? "coder"/);
