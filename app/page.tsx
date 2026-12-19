@@ -987,7 +987,7 @@ export default function ChatPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.trial) return;
       setCraftV5Trial(data.trial);
-      if (data.tokenWindow) setCraftV5TokenWindow(data.tokenWindow);
+      if (data.creditsWindow) setCraftV5TokenWindow(data.creditsWindow);
       setCraftV5LaunchOpen(false);
       setCoderModel("craft-v5");
       window.localStorage.setItem(CODER_MODEL_STORAGE_KEY, "craft-v5");
