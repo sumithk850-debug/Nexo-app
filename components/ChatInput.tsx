@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus, Layers } from "lucide-react";
+import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus, Layers, Lock, Clock3 } from "lucide-react";
 import { ModelSelectorChip } from "./ModelSelectorChip";
 import { UsageWarningBanner } from "./UsageWarningBanner";
+import { formatLocalResetTime, formatResetCountdown, useQuotaStatus, type QuotaLockOverride } from "@/lib/useQuotaStatus";
 import type { NexoModelId } from "@/lib/models";
 
 const WAVE_BAR_COUNT = 24;
@@ -31,6 +32,11 @@ function SmartToolsMenu({
   onClose: () => void;
   parallelAgentsEnabled?: boolean;
   onToggleParallelAgents?: () => void;
+  isCoderMode?: boolean;
+  quotaLockOverride?: QuotaLockOverride | null;
+  coderSwitchNotice?: { resetAt: string } | null;
+  onDismissCoderSwitchNotice?: () => void;
+  onCoderQuotaExhausted?: (resetAt: string) => void;
 }) {
   const tools: Array<{
     id: ToolItem;
@@ -196,6 +202,11 @@ export function ChatInput({
   userId,
   parallelAgentsEnabled = false,
   onToggleParallelAgents,
+  isCoderMode = false,
+  quotaLockOverride = null,
+  coderSwitchNotice = null,
+  onDismissCoderSwitchNotice,
+  onCoderQuotaExhausted,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -224,6 +235,30 @@ export function ChatInput({
   const [isListening, setIsListening] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [waveLevels, setWaveLevels] = useState<number[]>(Array(WAVE_BAR_COUNT).fill(WAVE_MIN_HEIGHT));
+  const { usage, pools, activePool, nowMs } = useQuotaStatus({
+    sessionId,
+    userId,
+    selectedModel,
+    isCoderMode: Boolean(isCoderMode),
+    isStreaming,
+    lockOverride: quotaLockOverride,
+  });
+
+  useEffect(() => {
+    if (isCoderMode && pools?.coder.exhausted) {
+      onCoderQuotaExhausted?.(pools.coder.resetAt);
+    }
+  }, [isCoderMode, pools?.coder.exhausted, pools?.coder.resetAt, onCoderQuotaExhausted]);
+
+  const isLimitLocked = Boolean(!isStreaming && activePool?.exhausted);
+  const allowModelSwitchWhileLocked = Boolean(
+    isLimitLocked && activePool?.pool === "max" && pools && !pools.free.exhausted
+  );
+  const effectiveDisabled = disabled || isLimitLocked;
+
+  useEffect(() => {
+    if (isLimitLocked && toolsOpen) setToolsOpen(false);
+  }, [isLimitLocked, toolsOpen]);
   const recognitionRef = useRef<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -343,11 +378,15 @@ export function ChatInput({
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if ((value.trim() || attachedFiles.length > 0) && !disabled && !interceptSecret()) onSend();
+      if ((value.trim() || attachedFiles.length > 0) && !effectiveDisabled && !interceptSecret()) onSend();
     }
   }
 
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (isLimitLocked) {
+      e.preventDefault();
+      return;
+    }
     const pastedText = e.clipboardData.getData("text");
     const secret = extractGithubPersonalAccessToken(pastedText);
     if (!secret) return;
@@ -357,6 +396,7 @@ export function ChatInput({
   }
 
   function handleSendClick() {
+    if (effectiveDisabled) return;
     if (!interceptSecret()) onSend();
   }
 
@@ -369,8 +409,32 @@ export function ChatInput({
   return (
     <div className="px-3 py-2 sm:px-4">
       <div className="mx-auto max-w-3xl">
-        <UsageWarningBanner sessionId={sessionId} userId={userId} isStreaming={isStreaming} />
-        <div className={`relative rounded-[1.25rem] border bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-200 sm:px-3 ${parallelAgentsEnabled ? "border-cyan/50 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.16),0_10px_28px_rgb(var(--color-cyan)/0.08)]" : "border-edge/80 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.14),0_10px_28px_rgb(var(--color-cyan)/0.07)]"}`} data-kyvorix-tools>
+        {coderSwitchNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-cyan/25 bg-cyan/[0.08] px-3 py-1.5 text-[11px] text-cyan backdrop-blur-xl"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Clock3 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                Coder Credits reached · Switched to normal chat · Resets {formatLocalResetTime(coderSwitchNotice.resetAt)}
+              </span>
+            </span>
+            {onDismissCoderSwitchNotice && (
+              <button
+                type="button"
+                onClick={onDismissCoderSwitchNotice}
+                aria-label="Dismiss Coder notice"
+                className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md text-cyan/80 transition hover:bg-cyan/15 hover:text-cyan"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
+        <UsageWarningBanner activePool={activePool} usage={usage} nowMs={nowMs} />
+        <div className={`relative rounded-[1.25rem] border bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-200 sm:px-3 ${isLimitLocked ? "border-rose-400/35 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" : parallelAgentsEnabled ? "border-cyan/50 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.16),0_10px_28px_rgb(var(--color-cyan)/0.08)]" : "border-edge/80 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.14),0_10px_28px_rgb(var(--color-cyan)/0.07)]"}`} data-kyvorix-tools>
           {toolsOpen && (
             <SmartToolsMenu
               onAttach={() => fileInputRef.current?.click()}
@@ -422,7 +486,32 @@ export function ChatInput({
             </div>
           )}
 
-          {isListening ? (
+          {isLimitLocked ? (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="flex min-h-[44px] items-center gap-2.5 px-2 py-1"
+            >
+              <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl border border-rose-400/25 bg-rose-500/10 text-rose-300">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="truncate text-xs font-semibold text-rose-100">
+                  Limit reached{activePool?.label ? ` · ${activePool.label} Credits` : ""}
+                </p>
+                <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-rose-200/75">
+                  <Clock3 className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+                  <span>
+                    Resets {formatLocalResetTime(activePool?.resetAt)}
+                    {formatResetCountdown(activePool?.resetAt, nowMs)
+                      ? ` · ${formatResetCountdown(activePool?.resetAt, nowMs)}`
+                      : ""}
+                    {allowModelSwitchWhileLocked ? " · Switch model to continue" : ""}
+                  </span>
+                </p>
+              </div>
+            </div>
+          ) : isListening ? (
             <div className="flex h-[38px] items-center justify-center gap-[4px] px-1 py-1">
               {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgb(var(--color-cyan)/0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
             </div>
@@ -437,8 +526,10 @@ export function ChatInput({
               <input ref={fileInputRef} type="file" accept="*" multiple onChange={handleFileChange} className="hidden" />
 
               <button
+                type="button"
+                disabled={isLimitLocked}
                 onClick={() => setToolsOpen((open) => !open)}
-                className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgb(var(--color-cyan)/0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
+                className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-35 ${toolsOpen ? "border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgb(var(--color-cyan)/0.14)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
                 aria-label="Open KYVORIX tools"
                 aria-expanded={toolsOpen}
                 title="KYVORIX Tools"
@@ -446,18 +537,21 @@ export function ChatInput({
                 <Plus className={`h-4 w-4 transition-transform duration-200 ${toolsOpen ? "rotate-45" : ""}`} />
               </button>
 
-              <button type="button" onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgb(var(--color-cyan)/0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
+              <button type="button" disabled={isLimitLocked} onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-35 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgb(var(--color-cyan)/0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
                 {isListening ? <Square className="h-3 w-3" /> : <Mic className="h-4 w-4" />}
               </button>
 
-              <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} className="min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial" />
+              <div className={`min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial ${isLimitLocked && !allowModelSwitchWhileLocked ? "pointer-events-none opacity-45" : ""}`} aria-disabled={isLimitLocked && !allowModelSwitchWhileLocked}>
+                <ModelSelectorChip selected={selectedModel} onSelect={onSelectModel} unlockedTiers={unlockedTiers || ["Free"]} className="w-full" />
+              </div>
               {onToggleParallelAgents && (
                 <button
                   type="button"
+                  disabled={isLimitLocked}
                   onClick={onToggleParallelAgents}
                   aria-pressed={parallelAgentsEnabled}
                   title="Toggle Parallel Multi-Agent Sub-Workers (3-5 concurrent workers)"
-                  className={`inline-flex h-9 sm:h-10 flex-shrink-0 items-center gap-1.5 rounded-[0.65rem] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${parallelAgentsEnabled ? "border-cyan/50 bg-cyan/10 text-cyan" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
+                  className={`inline-flex h-9 sm:h-10 flex-shrink-0 items-center gap-1.5 rounded-[0.65rem] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-35 ${parallelAgentsEnabled ? "border-cyan/50 bg-cyan/10 text-cyan" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`}
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Parallel</span>
@@ -466,8 +560,8 @@ export function ChatInput({
               )}
             </div>
 
-            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : disabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-30 hover:scale-[1.02] active:scale-[0.98] ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-cyan text-void hover:shadow-[0_0_12px_rgb(var(--color-cyan)/0.28)]"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : "Send message"} title={isStreaming ? "Stop generating" : "Send message"}>
-              {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" strokeWidth={3} />}
+            <button type="button" onClick={isStreaming ? onStop : handleSendClick} disabled={isStreaming ? !onStop : effectiveDisabled || (!value.trim() && attachedFiles.length === 0)} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed ${isStreaming ? "bg-rose-500 text-white hover:bg-rose-400 disabled:opacity-30" : isLimitLocked ? "border border-rose-400/25 bg-rose-500/15 text-rose-300 opacity-80" : "bg-cyan text-void hover:scale-[1.02] active:scale-[0.98] hover:shadow-[0_0_12px_rgb(var(--color-cyan)/0.28)] disabled:opacity-30"}`} aria-label={isStreaming ? `Stop generating after ${streamElapsedSeconds} seconds` : isLimitLocked ? "Limit reached — sending disabled" : "Send message"} title={isStreaming ? "Stop generating" : isLimitLocked ? "Limit reached" : "Send message"}>
+              {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : isLimitLocked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowUp className="h-4 w-4" strokeWidth={3} />}
             </button>
           </div>
         </div>

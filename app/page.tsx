@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import type { QuotaLockOverride } from "@/lib/useQuotaStatus";
 import { ChatSidebar } from "@/components/ChatSidebar";
 import { ChatInput } from "@/components/ChatInput";
 import { MessageBubble } from "@/components/MessageBubble";
@@ -269,6 +270,15 @@ export default function ChatPage() {
   });
   const [craftV5Trial, setCraftV5Trial] = useState<CraftV5TrialView | null>(null);
   const [craftV5TokenWindow, setCraftV5TokenWindow] = useState<{ remainingCredits: number; resetAt: string | null }>({ remainingCredits: 120, resetAt: null });
+  const [quotaLockOverride, setQuotaLockOverride] = useState<QuotaLockOverride | null>(null);
+  const [coderSwitchNotice, setCoderSwitchNotice] = useState<{ resetAt: string } | null>(null);
+  const handleCoderQuotaExhausted = useCallback((resetAt: string) => {
+    setIsCoderMode(false);
+    setSelectedModel((prev) => (prev === "craft-v3" || prev === "galex-4.0" ? "nexio-1.1" : prev));
+    setCraftV5TokenWindow({ remainingCredits: 0, resetAt });
+    setCoderSwitchNotice({ resetAt });
+    setQuotaLockOverride({ pool: "coder", resetAt });
+  }, []);
   const [craftV5LaunchOpen, setCraftV5LaunchOpen] = useState(false);
   const [lastExtractedCode, setLastExtractedCode] = useState<{code: string, lang: string, file: string} | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -1668,6 +1678,7 @@ export default function ChatPage() {
             const resetAt = typeof errData?.resetAt === "string" ? errData.resetAt : fallbackResetAt;
             const remainingCredits = typeof errData?.remainingCredits === "number" ? errData.remainingCredits : 0;
             setCraftV5TokenWindow({ remainingCredits, resetAt });
+            handleCoderQuotaExhausted(resetAt);
             const noticeBody = `## KYVORIX Coder daily limit reached\n\n${errData?.message ?? "ඔබගේ Coder සහ Craft V5 සඳහා ඇති හවුල් දෛනික Credits 120 සීමාව අවසන් වී ඇත."}\n\n**Checkpoint saved** · නැවත ලබාගත හැකි වේලාව: **${resumeAt}**`;
             const pausedMessage = accumulated.trim()
               ? `${accumulated.trim()}\n\n---\n\n${noticeBody}`
@@ -1685,6 +1696,10 @@ export default function ChatPage() {
             return;
           }
 
+          setQuotaLockOverride({
+            pool: quotaPauseInfo.mode === "max" ? "max" : "free",
+            resetAt,
+          });
           const rawLimitMessage = errData?.message ?? "You've reached today's AI limit. A checkpoint has been saved — press Continue once it resets.";
           const limitNotice = `⏸️ **Checkpoint saved — daily limit reached**\n\n${rawLimitMessage}\n\n**Resets at:** ${resumeAt}`;
           const limitMessage = accumulated.trim()
@@ -3086,6 +3101,10 @@ export default function ChatPage() {
         onSignOut={() => { setProfileOpen(false); void handleSignOut(); }}
         isCoderMode={isCoderMode}
         onToggleCoderMode={() => {
+          if (!isCoderMode && craftV5TokenWindow.remainingCredits <= 0 && craftV5TokenWindow.resetAt && new Date(craftV5TokenWindow.resetAt).getTime() > Date.now()) {
+            setCoderSwitchNotice({ resetAt: craftV5TokenWindow.resetAt });
+            return;
+          }
           if (!isCoderMode && !craftV5Trial) {
             setCraftV5LaunchOpen(true);
             return;
@@ -3115,6 +3134,12 @@ export default function ChatPage() {
         open={projectArchitectOpen}
         onClose={() => setProjectArchitectOpen(false)}
         onUsePrompt={(prompt) => {
+          if (craftV5TokenWindow.remainingCredits <= 0 && craftV5TokenWindow.resetAt && new Date(craftV5TokenWindow.resetAt).getTime() > Date.now()) {
+            setCoderSwitchNotice({ resetAt: craftV5TokenWindow.resetAt });
+            setInput((current) => current.trim() ? `${current.trim()}\n\n${prompt}` : prompt);
+            setProjectArchitectOpen(false);
+            return;
+          }
           setIsCoderMode(true);
           setInput((current) => current.trim() ? `${current.trim()}\n\n${prompt}` : prompt);
           setProjectArchitectOpen(false);
@@ -3448,6 +3473,11 @@ export default function ChatPage() {
               userId={user?.id}
               parallelAgentsEnabled={parallelAgentsEnabled}
               onToggleParallelAgents={() => setParallelAgentsEnabled((v) => !v)}
+              isCoderMode={isCoderMode}
+              quotaLockOverride={quotaLockOverride}
+              coderSwitchNotice={coderSwitchNotice}
+              onDismissCoderSwitchNotice={() => setCoderSwitchNotice(null)}
+              onCoderQuotaExhausted={handleCoderQuotaExhausted}
             />
           </div>
 
