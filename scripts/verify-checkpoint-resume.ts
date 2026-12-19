@@ -89,4 +89,24 @@ assert.match(store, /kyvorix\/checkpoints/);
 assert.match(store, /\.kyvorix-memory\/checkpoints/);
 assert.match(store, /redactSecrets/);
 
+ // Quota-resume routing and durable fallback checkpoint regression guards.
+ assert.match(page, /override\?: \{ modelId: NexoModelId; isCoder: boolean; coderModel\?: string \}/);
+ assert.match(page, /const targetModel = targetIsCoder \? "craft-v3"/);
+ assert.match(page, /coderModel: targetCoderModel/);
+ assert.match(page, /modelId: persistedModelId(?: as NexoModelId)?, content: pausedMessage, generationState: "quota_paused"/, "In-place Coder quota pause must keep the selected sub-model in local state.");
+ assert.match(store, /persistFallbackCheckpointToken/);
+ assert.match(store, /loadPersistedFallbackCheckpointToken/);
+ assert.match(store, /deletePersistedFallbackCheckpointToken/);
+ assert.match(store, /\.from\("kyvorix_checkpoint_fallbacks"\)[\s\S]*?\.delete\(\)/);
+ assert.match(store, /If cleanup is temporarily unavailable,[\s\S]*?refreshedToken/);
+ assert.match(store, /kyvorix_checkpoint_fallbacks/);
+ const fallbackMigration = readFileSync("supabase/migrations/20261219062659_durable_checkpoint_fallbacks.sql", "utf8");
+ assert.match(fallbackMigration, /enable row level security/i);
+ assert.match(fallbackMigration, /to service_role/i);
+ const cleanupMigration = readFileSync("supabase/migrations/20261219063517_cleanup_expired_checkpoint_fallbacks.sql", "utf8");
+ assert.match(cleanupMigration, /cron\.schedule/i);
+ assert.match(cleanupMigration, /kyvorix-cleanup-expired-checkpoint-fallbacks/);
+ assert.match(cleanupMigration, /delete from public\.kyvorix_checkpoint_fallbacks/i);
+ assert.match(cleanupMigration, /expires_at <= now\(\)/i);
+
 console.log("Checkpoint & 10-cycle auto-resume verification checks passed.");

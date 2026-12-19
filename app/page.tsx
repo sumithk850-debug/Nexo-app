@@ -1436,7 +1436,7 @@ export default function ChatPage() {
     chatId: string | null,
     conversationSoFar: ChatMessage[],
     assistantId: string,
-    override?: { modelId: NexoModelId; isCoder: boolean },
+    override?: { modelId: NexoModelId; isCoder: boolean; coderModel?: string },
     uploadedImages?: { base64Image: string }[],
     providedController?: AbortController,
     initialContent = "",
@@ -1459,7 +1459,8 @@ export default function ChatPage() {
     const effectiveCoder = Boolean(override ? override.isCoder : isCoderMode);
     // Keep the selected Coder sub-model in history while the public modelId
     // remains the profile used for the server routing request.
-    const persistedModelId = effectiveCoder ? (coderModel || "craft-v3") : effectiveModel;
+    const effectiveCoderModel = override?.coderModel ?? coderModel;
+    const persistedModelId = effectiveCoder ? (effectiveCoderModel || "craft-v3") : effectiveModel;
     const controller = providedController ?? streamAbortControllerRef.current ?? startStreamingTurn(assistantId);
     let accumulated = initialContent;
 
@@ -1595,7 +1596,7 @@ export default function ChatPage() {
           isCoderMode: effectiveCoder,
           // Coder sub-model selection: only honored server-side while in
           // Kyvorix Coder mode; the Lite engine's deeper prompt is applied there.
-          coderModel: effectiveCoder ? coderModel : undefined,
+          coderModel: effectiveCoder ? effectiveCoderModel : undefined,
           // Read-only Supabase tools need the user-selected project. The backend
           // still verifies it against this user's connected account before use.
           supabaseProjectId: typeof window !== "undefined" ? window.localStorage.getItem("kyvorix:supabaseProjectId") : null,
@@ -1675,7 +1676,7 @@ export default function ChatPage() {
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? { ...m, content: pausedMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
+                  ? { ...m, modelId: persistedModelId as NexoModelId, content: pausedMessage, generationState: "quota_paused" as const, quotaPause: quotaPauseInfo }
                   : m
               )
             );
@@ -2217,8 +2218,12 @@ export default function ChatPage() {
     const pausedMessage = messages[interruptedIndex];
     const quotaPause = pausedMessage.generationState === "quota_paused" ? pausedMessage.quotaPause : undefined;
     const assistantId = crypto.randomUUID();
-    const targetModel = pausedMessage.modelId ?? (isCoderMode ? "craft-v3" : selectedModel);
-    const targetIsCoder = String(targetModel).startsWith("craft-");
+    const persistedResumeModel = pausedMessage.modelId;
+    const targetIsCoder = typeof persistedResumeModel === "string" && persistedResumeModel.startsWith("craft-");
+    // Persisted assistant rows store the selected Coder sub-model. The API route
+    // accepts only the public craft-v3 route and receives the sub-model separately.
+    const targetModel = targetIsCoder ? "craft-v3" : (persistedResumeModel ?? (isCoderMode ? "craft-v3" : selectedModel));
+    const targetCoderModel = targetIsCoder ? String(persistedResumeModel) : undefined;
 
     setPendingApproval(null);
 
@@ -2229,7 +2234,7 @@ export default function ChatPage() {
       const cleanedMessages = [...priorConversation, { id: assistantId, role: "assistant" as const, content: "", modelId: targetModel, modelLabel: pausedMessage.modelLabel ?? activeModelLabel }];
       setMessages(cleanedMessages);
       const controller = startStreamingTurn(assistantId);
-      await streamResponse(activeChatId, priorConversation, assistantId, { modelId: targetModel, isCoder: targetIsCoder }, undefined, controller);
+      await streamResponse(activeChatId, priorConversation, assistantId, { modelId: targetModel, isCoder: targetIsCoder, coderModel: targetCoderModel }, undefined, controller);
       return;
     }
 
@@ -2264,7 +2269,7 @@ export default function ChatPage() {
       activeChatId,
       [...conversationSoFar, continuationPrompt],
       assistantId,
-      { modelId: targetModel, isCoder: targetIsCoder },
+      { modelId: targetModel, isCoder: targetIsCoder, coderModel: targetCoderModel },
       undefined,
       controller,
       "",
