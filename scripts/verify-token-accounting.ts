@@ -97,7 +97,14 @@ assert.doesNotMatch(craftTrialServer, /CRAFT_V5_TOKEN_LIMIT|consumeCraftV5Tokens
 const craftTrialRoute = readFileSync("app/api/craft-v5/trial/route.ts", "utf8");
 assert.match(craftTrialRoute, /usage\.coderRemaining/);
 assert.match(craftTrialRoute, /creditsWindow/);
-assert.doesNotMatch(craftTrialRoute, /tokensUsed|remainingTokens/);
+assert.doesNotMatch(craftTrialRoute, /tokenWindow|tokensUsed|remainingTokens/);
+const usageApiRoute = readFileSync("app/api/usage/route.ts", "utf8");
+assert.match(usageApiRoute, /freeDailyCredits/);
+assert.match(usageApiRoute, /coderDailyCredits/);
+assert.match(usageApiRoute, /tokensToCredits\(usage\.used\)/);
+assert.doesNotMatch(usageApiRoute, /freeDailyTokens|coderDailyTokens|maxDailyTokens/);
+assert.match(chatPage, /data\.creditsWindow/);
+assert.doesNotMatch(chatPage, /data\.tokenWindow/);
 // Coder quota exhaustion must display the server's current allowance message and reset time,
 // never the retired 3,000-token Craft V5 message or legacy pausedUntil field.
 const chatPage = readFileSync("app/page.tsx", "utf8");
