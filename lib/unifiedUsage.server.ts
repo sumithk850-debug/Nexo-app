@@ -15,7 +15,7 @@ export interface UsageReservation {
   reservedTokens: number;
   usedTokens: number;
   remainingTokens: number;
-  resetAt: string;
+  resetAt: string | null;
 }
 
 function buildOwnerKey(userId: string | null, sessionId: string): string {
@@ -72,7 +72,7 @@ export async function reserveIntelligenceTokens(input: {
     reservedTokens,
     usedTokens: Number(row.used_tokens ?? 0),
     remainingTokens: Number(row.remaining_tokens ?? 0),
-    resetAt: String(row.reset_at),
+    resetAt: row.reset_at ? String(row.reset_at) : null,
   } satisfies UsageReservation : undefined;
   return {
     allowed: Boolean(row.allowed),
