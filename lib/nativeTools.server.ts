@@ -74,7 +74,7 @@ async function fetchProviderWithRetry(
 import { createHash } from "node:crypto";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { callGitHubMcpTool, getGitHubMcpToolDefinitions } from "@/lib/githubMcp.server";
 import { createGitHubMcpWriteApproval, executeApprovedGitHubMcpWrite, getPendingGitHubMcpWriteApproval, cancelPendingGitHubMcpWriteApprovals } from "@/lib/githubMcpApproval.server";
 import { SupabaseClient } from "@/lib/supabaseClient.server";
@@ -328,14 +328,19 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
   const [githubReady, supabaseReady, vercelReady] = await Promise.all([
     (async () => {
       const connection = github.data;
-      if (!githubEnabled || !connection?.selected_repo || !(connection.access_token || connection.installation_id)) return false;
+      if (!githubEnabled || !connection || !(connection.access_token || connection.installation_id)) return false;
       try {
         const credential = await resolveGithubConnectionCredential({
           installationId: connection.installation_id,
           encryptedOAuthToken: connection.access_token,
         });
-        if (!credential) return false;
-        const response = await fetch(`https://api.github.com/repos/${connection.selected_repo}`, {
+        if (!credential || (connection.installation_id && credential.source !== "github-app")) return false;
+        const target = connection.selected_repo
+          ? "https://api.github.com/repos/" + connection.selected_repo
+          : credential.source === "github-app"
+            ? "https://api.github.com/installation/repositories?per_page=1"
+            : "https://api.github.com/user/repos?per_page=1";
+        const response = await fetch(target, {
           headers: githubApiHeaders(credential.token),
           cache: "no-store",
           signal: AbortSignal.timeout(8_000),
@@ -380,13 +385,45 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
   return definitions;
 }
 
-async function githubConnection(userId: string) {
-  const { data, error } = await getSupabaseAdmin().from("github_connections").select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle();
-  if (error || !data?.selected_repo) throw new Error("GitHub is not connected to a selected repository.");
-  const repository = repoParts(data.selected_repo);
-  if (!repository) throw new Error("The selected GitHub repository is invalid.");
-  const credential = await resolveGithubConnectionCredential({ installationId: data.installation_id, encryptedOAuthToken: data.access_token });
+async function githubConnection(userId: string, rawRepository?: unknown) {
+  const { data, error } = await getSupabaseAdmin().from("github_connections")
+    .select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle();
+  if (error || !data || !(data.installation_id || data.access_token)) {
+    throw new Error("GitHub is not connected. Connect the GitHub App installation first.");
+  }
+  const requested = cleanString(rawRepository, 200);
+  const target: string = typeof data.selected_repo === "string" && data.selected_repo ? data.selected_repo : requested;
+  if (!target) throw new Error("All Repositories is selected. Specify the exact owner/repository in the repository argument.");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(target) || target.split("/").some((part) => part === "." || part === "..")) {
+    throw new Error("The requested GitHub repository must be an exact owner/repository name.");
+  }
+  if (data.selected_repo && requested && requested.toLowerCase() !== data.selected_repo.toLowerCase()) {
+    throw new Error("Repository access is restricted to the repository selected in Settings.");
+  }
+
+  if (data.installation_id) {
+    const installation = await resolveGithubConnectionCredential({ installationId: data.installation_id });
+    if (!installation || installation.source !== "github-app") {
+      throw new Error("The GitHub App installation is unavailable. Reconnect the App.");
+    }
+    const response = await fetch("https://api.github.com/repos/" + target, {
+      headers: githubApiHeaders(installation.token), cache: "no-store", signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("The requested repository is not included in the GitHub App installation.");
+    const metadata = await response.json() as { id?: number };
+    if (!Number.isSafeInteger(metadata.id)) throw new Error("GitHub did not return a valid repository id.");
+    const scoped = await createInstallationAccessToken(data.installation_id, [metadata.id as number]);
+    return { repository: repoParts(target)!, token: scoped.token };
+  }
+
+  const credential = await resolveGithubConnectionCredential({ encryptedOAuthToken: data.access_token });
   if (!credential) throw new Error("GitHub needs to be reconnected before repository reads.");
+  const response = await fetch("https://api.github.com/repos/" + target, {
+    headers: githubApiHeaders(credential.token), cache: "no-store", signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("The requested repository is not available to the linked GitHub account.");
+  const repository = repoParts(target);
+  if (!repository) throw new Error("The requested repository name is invalid.");
   return { repository, token: credential.token };
 }
 const BATCH_MAX_FILES = 25;
@@ -421,13 +458,13 @@ async function fetchRepoFileText(token: string, repository: { owner: string; rep
   return buffer.toString("utf8");
 }
 
-async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal) {
+async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal, rawRepository?: unknown) {
   const path = cleanString(rawPath, 400);
   if (!safeRepoPath(path)) throw new Error("Provide a safe repository-relative file path.");
   const offset = typeof rawOffset === "number" && Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   // Leave room for JSON escaping and the other fields, so a chunk always fits in one tool result.
   const chunkChars = Math.max(2_000, Math.floor(maxResultChars * 0.6));
-  const { repository, token } = await githubConnection(userId);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   const text = await fetchRepoFileText(token, repository, path, signal);
   if (offset >= text.length && text.length > 0) throw new Error("offset is past the end of this file (" + text.length + " characters).");
   const end = Math.min(text.length, offset + chunkChars);
@@ -444,11 +481,11 @@ async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unkn
 }
 
 /** Reads up to 25 files in one call, in order, within one shared size budget. */
-async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal) {
+async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal, rawRepository?: unknown) {
   const requested = Array.isArray(rawPaths) ? rawPaths.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean) : [];
   const paths = [...new Set(requested)].slice(0, BATCH_MAX_FILES);
   if (paths.length === 0) throw new Error("Provide at least one file path.");
-  const { repository, token } = await githubConnection(userId);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   type FileOutcome = { path: string; content?: string; startOffset?: number; endOffset?: number; totalChars?: number; hasMore?: boolean; nextOffset?: number; skipped?: boolean; error?: string };
   const files: FileOutcome[] = [];
   let budget = BATCH_RESULT_CHARS - 1_500 - paths.length * 120;
@@ -487,11 +524,11 @@ async function githubReadFiles(userId: string, rawPaths: unknown, signal?: Abort
     ...(incomplete.length ? { incompletePaths: incomplete, note: "Some files were cut or skipped to fit the size budget: call github_read_files again with incompletePaths (or github_read_file with nextOffset) to read the rest." } : {}),
   };
 }
-async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal) {
+async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal, rawRepository?: unknown) {
   const skip = typeof rawSkip === "number" && Number.isFinite(rawSkip) && rawSkip > 0 ? Math.floor(rawSkip) : 0;
   const prefix = cleanString(rawPrefix, 300).replace(/^\/+|\/+$/g, "");
   if (prefix && !safeRepoPath(prefix)) throw new Error("Provide a safe folder prefix.");
-  const { repository, token } = await githubConnection(userId);
+  const { repository, token } = await githubConnection(userId, rawRepository);
   const headers = githubApiHeaders(token);
   const base = "https://api.github.com/repos/" + repository.owner + "/" + repository.repo;
   const repoResponse = await fetch(base, { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) });
@@ -692,9 +729,9 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       };
     }
 
-    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal);
-    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal);
-    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal);
+    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal, args.repository);
+    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal, args.repository);
+    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal, args.repository);
     if (name === "supabase_list_projects") {
       const client = await SupabaseClient.forUser(userId, context.signal);
       const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;

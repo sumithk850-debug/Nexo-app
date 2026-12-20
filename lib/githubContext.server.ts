@@ -5,7 +5,7 @@
 // system prompt. Never import this into a "use client" file.
 
 import { createClient } from "@supabase/supabase-js";
-import { resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
   MAX_AUTO_FILE_CHARS,
   MAX_AUTO_TOTAL_CHARS,
@@ -195,14 +195,7 @@ export async function buildGithubContext(
       : "";
     return { connected: false, repoFullName: null, canWrite: null, contextBlock, fetchedFilePaths: [] };
   }
-  if (!connection.selected_repo) {
-    const contextBlock = isRepositoryQuestion(latestUserMessage)
-      ? `\n\nGITHUB IS CONNECTED${connection.github_username ? ` (account: ${connection.github_username})` : ""} but NO REPOSITORY IS SELECTED. If the user asks about their repository or code, tell them to open Integrations → GitHub and pick the repository they want you to work on. Do not say GitHub is not connected, and do not invent repository contents.`
-      : "";
-    return { connected: true, repoFullName: null, canWrite: null, contextBlock, fetchedFilePaths: [] };
-  }
-
-  const repoFullName = connection.selected_repo;
+  let repoFullName: string | null = connection.selected_repo;
   let credential = await resolveGithubConnectionCredential({
     installationId: connection.installation_id,
     encryptedOAuthToken: connection.access_token,
@@ -212,13 +205,67 @@ export async function buildGithubContext(
       connected: true,
       repoFullName,
       canWrite: null,
-      contextBlock: `\n\nThe user has repository "${repoFullName}" selected as active, but its saved secret could not be used. Ask the user to reconnect GitHub in Integrations.`,
+      contextBlock: `\n\nGitHub is connected, but its saved credentials could not be used. Ask the user to reconnect GitHub in Integrations.`,
       fetchedFilePaths: [],
     };
   }
 
-  // Verify effective push permission. Prefer the scoped GitHub App token,
-  // but use the user's encrypted PAT/OAuth credential if the App is read-only.
+  if (connection.installation_id && credential.source !== "github-app") {
+    return {
+      connected: true, repoFullName, canWrite: null,
+      contextBlock: "\n\nThe GitHub App installation credential is unavailable. Do not fall back to broader OAuth access; ask the user to reconnect the GitHub App.",
+      fetchedFilePaths: [],
+    };
+  }
+
+  if (!repoFullName) {
+    if (credential.source !== "github-app" || !connection.installation_id) {
+      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGitHub is connected. No repository is selected, so repository access is available through the linked GitHub account. The user can mention a repository name to target it, or choose one in Settings.`, fetchedFilePaths: [] };
+    }
+    try {
+      const available: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const response = await fetchGithubRead(`${GITHUB_API}/installation/repositories?per_page=100&page=${page}`, credential.token);
+        if (!response?.ok) throw new Error("Could not list installed repositories.");
+        const payload = await response.json();
+        const batch = Array.isArray(payload.repositories) ? payload.repositories : null;
+        if (!batch) throw new Error("GitHub returned an invalid installed repository list.");
+        available.push(...batch);
+        if (batch.length < 100) break;
+      }
+      const message = latestUserMessage.toLowerCase();
+      const exactMatches = available.filter((item: any) => typeof item.full_name === "string" && message.includes(item.full_name.toLowerCase()));
+      const shortMatches = available.filter((item: any) => typeof item.name === "string" && new RegExp("(^|[^a-z0-9_.-])" + item.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z0-9_.-]|$)", "i").test(latestUserMessage));
+      const mentioned = exactMatches.length === 1 ? exactMatches[0] : exactMatches.length > 1 ? null : shortMatches.length === 1 ? shortMatches[0] : null;
+      if (mentioned?.full_name) repoFullName = mentioned.full_name;
+      else {
+        const names = available.map((item: any) => item.full_name).filter((name: unknown): name is string => typeof name === "string");
+        const listing = names.length ? names.join(", ") : "No repositories are currently included in the GitHub App installation.";
+        return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGITHUB IS CONNECTED. No single repository is selected in Settings, so KYVORIX has access to ALL repositories included in the GitHub App installation. Available repositories: ${listing}. If the user asks for work on a particular repository, identify it from the message or use GitHub tools across the installation; do not ask them to select one in Settings.`, fetchedFilePaths: [] };
+      }
+    } catch {
+      return { connected: true, repoFullName: null, canWrite: null, contextBlock: `\n\nGitHub is connected and no repository is selected. All repositories granted to the GitHub App installation are in scope, but the repository inventory could not be loaded for this turn. Do not say no repositories are available; retry the installed repository listing when needed.`, fetchedFilePaths: [] };
+    }
+  }
+
+  if (!repoFullName) {
+    return { connected: true, repoFullName: null, canWrite: null, contextBlock: "\n\nGitHub is connected and all installed repositories are in scope.", fetchedFilePaths: [] };
+  }
+
+  if (connection.installation_id && credential.source === "github-app") {
+    const access = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
+    if (!access?.ok) {
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\n\nThe selected repository is not included in the GitHub App installation. Do not use OAuth to bypass the App repository boundary.`, fetchedFilePaths: [] };
+    }
+    const metadata = await access.json() as { id?: number };
+    if (!Number.isSafeInteger(metadata.id)) {
+      return { connected: true, repoFullName, canWrite: null, contextBlock: `\n\nGitHub did not return a valid repository identifier for the selected repository.`, fetchedFilePaths: [] };
+    }
+    const scoped = await createInstallationAccessToken(connection.installation_id, [metadata.id as number]);
+    credential = { token: scoped.token, source: "github-app", expiresAt: scoped.expiresAt };
+  }
+
+  // Verify effective push permission using only the App-scoped repository credential.
   let canWrite: boolean | null = null;
   try {
     const permissionResponse = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, credential.token);
@@ -229,34 +276,12 @@ export async function buildGithubContext(
   } catch {
     canWrite = null;
   }
-  if (canWrite !== true && credential.source === "github-app" && connection.access_token) {
-    const userCredential = await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token });
-    if (userCredential) {
-      const userPermissionResponse = await fetchGithubRead(`${GITHUB_API}/repos/${repoFullName}`, userCredential.token);
-      if (userPermissionResponse?.ok) {
-        const userPermissionData = await userPermissionResponse.json();
-        if (userPermissionData?.permissions?.push === true) {
-          credential = userCredential;
-          canWrite = true;
-        } else if (canWrite === null) {
-          canWrite = false;
-        }
-      }
-    }
-  }
+
   let tree = await fetchRepoTree(repoFullName, credential.token);
   // An App installation may be valid but not include the selected repository.
   // Retry with the existing encrypted OAuth connection without exposing either
   // credential to the client or the model.
-  if (tree.length === 0 && credential.source === "github-app") {
-    const oauthCredential = await resolveGithubConnectionCredential({
-      encryptedOAuthToken: connection.access_token,
-    });
-    if (oauthCredential) {
-      credential = oauthCredential;
-      tree = await fetchRepoTree(repoFullName, credential.token);
-    }
-  }
+
   if (tree.length === 0) {
     // Repo is selected but we couldn't read it (bad token, repo deleted, etc.)
     // Tell the model plainly rather than pretending nothing is connected.

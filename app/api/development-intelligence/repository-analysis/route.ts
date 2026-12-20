@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getDevelopmentIntelligenceAdmin } from "@/lib/developmentIntelligence.server";
-import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 
 export const runtime = "nodejs";
 
@@ -142,6 +142,7 @@ export async function GET(request: NextRequest) {
   if (verified.response) return verified.response;
 
   const requestedPath = safePath(request.nextUrl.searchParams.get("path"));
+  const requestedRepo = (request.nextUrl.searchParams.get("repository") ?? "").trim();
   try {
     const admin = getDevelopmentIntelligenceAdmin();
     const { data: connection, error: connectionError } = await admin
@@ -150,27 +151,48 @@ export async function GET(request: NextRequest) {
       .eq("user_id", verified.user.id)
       .maybeSingle();
 
-    if (connectionError || !connection?.selected_repo) {
-      return NextResponse.json({ error: "Connect GitHub and choose a repository first." }, { status: 404 });
+    if (connectionError || !connection) {
+      return NextResponse.json({ error: "Connect GitHub before analyzing repositories." }, { status: 404 });
+    }
+    const targetRepo = connection.selected_repo ?? requestedRepo;
+    if (!targetRepo) {
+      return NextResponse.json({ error: "All Repositories is enabled. Provide the exact owner/repository to analyze." }, { status: 400 });
+    }
+    if (connection.selected_repo && requestedRepo && requestedRepo.toLowerCase() !== connection.selected_repo.toLowerCase()) {
+      return NextResponse.json({ error: "Settings restricts access to the repository selected there." }, { status: 403 });
+    }
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(targetRepo)) {
+      return NextResponse.json({ error: "Provide a valid owner/repository target." }, { status: 400 });
     }
 
     const credential = await resolveGithubConnectionCredential({
       installationId: connection.installation_id,
       encryptedOAuthToken: connection.access_token,
     });
-    if (!credential) return NextResponse.json({ error: "Reconnect GitHub to analyze this repository." }, { status: 401 });
-    const token = credential.token;
+    if (!credential || (connection.installation_id && credential.source !== "github-app")) {
+      return NextResponse.json({ error: "The GitHub App installation is unavailable. Reconnect it before analyzing repositories." }, { status: 401 });
+    }
+    let token = credential.token;
+    if (credential.source === "github-app" && connection.installation_id) {
+      const accessResponse = await fetch("https://api.github.com/repos/" + targetRepo, {
+        headers: githubApiHeaders(token), cache: "no-store",
+      });
+      if (!accessResponse.ok) return NextResponse.json({ error: "The requested repository is not included in the GitHub App installation." }, { status: 403 });
+      const metadata = await accessResponse.json() as { id?: number };
+      if (!Number.isSafeInteger(metadata.id)) return NextResponse.json({ error: "GitHub did not return a valid repository id." }, { status: 409 });
+      token = (await createInstallationAccessToken(connection.installation_id, [metadata.id as number])).token;
+    }
 
-    const repoResponse = await fetch(`https://api.github.com/repos/${connection.selected_repo}`, {
+    const repoResponse = await fetch("https://api.github.com/repos/" + targetRepo, {
       headers: githubApiHeaders(token), cache: "no-store",
     });
     const repository = (await repoResponse.json().catch(() => null)) as GitHubRepository | null;
     if (!repoResponse.ok || !repository?.default_branch) {
-      return NextResponse.json({ error: "The selected repository is unavailable. Reconnect GitHub or choose another repository." }, { status: 502 });
+      return NextResponse.json({ error: "The requested repository is unavailable in the connected access scope." }, { status: 502 });
     }
 
     const treeResponse = await fetch(
-      `https://api.github.com/repos/${connection.selected_repo}/git/trees/${encodeURIComponent(repository.default_branch)}?recursive=1`,
+      `https://api.github.com/repos/${targetRepo}/git/trees/${encodeURIComponent(repository.default_branch)}?recursive=1`,
       { headers: githubApiHeaders(token), cache: "no-store" },
     );
     const treePayload = (await treeResponse.json().catch(() => null)) as { tree?: GitHubTreeItem[]; truncated?: boolean } | null;
@@ -181,7 +203,7 @@ export async function GET(request: NextRequest) {
     // Workflow health is optional read-only metadata. A repository can still be analyzed
     // when Actions access is unavailable, and no response data is persisted.
     const workflowResponse = await fetch(
-      `https://api.github.com/repos/${connection.selected_repo}/actions/runs?per_page=10`,
+      `https://api.github.com/repos/${targetRepo}/actions/runs?per_page=10`,
       { headers: githubApiHeaders(token), cache: "no-store" },
     );
     const workflowPayload = (await workflowResponse.json().catch(() => null)) as { workflow_runs?: GitHubWorkflowRun[] } | null;
