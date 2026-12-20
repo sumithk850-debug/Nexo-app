@@ -1,0 +1,12 @@
+{
+  "name": "KYVORIX AI",
+  "short_name": "KYVORIX",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [
+    { "src": "/nexo-integration-logo.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}

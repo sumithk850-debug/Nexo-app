@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
+import { isPushTerminalStatus, sendJobFinishedPush } from "@/lib/pushNotifications.server";
 
 export const COMMAND_JOB_COLUMNS = "id,title,repo_full_name,tasks,status,workflow_run_id,workflow_url,progress,last_error,created_at,started_at,deadline_at,completed_at";
 /** Includes the live output; only exists after migrations/021_command_runner_v3.sql. */
@@ -137,8 +138,13 @@ export async function refreshCommandJobFromGithub<T extends Record<string, any>>
           ? (run.updated_at ?? new Date().toISOString()) : null,
         updated_at: new Date().toISOString(),
       };
+      const previousStatus = job.status;
       await admin.from("command_execution_jobs").update(update).eq("id", id).eq("user_id", userId);
       Object.assign(job, update);
+      // Phone notification: only on the one transition from an active run to a finished one. Fire-and-forget.
+      if (isPushTerminalStatus(nextStatus) && ["queued", "running"].includes(previousStatus)) {
+        void sendJobFinishedPush(userId, id, nextStatus);
+      }
     } else if (runListOk && !job.workflow_run_id && job.status === "queued" && isStaleUnmatchedJob(job.created_at)) {
       // The workflow run never showed up (dispatch lost, workflow disabled, run list rolled over). Without this
       // the job would sit in "queued" forever and keep occupying one of the user's concurrent-task slots.

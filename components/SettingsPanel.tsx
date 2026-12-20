@@ -8,6 +8,7 @@ import { authenticatedFetch } from "@/lib/authFetch";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
 import { RepoSelector } from "./RepoSelector";
 import { EnvironmentRunnerSetup } from "./EnvironmentRunnerSetup";
+import { PushNotificationToggle } from "./PushNotificationToggle";
 import { applyTheme, getStoredAccent, getStoredTheme, type AccentColor, type Theme } from "@/lib/theme";
 
 interface UserSettings {
@@ -438,6 +439,8 @@ export function SettingsPanel({
                   : "Save memory"}
               </button>
             </section>
+
+            <div hidden={activeCategory !== "accounts"}><PushNotificationToggle /></div>
 
             {/* Command execution is denied by default and must also be checked server-side. */}
             <section hidden={activeCategory !== "accounts"} className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">

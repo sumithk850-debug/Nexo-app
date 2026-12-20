@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run test:runner-template && npm run test:github-mcp && npm run test:command-intent && npm run test:command-approval && npm run test:runner-orchestrator && npm run test:command-runner && npm run test:command-execution-policy && npm run test:auth-onboarding && npm run test:profile-sidebar && npm run test:context-bridge && npm run test:native-tools && npm run test:web-research && npm run test:github-action-cards && npm run test:action-engine && npm run test:live-tool-events && npm run test:tool-trust && npm run test:tool-fallback && npm run test:native-tool-loop && npm run test:runner-clone && npm run test:phase-d && npm run test:live-progress && npm run test:response-completion && npm run test:web-browse && npm run test:github-context && npm run test:github-access-unification && npm run test:durable-missions && npm run test:deep-research && npm run test:browser-extension && npm run test:supabase-dispatcher && npm run test:security && npm run test:clarification && npm run test:openrouter-routing && npm run test:github-commit-fallback && npm run test:github-commit-flow && npm run test:recent-features && npm run test:creator-credits && npm run test:image-vision && npm run test:artifact-intent && npm run test:rls-hardening && npm run test:chat-routing && npm run test:session-id && npm run test:agent-intelligence && npm run test:token-accounting && npm run test:integration-token-lifecycle && npm run test:agent-sdk && npm run test:mission-graph && npm run test:activity-timeline && npm run test:agentic-os && npm run test:checkpoint-resume && next build",
+    "build": "npm run test:runner-template && npm run test:github-mcp && npm run test:command-intent && npm run test:command-approval && npm run test:runner-orchestrator && npm run test:command-runner && npm run test:command-execution-policy && npm run test:auth-onboarding && npm run test:profile-sidebar && npm run test:context-bridge && npm run test:native-tools && npm run test:web-research && npm run test:github-action-cards && npm run test:action-engine && npm run test:live-tool-events && npm run test:tool-trust && npm run test:tool-fallback && npm run test:native-tool-loop && npm run test:runner-clone && npm run test:phase-d && npm run test:live-progress && npm run test:response-completion && npm run test:web-browse && npm run test:github-context && npm run test:github-access-unification && npm run test:durable-missions && npm run test:deep-research && npm run test:browser-extension && npm run test:supabase-dispatcher && npm run test:security && npm run test:clarification && npm run test:openrouter-routing && npm run test:github-commit-fallback && npm run test:github-commit-flow && npm run test:recent-features && npm run test:creator-credits && npm run test:image-vision && npm run test:artifact-intent && npm run test:rls-hardening && npm run test:chat-routing && npm run test:session-id && npm run test:agent-intelligence && npm run test:token-accounting && npm run test:integration-token-lifecycle && npm run test:agent-sdk && npm run test:mission-graph && npm run test:activity-timeline && npm run test:agentic-os && npm run test:checkpoint-resume && npm run test:push-notifications && next build",
     "start": "next start",
     "lint": "eslint .",
     "test:command-execution-policy": "rm -rf .tmp-command-execution-policy-test && tsc --ignoreConfig --types node,react,react-dom scripts/verify-command-execution-policy.ts lib/commandExecutionPolicy.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-command-execution-policy-test && node .tmp-command-execution-policy-test/scripts/verify-command-execution-policy.js",
@@ -58,11 +58,13 @@
     "test:checkpoint-resume": "rm -rf .tmp-checkpoint-resume-test && tsc --ignoreConfig --types node,react,react-dom lib/checkpointSupervisor.ts lib/responseContinuation.ts scripts/verify-checkpoint-resume.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-checkpoint-resume-test && node .tmp-checkpoint-resume-test/scripts/verify-checkpoint-resume.js && rm -rf .tmp-checkpoint-resume-test",
     "test:background-execution": "rm -rf .tmp-background-execution-test && tsc --ignoreConfig --types node,react,react-dom lib/progressSteps.ts scripts/verify-background-execution.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-background-execution-test && node .tmp-background-execution-test/scripts/verify-background-execution.js && rm -rf .tmp-background-execution-test",
     "test:sub-agents": "rm -rf .tmp-sub-agents-test && tsc --ignoreConfig --types node,react,react-dom lib/subAgentContract.ts lib/progressSteps.ts lib/activityTimeline.ts scripts/verify-sub-agents.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-sub-agents-test && node .tmp-sub-agents-test/scripts/verify-sub-agents.js && rm -rf .tmp-sub-agents-test",
-    "test:agentic-os": "rm -rf .tmp-agentic-os-test && tsc --ignoreConfig --types node,react,react-dom lib/repoPlaybooks.ts lib/selfHealLoop.ts lib/browserDomFix.ts lib/progressSteps.ts scripts/verify-agentic-os.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-agentic-os-test && node .tmp-agentic-os-test/scripts/verify-agentic-os.js && rm -rf .tmp-agentic-os-test"
+    "test:agentic-os": "rm -rf .tmp-agentic-os-test && tsc --ignoreConfig --types node,react,react-dom lib/repoPlaybooks.ts lib/selfHealLoop.ts lib/browserDomFix.ts lib/progressSteps.ts scripts/verify-agentic-os.ts --rootDir . --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck --outDir .tmp-agentic-os-test && node .tmp-agentic-os-test/scripts/verify-agentic-os.js && rm -rf .tmp-agentic-os-test",
+    "test:push-notifications": "node scripts/verify-push-notifications.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.105",
     "@codesandbox/sandpack-react": "^2.20.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@supabase/supabase-js": "2.117.3",
     "@vercel/analytics": "^2.0.1",
     "ai": "7.1.5",
@@ -79,14 +81,15 @@
     "react-markdown": "^9.0.1",
     "remark-gfm": "^4.0.0",
     "tweetnacl": "^1.0.3",
-    "zod": "4.6.7",
-    "@modelcontextprotocol/client": "2.5.0"
+    "web-push": "^3.6.7",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
     "@types/prismjs": "^1.26.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/web-push": "^3.6.4",
     "autoprefixer": "10.6.1",
     "eslint": "^8.57.0",
     "eslint-config-next": "14.2.5",
