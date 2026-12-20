@@ -267,7 +267,7 @@ async function main() {
     accessToken: OAUTH_TOKEN,
     handler: (call) =>
       call.method === "GET" && call.url === API
-        ? { status: 200, body: { default_branch: "main", permissions: { push: false } } }
+        ? { status: 200, body: { id: 123, default_branch: "main", permissions: { push: false } } }
         : happy(call),
   });
   result = await run();
