@@ -204,7 +204,7 @@ async function main() {
   });
   result = await run();
   assert.equal(result.status, 403, "B: App-scoped access denial must be rejected");
-  assert.match(result.body.error, /not included in the GitHub App installation/i);
+  assert.match(result.body.error, /not included in the connected GitHub App installation/i);
   assert.equal(state.calls.some((call) => call.method === "GET" && call.url === API && call.token === OAUTH_TOKEN), false);
   assert.equal(writeCalls().length, 0, "B: no writes occur outside App installation scope");
 
