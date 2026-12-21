@@ -23,5 +23,6 @@
       "path": "/api/cron/run-agent-watchers",
       "schedule": "0 3 * * *"
     }
-  ]
+  ],
+  "installCommand": "npm ci"
 }
