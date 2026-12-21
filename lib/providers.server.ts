@@ -290,10 +290,11 @@ function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
   const isMaxMode = id === "brainex-10.8";
   return {
     ...config,
-    provider: isMaxMode ? "gemini" : "groq",
-    model: isMaxMode ? INTELLIGENCE_MAX_MODEL : BRAINEX_MODEL,
-    geminiFallbackModels: isMaxMode ? [] : [INTELLIGENCE_GEMINI_FALLBACK],
-    groqFallbackModels: isMaxMode ? [BRAINEX_MODEL] : [],
+    // Low and Medium: Gemini 3.1 Flash-Lite is the primary model, Groq GPT-OSS 120B the recovery route.
+    provider: "gemini",
+    model: isMaxMode ? INTELLIGENCE_MAX_MODEL : INTELLIGENCE_GEMINI_FALLBACK,
+    geminiFallbackModels: [],
+    groqFallbackModels: isMaxMode ? [BRAINEX_MODEL] : [BRAINEX_MODEL],
     fallbackModels: isMaxMode ? BRAINEX_FALLBACKS : [],
     systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
   };

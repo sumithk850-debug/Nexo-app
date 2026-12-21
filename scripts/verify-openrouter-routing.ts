@@ -43,11 +43,11 @@ for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
     assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq", "Max's GPT-OSS fallback must resolve to Groq");
     assert(candidateModelsFor(config)[0] === "gemini-3.8-flash" && candidateModelsFor(config)[1] === "openai/gpt-oss-120b", "Max candidate order must start with Gemini then Groq");
   } else {
-    assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use GPT-OSS 120B through Groq`);
+    assert(config.provider === "gemini" && config.model === "gemini-3.1-flash-lite", `${id} must use Gemini 3.1 Flash-Lite as primary`);
     assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not use OpenRouter fallbacks`);
-    assert(JSON.stringify(config.geminiFallbackModels) === JSON.stringify(["gemini-3.1-flash-lite"]), `${id} must fall back to Gemini 3.1 Flash-Lite`);
-    assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq" && providerForCandidate(config, "gemini-3.1-flash-lite") === "gemini", `${id} candidate providers are wrong`);
-    assert(JSON.stringify(candidateModelsFor(config)) === JSON.stringify(["openai/gpt-oss-120b", "gemini-3.1-flash-lite"]), `${id} candidate order must be primary then Gemini`);
+    assert(JSON.stringify(config.groqFallbackModels) === JSON.stringify(["openai/gpt-oss-120b"]), `${id} must recover on GPT-OSS 120B through Groq`);
+    assert(providerForCandidate(config, "gemini-3.1-flash-lite") === "gemini" && providerForCandidate(config, "openai/gpt-oss-120b") === "groq", `${id} candidate providers are wrong`);
+    assert(JSON.stringify(candidateModelsFor(config)) === JSON.stringify(["gemini-3.1-flash-lite", "openai/gpt-oss-120b"]), `${id} candidate order must be primary then Groq`);
   }
 }
 const spadec = getModelToolCapability("spadec-3.5");

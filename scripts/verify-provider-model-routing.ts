@@ -15,9 +15,9 @@ const galexMedium = INTELLIGENCE_MODE_PROVIDER_CONFIG["galex-4.0"];
 const max = INTELLIGENCE_MODE_PROVIDER_CONFIG["brainex-10.8"];
 
 for (const [name, config] of [["Low", low], ["Medium", medium], ["Galex Medium", galexMedium]] as const) {
-  assert.equal(config.provider, "groq", name + " must use Groq as the primary provider");
-  assert.equal(config.model, "openai/gpt-oss-120b", name + " must use GPT-OSS 120B");
-  assert.deepEqual(config.geminiFallbackModels, ["gemini-3.1-flash-lite"], name + " must fall back to Gemini 3.1 Flash-Lite");
+  assert.equal(config.provider, "gemini", name + " must use Gemini as the primary provider");
+  assert.equal(config.model, "gemini-3.1-flash-lite", name + " must use Gemini 3.1 Flash-Lite");
+  assert.deepEqual(config.groqFallbackModels, ["openai/gpt-oss-120b"], name + " must recover on GPT-OSS 120B via Groq");
   assert.deepEqual(config.fallbackModels, [], name + " must not silently route to OpenRouter");
 }
 
