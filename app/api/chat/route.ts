@@ -9,6 +9,7 @@ import {
   CODER_PROMPT_OVERRIDES,
   candidateModelsFor,
   providerForCandidate,
+  hasConfiguredProviderKey,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
 import { buildGithubContext } from "@/lib/githubContext.server";
@@ -889,14 +890,13 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const openRouterApiKey =
       process.env.OPENROUTER_API_KEY;
 
-    const hasConfiguredProviderKey =
-      config.provider === "gemini"
-        ? Boolean(geminiApiKey || openRouterApiKey)
-        : config.provider === "groq"
-          ? Boolean(groqApiKey || geminiApiKey || openRouterApiKey)
-          : Boolean(openRouterApiKey);
+    const hasProviderKey = hasConfiguredProviderKey(config, {
+      openrouter: Boolean(openRouterApiKey),
+      gemini: Boolean(geminiApiKey),
+      groq: Boolean(groqApiKey),
+    });
 
-    if (!hasConfiguredProviderKey) {
+    if (!hasProviderKey) {
       return new Response(
         JSON.stringify({
           error:
