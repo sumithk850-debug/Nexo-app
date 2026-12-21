@@ -419,6 +419,7 @@ export async function POST(req: NextRequest) {
         capabilityModelId: isCoder && coderModel ? coderModel : modelId,
         fallbackModels: baseConfig.fallbackModels,
         geminiFallbackModels: baseConfig.geminiFallbackModels,
+        groqFallbackModels: baseConfig.groqFallbackModels,
         systemPrompt: workerSystemPrompt,
         messages: [...conversationHistory, { role: "user", content: task.instruction }],
         userId,
