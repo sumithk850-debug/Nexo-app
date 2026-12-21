@@ -5,6 +5,7 @@ import {
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
   candidateModelsFor,
   providerForCandidate,
+  hasConfiguredProviderKey,
 } from "../lib/providers.server";
 
 const low = INTELLIGENCE_MODE_PROVIDER_CONFIG["nexio-1.1"];
@@ -32,5 +33,27 @@ assert.deepEqual(candidateModelsFor(max).slice(0, 2), ["gemini-3.8-flash", "open
 
 assert.equal(PROVIDER_CONFIG["craft-v3"].provider, "gemini");
 assert.equal(PROVIDER_CONFIG["craft-v3"].model, "gemini-3.8-flash", "Craft V3 Lite must use Gemini 3.8 Flash");
+
+
+assert.equal(
+  hasConfiguredProviderKey(max, { openrouter: false, gemini: false, groq: true }),
+  true,
+  "Max must pass the provider-key gate when only its configured Groq fallback key is available",
+);
+assert.equal(
+  hasConfiguredProviderKey(max, { openrouter: false, gemini: false, groq: false }),
+  false,
+  "Max must fail the provider-key gate when no configured provider key is available",
+);
+assert.equal(
+  hasConfiguredProviderKey(low, { openrouter: false, gemini: true, groq: false }),
+  true,
+  "Low must pass the provider-key gate when its configured Gemini fallback key is available",
+);
+assert.equal(
+  hasConfiguredProviderKey(low, { openrouter: false, gemini: false, groq: false }),
+  false,
+  "Low must fail the provider-key gate when no configured provider key is available",
+);
 
 console.log("Provider model routing checks passed.");
