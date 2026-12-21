@@ -80,6 +80,7 @@ import { callGitHubMcpTool, getGitHubMcpToolDefinitions } from "@/lib/githubMcp.
 import { createGitHubMcpWriteApproval, executeApprovedGitHubMcpWrite, getPendingGitHubMcpWriteApproval, cancelPendingGitHubMcpWriteApprovals } from "@/lib/githubMcpApproval.server";
 import { SupabaseClient } from "@/lib/supabaseClient.server";
 import { getVercelConnection, listAccessibleVercelProjects, VercelClient } from "@/lib/vercelClient.server";
+import { type EphemeralTokens } from "@/lib/ephemeralTokens";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
 import { readPublicPage } from "@/lib/urlReader.server";
@@ -118,6 +119,8 @@ export type { NativeToolDefinition };
 export { toOpenRouterTools };
 export interface NativeToolMessage { role: "user" | "assistant"; content: string; }
 export interface NativeToolLoopInput {
+  /** Tokens the user pasted for this request only (never persisted, never shown to the model). Read-only use. */
+  ephemeralTokens?: EphemeralTokens;
   provider: NativeToolProvider;
   model: string;
   /** App-level model id (e.g. "craft-v5"); the provider model id above is not what the capability table is keyed by. */
@@ -312,7 +315,7 @@ function commandIdempotencyKey(userId: string, args: Record<string, unknown>, us
 
 export { shouldUseNativeTools };
 
-export async function getNativeToolDefinitions(userId: string | undefined, githubEnabled: boolean): Promise<NativeToolDefinition[]> {
+export async function getNativeToolDefinitions(userId: string | undefined, githubEnabled: boolean, ephemeral: EphemeralTokens = {}): Promise<NativeToolDefinition[]> {
   const definitions: NativeToolDefinition[] = [WEB_FETCH_TOOL, ...GITHUB_PUBLIC_TOOLS];
   if (process.env.TAVILY_API_KEY) definitions.push(TAVILY_SEARCH_TOOL);
   if (!userId) return definitions;
@@ -374,6 +377,7 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
     })(),
   ]);
 
+  if (!githubReady && ephemeral.github) definitions.push(...GITHUB_TOOLS, GITHUB_BATCH_TOOL);
   if (githubReady) {
     definitions.push(...GITHUB_TOOLS, GITHUB_BATCH_TOOL);
     try {
@@ -383,12 +387,26 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
     }
   }
   if (supabaseReady) definitions.push(...SUPABASE_TOOLS);
-  if (vercelReady) definitions.push(...VERCEL_TOOLS);
+  if (vercelReady || ephemeral.vercel) definitions.push(...VERCEL_TOOLS);
   if (wikipediaEnabled) definitions.push(WIKIPEDIA_TOOL);
   return definitions;
 }
 
-async function githubConnection(userId: string, rawRepository?: unknown) {
+async function githubConnection(userId: string, rawRepository?: unknown, ephemeralToken?: string) {
+  if (ephemeralToken) {
+    // A token the user pasted: read-only, one exact repository named in the call, verified with GitHub itself.
+    const target = cleanString(rawRepository, 200);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(target) || target.split("/").some((part) => part === "." || part === "..")) {
+      throw new Error("Give the exact owner/repository in the repository argument to use the token you provided.");
+    }
+    const response = await fetch("https://api.github.com/repos/" + target, {
+      headers: githubApiHeaders(ephemeralToken), cache: "no-store", signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("The token you provided cannot read that repository.");
+    const repository = repoParts(target);
+    if (!repository) throw new Error("The requested repository name is invalid.");
+    return { repository, token: ephemeralToken };
+  }
   const { data, error } = await getSupabaseAdmin().from("github_connections")
     .select("selected_repo, installation_id, access_token").eq("user_id", userId).maybeSingle();
   if (error || !data || !(data.installation_id || data.access_token)) {
@@ -461,13 +479,13 @@ async function fetchRepoFileText(token: string, repository: { owner: string; rep
   return buffer.toString("utf8");
 }
 
-async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal, rawRepository?: unknown) {
+async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unknown, maxResultChars = MAX_TOOL_RESULT_CHARS, signal?: AbortSignal, rawRepository?: unknown, ephemeralToken?: string) {
   const path = cleanString(rawPath, 400);
   if (!safeRepoPath(path)) throw new Error("Provide a safe repository-relative file path.");
   const offset = typeof rawOffset === "number" && Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   // Leave room for JSON escaping and the other fields, so a chunk always fits in one tool result.
   const chunkChars = Math.max(2_000, Math.floor(maxResultChars * 0.6));
-  const { repository, token } = await githubConnection(userId, rawRepository);
+  const { repository, token } = await githubConnection(userId, rawRepository, ephemeralToken);
   const text = await fetchRepoFileText(token, repository, path, signal);
   if (offset >= text.length && text.length > 0) throw new Error("offset is past the end of this file (" + text.length + " characters).");
   const end = Math.min(text.length, offset + chunkChars);
@@ -484,11 +502,11 @@ async function githubReadFile(userId: string, rawPath: unknown, rawOffset?: unkn
 }
 
 /** Reads up to 25 files in one call, in order, within one shared size budget. */
-async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal, rawRepository?: unknown) {
+async function githubReadFiles(userId: string, rawPaths: unknown, signal?: AbortSignal, rawRepository?: unknown, ephemeralToken?: string) {
   const requested = Array.isArray(rawPaths) ? rawPaths.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean) : [];
   const paths = [...new Set(requested)].slice(0, BATCH_MAX_FILES);
   if (paths.length === 0) throw new Error("Provide at least one file path.");
-  const { repository, token } = await githubConnection(userId, rawRepository);
+  const { repository, token } = await githubConnection(userId, rawRepository, ephemeralToken);
   type FileOutcome = { path: string; content?: string; startOffset?: number; endOffset?: number; totalChars?: number; hasMore?: boolean; nextOffset?: number; skipped?: boolean; error?: string };
   const files: FileOutcome[] = [];
   let budget = BATCH_RESULT_CHARS - 1_500 - paths.length * 120;
@@ -527,11 +545,11 @@ async function githubReadFiles(userId: string, rawPaths: unknown, signal?: Abort
     ...(incomplete.length ? { incompletePaths: incomplete, note: "Some files were cut or skipped to fit the size budget: call github_read_files again with incompletePaths (or github_read_file with nextOffset) to read the rest." } : {}),
   };
 }
-async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal, rawRepository?: unknown) {
+async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal, rawRepository?: unknown, ephemeralToken?: string) {
   const skip = typeof rawSkip === "number" && Number.isFinite(rawSkip) && rawSkip > 0 ? Math.floor(rawSkip) : 0;
   const prefix = cleanString(rawPrefix, 300).replace(/^\/+|\/+$/g, "");
   if (prefix && !safeRepoPath(prefix)) throw new Error("Provide a safe folder prefix.");
-  const { repository, token } = await githubConnection(userId, rawRepository);
+  const { repository, token } = await githubConnection(userId, rawRepository, ephemeralToken);
   const headers = githubApiHeaders(token);
   const base = "https://api.github.com/repos/" + repository.owner + "/" + repository.repo;
   const repoResponse = await fetch(base, { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) });
@@ -566,7 +584,7 @@ function redactRows(value: unknown) {
 /** The native-tools request may run for 120s; the loop stops starting new work well before that. */
 const TOOL_LOOP_BUDGET_MS = 90_000;
 const MODEL_ROUND_RESERVE_MS = 30_000;
-interface ToolExecutionContext { userMessage?: string; turnStartedAt?: number; maxResultChars?: number; deadlineAt?: number; signal?: AbortSignal }
+interface ToolExecutionContext { ephemeralTokens?: EphemeralTokens; userMessage?: string; turnStartedAt?: number; maxResultChars?: number; deadlineAt?: number; signal?: AbortSignal }
 
 async function executeNativeTool(name: string, rawArgs: unknown, userId?: string, context: ToolExecutionContext = {}): Promise<unknown> {
   if (context.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
@@ -732,9 +750,9 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       };
     }
 
-    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal, args.repository);
-    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal, args.repository);
-    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal, args.repository);
+    if (name === "github_list_files") return await githubListFiles(userId, args.path_prefix, args.skip, context.signal, args.repository, context.ephemeralTokens?.github);
+    if (name === "github_read_files") return await githubReadFiles(userId, args.paths, context.signal, args.repository, context.ephemeralTokens?.github);
+    if (name === "github_read_file") return await githubReadFile(userId, args.path, args.offset, context.maxResultChars, context.signal, args.repository, context.ephemeralTokens?.github);
     if (name === "supabase_list_projects") {
       const client = await SupabaseClient.forUser(userId, context.signal);
       const projects = await client.listProjects() as Array<{ id?: string; name?: string; region?: string }>;
@@ -762,7 +780,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       return { ok: true, project: { id: result.project.id, name: result.project.name }, table, rows: redactRows(rows) };
     }
     if (name === "vercel_list_projects") {
-      const connection = await getVercelConnection(userId, { signal: context.signal });
+      const connection = context.ephemeralTokens?.vercel ? { accessToken: context.ephemeralTokens.vercel } : await getVercelConnection(userId, { signal: context.signal });
       if (!connection) throw new Error("Vercel is not connected to this account.");
       const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, context.signal);
       return { ok: true, projects: inventory.projects.slice(0, 50).map((project) => ({ id: project.id, name: project.name, framework: project.framework, productionUrl: project.productionUrl, scope: project.scope.label })), checkedScopes: inventory.checkedScopes, inaccessibleScopes: inventory.inaccessibleScopes };
@@ -770,7 +788,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
     if (name === "vercel_list_deployments") {
       const projectId = cleanString(args.project_id, 160);
       if (!/^[A-Za-z0-9_-]{1,160}$/.test(projectId)) throw new Error("Provide a valid Vercel project ID.");
-      const connection = await getVercelConnection(userId, { signal: context.signal });
+      const connection = context.ephemeralTokens?.vercel ? { accessToken: context.ephemeralTokens.vercel } : await getVercelConnection(userId, { signal: context.signal });
       if (!connection) throw new Error("Vercel is not connected to this account.");
       const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, context.signal);
       const project = inventory.projects.find((item) => item.id === projectId);
@@ -939,6 +957,7 @@ function toolContext(executed: Array<{ name: string; result: unknown }>): string
  * server-enforced single-use approval workflow; other mutations stay gated.
  */
 export interface GuardedToolContext {
+  ephemeralTokens?: EphemeralTokens;
   userId?: string;
   /** Tool names the caller may use; everything else is refused. */
   allowed: ReadonlySet<string>;
@@ -996,7 +1015,7 @@ export async function runGuardedNativeTool(name: string, rawArgs: unknown, valid
   } else {
     const limit = name === "github_read_files" ? BATCH_RESULT_CHARS : (context.maxResultChars ?? MAX_TOOL_RESULT_CHARS);
     result = sanitizeToolResult(capResult(await executeNativeTool(name, validation.args, context.userId, {
-      userMessage: context.userMessage, turnStartedAt: context.turnStartedAt, deadlineAt: context.deadlineAt, maxResultChars: context.maxResultChars, signal: context.signal,
+      ephemeralTokens: context.ephemeralTokens, userMessage: context.userMessage, turnStartedAt: context.turnStartedAt, deadlineAt: context.deadlineAt, maxResultChars: context.maxResultChars, signal: context.signal,
     }), limit));
   }
   const checked = verifyToolResult(name, result);
@@ -1056,7 +1075,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   const capability = getModelToolCapability(input.capabilityModelId ?? input.model);
   if (!capability.supportsToolCalling) return { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0 };
   const forceFirstTool = shouldForceFirstTool(latest, { commandIntent, approvingPending });
-  let definitions = selectToolCatalog((await getNativeToolDefinitions(input.userId, input.githubEnabled)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research")), latest, commandIntent);
+  let definitions = selectToolCatalog((await getNativeToolDefinitions(input.userId, input.githubEnabled, input.ephemeralTokens)).filter((definition) => !(input.webResearchAlreadyDone && definition.name === "tavily_web_research")), latest, commandIntent);
   // A request to run tasks is served by the command tools only, so the forced
   // first tool call can never be a different (read) tool.
   if (commandIntent) definitions = definitions.filter((definition) => COMMAND_TOOL_NAMES.has(definition.name));
@@ -1250,7 +1269,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const callResults = await mapWithConcurrency(selectedCalls, concurrency, async (call, callIndex) => {
         if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
         const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
-        const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: loopDeadlineAt, maxResultChars: capability.maxResultChars, signal: input.signal });
+        const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { ephemeralTokens: input.ephemeralTokens, userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: loopDeadlineAt, maxResultChars: capability.maxResultChars, signal: input.signal });
         const result = guarded.result;
         const needsApproval = isRecord(result) && result.code === "approval_required";
         const liveSummary = needsApproval && typeof result.summary === "string" ? result.summary : guarded.summary;

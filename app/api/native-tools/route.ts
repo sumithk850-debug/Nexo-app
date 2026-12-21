@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import type { ActionEvent } from "@/lib/actionEngine";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { EPHEMERAL_TOKEN_REQUEST_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
 import { PROVIDER_CONFIG, INTELLIGENCE_MODE_PROVIDER_CONFIG, CRAFT_V5_PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
 import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.server";
 import { signNativeToolContext } from "@/lib/nativeToolSignature.server";
@@ -52,9 +53,11 @@ export async function POST(request: NextRequest) {
             ((item as { role?: unknown }).role === "user" || (item as { role?: unknown }).role === "assistant") &&
             typeof (item as { content?: unknown }).content === "string")
           .slice(-10)
-          .map((item: { role: "user" | "assistant"; content: string }) => ({ role: item.role, content: item.content }))
+          .map((item: { role: "user" | "assistant"; content: string }) => ({ role: item.role, content: stripSecretTokens(item.content) }))
       : [];
-    const messages: NativeToolMessage[] = history.length > 0 ? history : [{ role: "user", content: query }];
+    const messages: NativeToolMessage[] = history.length > 0 ? history : [{ role: "user", content: stripSecretTokens(query) }];
+    // A pasted token travels only in this header; it is never part of the conversation text.
+    const ephemeralTokens = parseEphemeralTokens(request.headers.get(EPHEMERAL_TOKEN_REQUEST_HEADER));
 
     const abortController = new AbortController();
     const abortFromRequest = () => abortController.abort();
@@ -72,13 +75,14 @@ export async function POST(request: NextRequest) {
         };
         try {
           const result = await runNativeToolLoop({
+            ephemeralTokens,
             provider: config.provider,
             model: config.model,
             capabilityModelId,
             fallbackModels: config.fallbackModels,
             geminiFallbackModels: config.geminiFallbackModels,
              groqFallbackModels: config.groqFallbackModels,
-            systemPrompt: config.systemPrompt,
+            systemPrompt: config.systemPrompt + ephemeralTokenPrompt(ephemeralKinds(ephemeralTokens)),
             messages,
             userId: verified.user.id,
             githubEnabled: Boolean(body.githubEnabled),

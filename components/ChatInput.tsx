@@ -1,5 +1,6 @@
 "use client";
 
+import { detectSecretTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
 import Image from "next/image";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus, Layers, Lock, Clock3 } from "lucide-react";
@@ -12,8 +13,8 @@ const WAVE_BAR_COUNT = 24;
 const WAVE_MIN_HEIGHT = 4;
 const WAVE_MAX_HEIGHT = 32;
 
-function extractGithubPersonalAccessToken(value: string): string | null {
-  return value.match(/(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,})/)?.[0] ?? null;
+function extractSecretToken(value: string): string | null {
+  return detectSecretTokens(value)[0]?.token ?? null;
 }
 
 type ToolItem = "files" | "image" | "web" | "wikipedia" | "research" | "artifact" | "browser" | "parallel";
@@ -368,9 +369,11 @@ export function ChatInput({
   }, [toolsOpen]);
 
   function interceptSecret(): boolean {
-    const secret = extractGithubPersonalAccessToken(value);
+    const secret = extractSecretToken(value);
     if (!secret) return false;
-    onChange("");
+    // Only the token is removed; the rest of what the user wrote stays in the box.
+    const rest = stripSecretTokens(value).replace(/\[(?:GitHub|Vercel) token held privately\]/g, "").trim();
+    onChange(rest);
     onSecretDetected?.(secret);
     return true;
   }
@@ -388,10 +391,11 @@ export function ChatInput({
       return;
     }
     const pastedText = e.clipboardData.getData("text");
-    const secret = extractGithubPersonalAccessToken(pastedText);
+    const secret = extractSecretToken(pastedText);
     if (!secret) return;
     e.preventDefault();
-    onChange("");
+    const rest = stripSecretTokens(pastedText).replace(/\[(?:GitHub|Vercel) token held privately\]/g, "").trim();
+    onChange(rest ? `${value}${value && !/\s$/.test(value) ? " " : ""}${rest}` : value);
     onSecretDetected?.(secret);
   }
 

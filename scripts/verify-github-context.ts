@@ -99,7 +99,7 @@ assert.match(repoRoute, /installation\/repositories\?per_page=100&page=/, "Repos
 assert.doesNotMatch(repoRoute, /Include repositories created through the user.s OAuth connection/, "OAuth repositories are not unioned into the App installation inventory");
 assert.match(githubMcp, /createInstallationAccessToken\(data\.installation_id, \[repository\.id as number\]\)/, "A selected repository receives an App token scoped to that repository");
 assert.match(githubMcp, /if \(!data\.selected_repo\) return \{ repository: null/, "No explicit selection uses the App installation-wide token");
-assert.match(native, /githubConnection\(userId, rawRepository\)/, "Native GitHub reads resolve the explicit repository target");
+assert.match(native, /githubConnection\(userId, rawRepository(?:, ephemeralToken)?\)/, "Native GitHub reads resolve the explicit repository target");
 assert.match(native, /createInstallationAccessToken\(data\.installation_id, \[metadata\.id as number\]\)/, "Native GitHub reads are scoped to the requested installed repository");
 assert.match(repoRoute, /OAuth access cannot replace the App repository boundary/, "The repository API fails closed rather than widening App access through OAuth");
 assert.match(read("lib/nativeToolDefinitions.ts"), /Required when Settings is set to All Repositories/, "Native read tools tell the model to pass an explicit repo in all-repository mode");

@@ -57,6 +57,7 @@ import { COMMAND_EXECUTION_CAPABILITY_PROTOCOL } from "@/lib/commandExecutionPol
 import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { buildCommandCapabilityContext } from "@/lib/commandCapability.server";
 import { buildSkillPromptContext } from "@/lib/skillManifest.server";
+import { EPHEMERAL_TOKEN_REQUEST_HEADER, EPHEMERAL_TOKEN_USED_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
 import { buildLiveCapabilityContext } from "@/lib/liveCapabilityStatus.server";
 import { getTodayNewsContext, isDailyNewsRequest } from "@/lib/news.server";
 import { requireCraftV5Access } from "@/lib/craftV5Trial.server";
@@ -637,7 +638,12 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const body = await req.json();
 
     const modelId = body.modelId as NexoModelId;
-    const messages = body.messages as IncomingMessage[];
+    // A token the user pasted travels only in this header. It is never part of the conversation text.
+    const ephemeralTokens = parseEphemeralTokens(req.headers.get(EPHEMERAL_TOKEN_REQUEST_HEADER));
+    const usedEphemeralKinds = ephemeralKinds(ephemeralTokens);
+    const messages = (body.messages as IncomingMessage[]).map((message) => (
+      message && typeof message.content === "string" ? { ...message, content: stripSecretTokens(message.content) } : message
+    ));
     const sessionId = body.sessionId as string | undefined;
     if (!isValidSessionId(sessionId)) {
       return Response.json({ error: "Invalid or missing session." }, { status: 400 });
@@ -1186,6 +1192,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     systemPrompt += GITHUB_REPOSITORY_EXECUTION_PROTOCOL;
     systemPrompt += COMMAND_EXECUTION_CAPABILITY_PROTOCOL;
     systemPrompt += CREATOR_CREDITS_PROTOCOL;
+    systemPrompt += ephemeralTokenPrompt(usedEphemeralKinds);
     systemPrompt += SECRET_HANDLING_PROTOCOL;
     systemPrompt += COMPANION_CONVERSATION_PROTOCOL;
     systemPrompt += STRUCTURED_RESPONSE_PROTOCOL;
@@ -1578,6 +1585,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       tokenRequests: parallelResult.tokenRequests,
       timedOutNearBudget: isCheckpointBudgetExceeded(requestStartedAt, CHECKPOINT_SOFT_DEADLINE_MS - 15_000),
     } : await runNativeToolLoop({
+      ephemeralTokens,
       onActionEvent: (event) => {
         // Cards and narration reach the chat the moment they happen, not after the whole tool loop is over.
         progress.addEvent(event);
@@ -2490,6 +2498,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24), 4_500),
         "X-Kyvorix-Marker-Nonce": toolMarkerNonce,
         "X-Kyvorix-Token-Requests": encodeHeaderJson(nativeToolResult.tokenRequests ?? [], 1_500),
+        ...(usedEphemeralKinds.length ? { [EPHEMERAL_TOKEN_USED_HEADER]: usedEphemeralKinds.join(",") } : {}),
       },
     });
   } catch (err) {

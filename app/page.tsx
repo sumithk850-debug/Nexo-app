@@ -39,6 +39,8 @@ import { BrowserConnectionCard, type BrowserConnectionState } from "@/components
 import { formatDomFixPrompt, sanitizeDomFixCapture } from "@/lib/browserDomFix";
 import type { CoderModelId } from "@/lib/coderModels";
 import { SecretDetectedModal } from "@/components/SecretDetectedModal";
+import { containsSecretToken, detectSecretTokens, revokeReminder, type EphemeralTokenKind } from "@/lib/ephemeralTokens";
+import { clearHeldEphemeralTokens, heldEphemeralTokenHeaders, holdEphemeralToken, releaseHeldEphemeralTokens } from "@/lib/ephemeralTokenStore";
 import { parseCraftResponse, parseCraftSegments, applyDiff, type FileAction } from "@/lib/craftParser";
 import { canAutomaticallyContinue, canRecoverInterruptedResponse, consumeResponseContinuationMarker, isRecoverableResponseStatus, isRecoverableStreamError } from "@/lib/responseContinuation";
 import {
@@ -159,7 +161,7 @@ function removeDraft(sessionId: string, draftId: string): void {
 }
 
 function containsGithubToken(value: string): boolean {
-  return /(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,})/.test(value);
+  return containsSecretToken(value);
 }
 
 interface PendingApproval {
@@ -290,10 +292,14 @@ export default function ChatPage() {
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [developmentIntelligenceOpen, setDevelopmentIntelligenceOpen] = useState(false);
   const [githubIntegrationEnabled, setGithubIntegrationEnabled] = useState(true);
-  const [pendingGithubSecret, setPendingGithubSecret] = useState<string | null>(null);
+  // A pasted GitHub/Vercel token. It lives only in memory; it is never saved, logged or put into the chat text.
+  const [pendingSecret, setPendingSecret] = useState<{ kind: EphemeralTokenKind; token: string } | null>(null);
   const [secretModalOpen, setSecretModalOpen] = useState(false);
-  const [secretSaving, setSecretSaving] = useState(false);
   const [secretSaveError, setSecretSaveError] = useState<string | null>(null);
+  // A held token must never outlive the signed-in session.
+  useEffect(() => {
+    if (!user) clearHeldEphemeralTokens();
+  }, [user]);
   const [browserCardVisible, setBrowserCardVisible] = useState(false);
   const [browserConnectionState, setBrowserConnectionState] = useState<BrowserConnectionState>("unknown");
   const [browserActiveTab, setBrowserActiveTab] = useState<{ title?: string; url?: string } | null>(null);
@@ -1234,42 +1240,24 @@ export default function ChatPage() {
   }
 
   function handleSecretDetected(secret: string) {
-    setPendingGithubSecret(secret);
+    const detected = detectSecretTokens(secret)[0];
+    if (!detected) return;
+    setPendingSecret(detected);
     setSecretSaveError(null);
     setSecretModalOpen(true);
   }
 
   function cancelDetectedSecret() {
-    setPendingGithubSecret(null);
+    setPendingSecret(null);
     setSecretSaveError(null);
     setSecretModalOpen(false);
   }
 
-  async function confirmDetectedSecret() {
-    if (!user || !pendingGithubSecret) return;
-    setSecretSaving(true);
-    setSecretSaveError(null);
-    try {
-      const response = await authenticatedFetch("/api/github/personal-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, token: pendingGithubSecret }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setSecretSaveError(data.error ?? "Could not validate this GitHub secret.");
-        return;
-      }
-      setGithubIntegrationEnabled(true);
-      window.localStorage.setItem("nexo_github_integration_enabled", "true");
-      setPendingGithubSecret(null);
-      setSecretModalOpen(false);
-      await loadSelectedRepo(user.id);
-    } catch {
-      setSecretSaveError("Could not save this GitHub secret. Please try again.");
-    } finally {
-      setSecretSaving(false);
-    }
+  function confirmDetectedSecret() {
+    if (!user || !pendingSecret) return;
+    holdEphemeralToken(pendingSecret.kind, pendingSecret.token);
+    setPendingSecret(null);
+    setSecretModalOpen(false);
   }
 
   async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string) {
@@ -1589,7 +1577,7 @@ export default function ChatPage() {
       // as an Authorization header; the server reads it from there.
       const liveResponse = await authenticatedFetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", [LIVE_PROGRESS_REQUEST_HEADER]: "1" },
+        headers: { "Content-Type": "application/json", [LIVE_PROGRESS_REQUEST_HEADER]: "1", ...heldEphemeralTokenHeaders() },
         signal: controller.signal,
         body: JSON.stringify({
           modelId: effectiveModel,
@@ -2101,6 +2089,13 @@ export default function ChatPage() {
         );
       }
 
+      // The turn is finished: forget any pasted token and remind the user to revoke it.
+      const usedTokenKinds = releaseHeldEphemeralTokens();
+      if (usedTokenKinds.length > 0) {
+        accumulated = `${accumulated.trim()}${revokeReminder(usedTokenKinds, progressLanguage === "si" ? "si" : "en")}`;
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: accumulated } : m)));
+      }
+
       if (chatId && accumulated) {
         await persistAssistantContent(accumulated, "completed");
       }
@@ -2396,7 +2391,7 @@ export default function ChatPage() {
       if (signal.aborted) break;
       const liveResearchRes = await authenticatedFetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", [LIVE_PROGRESS_REQUEST_HEADER]: "1" },
+        headers: { "Content-Type": "application/json", [LIVE_PROGRESS_REQUEST_HEADER]: "1", ...heldEphemeralTokenHeaders() },
         signal,
         body: JSON.stringify({
           modelId: selectedModel,
@@ -2885,7 +2880,7 @@ export default function ChatPage() {
     try {
       const res = await authenticatedFetch("/api/native-tools", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...heldEphemeralTokenHeaders() },
         signal,
         body: JSON.stringify({
           userId: user.id,
@@ -3537,7 +3532,7 @@ export default function ChatPage() {
 
       <SecretDetectedModal
         open={secretModalOpen}
-        saving={secretSaving}
+        kind={pendingSecret?.kind ?? null}
         error={secretSaveError}
         signedIn={Boolean(user)}
         onCancel={cancelDetectedSecret}
