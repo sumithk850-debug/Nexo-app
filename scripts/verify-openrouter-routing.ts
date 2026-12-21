@@ -104,4 +104,5 @@ assert(chatPage.includes("setPendingApproval({ messageId, actions, commitMessage
   const nativeToolsRoute = readFileSync("app/api/native-tools/route.ts", "utf8");
   assert(toolLoop.includes("geminiFallbackModels") && nativeToolsRoute.includes("geminiFallbackModels: config.geminiFallbackModels"), "The tool loop must receive the Gemini fallback too");
   assert(toolLoop.includes("groqFallbackModels") && chatRoute.includes("groqFallbackModels: config.groqFallbackModels") && nativeToolsRoute.includes("groqFallbackModels: config.groqFallbackModels"), "Both native-tool entry points must receive the configured Groq fallback");
+  assert(readFileSync("app/api/internal/sub-agent/route.ts", "utf8").includes("groqFallbackModels: baseConfig.groqFallbackModels"), "Internal sub-agent native tools must receive the configured Groq fallback");
 }
