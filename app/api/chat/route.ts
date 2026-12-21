@@ -621,6 +621,15 @@ async function describeScreenshotsWithVisionModel(
   }
 }
 
+/** Strips anything that looks like an API key or token from a provider error before it is shown. */
+function sanitizeProviderDetail(text: string): string {
+  return String(text ?? "")
+    .replace(/(AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|key=[^&\s"']+|Bearer\s+[^\s"']+)/g, "***")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
 export async function POST(req: NextRequest) {
   // Opted-in browsers receive live progress while this handler works; every
   // other caller gets exactly the Response the handler returns.
@@ -1766,6 +1775,8 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     let upstreamRes: Response | null = null;
     let lastProviderError: unknown = null;
+    // Temporary diagnostics: the reason the last provider in the chain failed (provider, model, status, short sanitized detail).
+    let lastProviderFailure: { provider: string; model: string; status: number; detail: string } | null = null;
     progress.start("connect");
 
     let activeProvider:
@@ -1787,7 +1798,10 @@ Structure your review with clear sections and use code examples where helpful.`;
           ? geminiApiKey
           : openRouterApiKey;
 
-      if (!candidateApiKey) continue;
+      if (!candidateApiKey) {
+        lastProviderFailure = { provider: candidateProvider, model: candidateModel, status: -1, detail: "API key is not set on the server" };
+        continue;
+      }
 
       for (
         let attempt = 0;
@@ -1955,6 +1969,23 @@ Structure your review with clear sections and use code examples where helpful.`;
         const status =
           upstreamRes?.status ?? 0;
 
+        if (upstreamRes && !upstreamRes.ok) {
+          const detailText = await upstreamRes.clone().text().catch(() => "");
+          lastProviderFailure = {
+            provider: candidateProvider,
+            model: candidateModel,
+            status,
+            detail: sanitizeProviderDetail(detailText),
+          };
+        } else if (!upstreamRes) {
+          lastProviderFailure = {
+            provider: candidateProvider,
+            model: candidateModel,
+            status: 0,
+            detail: sanitizeProviderDetail(lastProviderError instanceof Error ? lastProviderError.message : "request failed or timed out"),
+          };
+        }
+
         const isTransient =
           status === 0 ||
           status === 429 ||
@@ -2027,6 +2058,12 @@ Structure your review with clear sections and use code examples where helpful.`;
       } else if (status === 0) {
         errMsg =
           "Kyvorix could not complete this request. Please check your connection and try again.";
+      }
+
+      // Temporary: name the real failing provider and reason instead of the generic text.
+      if (lastProviderFailure) {
+        const f = lastProviderFailure as { provider: string; model: string; status: number; detail: string };
+        errMsg = `KYVORIX error: ${f.provider} / ${f.model} failed (${f.status < 0 ? "no key" : f.status === 0 ? "no response" : "HTTP " + f.status}). ${f.detail}`.trim();
       }
 
       if (intelligenceReservationId) {
