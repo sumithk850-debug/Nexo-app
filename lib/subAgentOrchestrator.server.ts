@@ -167,7 +167,21 @@ async function callFastPlanner(input: {
                   generationConfig: {
                     temperature: 0.2,
                     maxOutputTokens: 900,
-                    ...(/gemini-2\.5/.test(candidateModel) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+                    ...(/^gemini-3\\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
+                      ? {
+                          thinkingConfig: {
+                            thinkingLevel:
+                              input.modelId === "nexio-1.1"
+                                ? "LOW"
+                                : input.modelId === "brainex-10.8" || input.mode === "coder"
+                                  ? "HIGH"
+                                  : "MEDIUM",
+                          },
+                        }
+                      : /gemini-2\\.5/.test(candidateModel)
+                        ? { thinkingConfig: { thinkingBudget: 0 } }
+                        : {}),
+
                   },
                 }
               : {
