@@ -1594,6 +1594,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
       geminiFallbackModels: config.geminiFallbackModels,
+      groqFallbackModels: config.groqFallbackModels,
       usageMode: undefined,
       usageReservationManagedExternally: true,
       maxUsageTokens: Math.max(1, Math.floor(requestTokenBudget * 0.5)),
