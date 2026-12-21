@@ -6,6 +6,7 @@ import {
   candidateModelsFor,
   providerForCandidate,
   hasConfiguredProviderKey,
+  CRAFT_V5_PROVIDER_CONFIG,
 } from "../lib/providers.server";
 
 const low = INTELLIGENCE_MODE_PROVIDER_CONFIG["nexio-1.1"];
@@ -57,3 +58,14 @@ assert.equal(
 );
 
 console.log("Provider model routing checks passed.");
+
+// Craft V5 uses a dedicated internal engine whose model id is never exposed to clients.
+assert.equal(CRAFT_V5_PROVIDER_CONFIG.provider, "gemini");
+assert.equal(CRAFT_V5_PROVIDER_CONFIG.model, "gemini-4-hydrogen");
+assert.deepEqual(candidateModelsFor(CRAFT_V5_PROVIDER_CONFIG).slice(0, 3), ["gemini-4-hydrogen", "gemini-3.8-flash", "openai/gpt-oss-120b"]);
+assert.equal(providerForCandidate(CRAFT_V5_PROVIDER_CONFIG, "gemini-3.8-flash"), "gemini");
+assert.equal(providerForCandidate(CRAFT_V5_PROVIDER_CONFIG, "openai/gpt-oss-120b"), "groq");
+import { readFileSync as readSrc } from "node:fs";
+for (const file of ["components/CoderModelSelector.tsx", "components/CraftV5LaunchScreen.tsx", "components/RateLimitationPanel.tsx", "lib/modelDisplay.ts", "lib/coderModels.ts"]) {
+  assert.ok(!/hydrogen/i.test(readSrc(file, "utf8")), file + " must not mention the internal Craft V5 engine");
+}

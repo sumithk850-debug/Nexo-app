@@ -311,6 +311,19 @@ export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConf
 // and prompt; all write operations still pass through the shared approval flow.
 // These override prompts replace (and do not extend) the public profile prompt, so
 // they intentionally do not include SHARED_RESEARCH_PROTOCOL.
+// Internal Craft V5 engine route. The model id is server-only: it must never be shown in the UI, prompts or
+// responses. If the primary is unavailable (for example the key has no access to it) the chain continues with
+// Gemini 3.8 Flash, then Groq, then the OpenRouter free models.
+const CRAFT_V5_ENGINE_MODEL = "gemini-4-hydrogen";
+export const CRAFT_V5_PROVIDER_CONFIG: ProviderConfig = {
+  provider: "gemini",
+  model: CRAFT_V5_ENGINE_MODEL,
+  geminiFallbackModels: [INTELLIGENCE_MAX_MODEL],
+  groqFallbackModels: [BRAINEX_MODEL],
+  fallbackModels: BRAINEX_FALLBACKS,
+  systemPrompt: CRAFT_V5_SYSTEM_PROMPT,
+};
+
 export const CODER_PROMPT_OVERRIDES: Partial<Record<CoderModelId, string>> = {
   "craft-v3-lite": CRAFT_V3_LITE_SYSTEM_PROMPT,
   "craft-v5": CRAFT_V5_SYSTEM_PROMPT,

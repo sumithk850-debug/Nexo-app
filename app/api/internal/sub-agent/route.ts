@@ -6,6 +6,7 @@ import { runNativeToolLoop } from "@/lib/nativeTools.server";
 import {
   candidateModelsFor,
   CODER_PROMPT_OVERRIDES,
+  CRAFT_V5_PROVIDER_CONFIG,
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
   PROVIDER_CONFIG,
   providerForCandidate,
@@ -380,8 +381,9 @@ export async function POST(req: NextRequest) {
       const coderModel = typeof body.coderModel === "string" ? body.coderModel : undefined;
       const isCoder = mode === "coder";
       const registry = isCoder ? PROVIDER_CONFIG : INTELLIGENCE_MODE_PROVIDER_CONFIG;
-      const routeModelId = isCoder && coderModel === "craft-v5" ? "brainex-10.8" : modelId;
-      const baseConfig = (registry as Record<string, ProviderConfig | undefined>)[routeModelId] ?? INTELLIGENCE_MODE_PROVIDER_CONFIG["spadec-3.5"];
+      const baseConfig = isCoder && coderModel === "craft-v5"
+        ? CRAFT_V5_PROVIDER_CONFIG
+        : (registry as Record<string, ProviderConfig | undefined>)[modelId] ?? INTELLIGENCE_MODE_PROVIDER_CONFIG["spadec-3.5"];
       const coderOverridePrompt =
         isCoder && coderModel && coderModel in CODER_PROMPT_OVERRIDES
           ? CODER_PROMPT_OVERRIDES[coderModel as keyof typeof CODER_PROMPT_OVERRIDES]
