@@ -66,7 +66,7 @@ assert.match(page, /isCoderMode\s*\?\s*getModelDisplayName\(coderModel, true\)/)
 assert.match(page, /const persistedModelId = effectiveCoder \? \(effectiveCoderModel \|\| "craft-v3"\) : effectiveModel/);
 assert.match(page, /getModelDisplayName\(modelId, true\)/);
 assert.match(chatRoute, /activeCoderModel === "craft-v5"/);
-assert.match(chatRoute, /CRAFT_V5_PROVIDER_CONFIG/);
+assert.match(chatRoute, /PROVIDER_CONFIG\["brainex-10\.8"\]/);
 assert.match(recovery, /navigator\.onLine/);
 assert.match(recovery, /addEventListener\("offline"/);
 assert.match(recovery, /addEventListener\("online"/);
