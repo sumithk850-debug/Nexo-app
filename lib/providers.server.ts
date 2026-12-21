@@ -12,25 +12,29 @@ export interface ProviderConfig {
   provider: "openrouter" | "gemini" | "groq";
   model: string;
   fallbackModels?: string[];
-  /** Gemini API models tried right after the primary model fails (before the OpenRouter fallbacks). */
+  /** Gemini API models tried right after the primary model fails. */
   geminiFallbackModels?: string[];
+  /** Groq models tried after Gemini candidates and before OpenRouter fallbacks. */
+  groqFallbackModels?: string[];
   systemPrompt: string;
 }
 
-/** Which provider serves a candidate model of this config: primary -> config.provider, Gemini fallbacks -> gemini, rest -> OpenRouter. */
-export function providerForCandidate(config: Pick<ProviderConfig, "provider" | "model" | "geminiFallbackModels">, candidate: string): "openrouter" | "gemini" | "groq" {
+/** Resolve the provider for the primary candidate or its explicitly configured fallbacks. */
+export function providerForCandidate(config: Pick<ProviderConfig, "provider" | "model" | "geminiFallbackModels" | "groqFallbackModels">, candidate: string): "openrouter" | "gemini" | "groq" {
   if (candidate === config.model) return config.provider;
-  return config.geminiFallbackModels?.includes(candidate) ? "gemini" : "openrouter";
+  if (config.geminiFallbackModels?.includes(candidate)) return "gemini";
+  if (config.groqFallbackModels?.includes(candidate)) return "groq";
+  return "openrouter";
 }
 
-/** Primary model first, then Gemini fallbacks, then OpenRouter fallbacks (duplicates removed). */
-export function candidateModelsFor(config: Pick<ProviderConfig, "model" | "fallbackModels" | "geminiFallbackModels">): string[] {
-  return [...new Set([config.model, ...(config.geminiFallbackModels ?? []), ...(config.fallbackModels ?? [])])];
+/** Primary model first, then Gemini, Groq, and OpenRouter fallbacks (duplicates removed). */
+export function candidateModelsFor(config: Pick<ProviderConfig, "model" | "fallbackModels" | "geminiFallbackModels" | "groqFallbackModels">): string[] {
+  return [...new Set([config.model, ...(config.geminiFallbackModels ?? []), ...(config.groqFallbackModels ?? []), ...(config.fallbackModels ?? [])])];
 }
 
 // Keep each route explicit so model identity is stable, then provide independent
-// fallbacks for transient provider failures. The Gemma profiles use the Gemini API;
-// Nexio retains its existing OpenRouter route, while Brainex remains on Groq.
+// fallbacks for transient provider failures. Low/Medium share Groq GPT-OSS with
+// distinct reasoning effort; Max uses Gemini 3.8 Flash with a Groq recovery route.
 const NEXIO_MODEL = "particle-ai/particle-1:free";
 const NEXIO_FALLBACKS = [
   "google/gemma-4-31b-it:free",
@@ -50,16 +54,16 @@ const GALEX_FALLBACKS = [
   "nvidia/nemotron-3-super-120b-a12b:free",
 ];
 const BRAINEX_MODEL = "openai/gpt-oss-120b";
-// Intelligence modes run on Groq; when Groq is rate-limited or down they fall back to this Gemini model (fast,
-// tool-calling capable, free tier). No OpenRouter models are used for these modes.
+// Low and Medium share the Groq GPT-OSS 120B primary model and retain a
+// lightweight Gemini fallback. Max has its own Gemini 3.8 Flash primary route.
 const INTELLIGENCE_GEMINI_FALLBACK = "gemini-3.1-flash-lite";
+const INTELLIGENCE_MAX_MODEL = "gemini-3.8-flash";
 const BRAINEX_FALLBACKS = [
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "openai/gpt-oss-20b:free",
 ];
-// The previous preview identifier was retired; use the supported Gemini 3.1
-// Flash-Lite model name for the Craft V3 Lite profile.
-const CRAFT_V3_LITE_MODEL = "gemini-3.1-flash-lite";
+// Craft V3 Lite uses the stable Gemini 3.8 Flash model for deeper engineering work.
+const CRAFT_V3_LITE_MODEL = "gemini-3.8-flash";
 const CRAFT_V3_LITE_FALLBACKS = [
   "dots-studio/dots-3-note-preview:free",
   "cohere/north-mini-code:free",
@@ -269,12 +273,14 @@ export const PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = BASE_PROVIDE
 
 function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
   const config = BASE_PROVIDER_CONFIG[id];
+  const isMaxMode = id === "brainex-10.8";
   return {
     ...config,
-    provider: "groq",
-    model: BRAINEX_MODEL,
-    geminiFallbackModels: [INTELLIGENCE_GEMINI_FALLBACK],
-    fallbackModels: [],
+    provider: isMaxMode ? "gemini" : "groq",
+    model: isMaxMode ? INTELLIGENCE_MAX_MODEL : BRAINEX_MODEL,
+    geminiFallbackModels: isMaxMode ? [] : [INTELLIGENCE_GEMINI_FALLBACK],
+    groqFallbackModels: isMaxMode ? [BRAINEX_MODEL] : [],
+    fallbackModels: isMaxMode ? BRAINEX_FALLBACKS : [],
     systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
   };
 }
