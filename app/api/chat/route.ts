@@ -56,6 +56,7 @@ import { runNativeToolLoop } from "@/lib/nativeTools.server";
 import { COMMAND_EXECUTION_CAPABILITY_PROTOCOL } from "@/lib/commandExecutionPolicy";
 import { classifyCommandIntent } from "@/lib/commandExecutionIntent";
 import { buildCommandCapabilityContext } from "@/lib/commandCapability.server";
+import { buildSkillPromptContext } from "@/lib/skillManifest.server";
 import { getTodayNewsContext, isDailyNewsRequest } from "@/lib/news.server";
 import { requireCraftV5Access } from "@/lib/craftV5Trial.server";
 import { createToolCallStreamMarker, encodeHeaderJson, getToolDisplayLabel } from "@/lib/toolCallDisplay";
@@ -1632,6 +1633,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     if (classifyCommandIntent(latestResearchQuery) !== "none") {
       systemPrompt += await buildCommandCapabilityContext(userId);
     }
+    systemPrompt += buildSkillPromptContext(isAutomaticContinuation ? "" : latestResearchQuery);
 
     systemPrompt += NO_RAW_TOOL_SYNTAX_RULE;
     if (answerNow) systemPrompt += "\n\nANSWER NOW: Write the final answer to the user directly, in plain text, using the verified material above. Do not spend time deliberating and do not call any tool.";
