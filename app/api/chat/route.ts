@@ -1878,7 +1878,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                             requestOutputTokenLimit,
                           // Gemini 3 models use explicit thinking levels; keep Low/Medium distinct
                           // even when they share a provider model, and reserve High for Max/Craft V3 Lite.
-                          ...(/^gemini-3\\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
+                          ...(/^gemini-3\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
                             ? {
                                 thinkingConfig: {
                                   thinkingLevel:
@@ -1889,7 +1889,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                                         : "MEDIUM",
                                 },
                               }
-                            : /gemini-2\\.5/.test(candidateModel)
+                            : /gemini-2\.5/.test(candidateModel)
                               ? { thinkingConfig: { thinkingBudget: answerNow ? (/pro/.test(candidateModel) ? 128 : 0) : (/pro/.test(candidateModel) ? 1024 : 768) } }
                               : {}),
 
