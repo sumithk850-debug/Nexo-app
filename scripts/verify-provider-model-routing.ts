@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { nativeToolCandidatesFor, nativeToolProviderForCandidate } from "../lib/nativeToolProviderRouting";
 import {
   PROVIDER_CONFIG,
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
@@ -22,6 +23,11 @@ assert.equal(max.provider, "gemini", "Max must use Gemini as its primary provide
 assert.equal(max.model, "gemini-3.8-flash", "Max must use Gemini 3.8 Flash");
 assert.deepEqual(max.groqFallbackModels, ["openai/gpt-oss-120b"], "Max must retain GPT-OSS 120B as a Groq recovery route");
 assert.equal(providerForCandidate(max, "openai/gpt-oss-120b"), "groq");
+const nativeMaxCandidates = nativeToolCandidatesFor(max);
+assert.deepEqual(nativeMaxCandidates.slice(0, 2), ["gemini-3.8-flash", "openai/gpt-oss-120b"]);
+assert.equal(nativeToolProviderForCandidate(max, "gemini-3.8-flash"), "gemini");
+assert.equal(nativeToolProviderForCandidate(max, "openai/gpt-oss-120b"), "groq");
+
 assert.deepEqual(candidateModelsFor(max).slice(0, 2), ["gemini-3.8-flash", "openai/gpt-oss-120b"]);
 
 assert.equal(PROVIDER_CONFIG["craft-v3"].provider, "gemini");
