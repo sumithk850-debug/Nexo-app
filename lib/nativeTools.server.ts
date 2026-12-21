@@ -1,4 +1,5 @@
 import "server-only";
+import { nativeToolCandidatesFor, nativeToolProviderForCandidate } from "@/lib/nativeToolProviderRouting";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -122,8 +123,10 @@ export interface NativeToolLoopInput {
   /** App-level model id (e.g. "craft-v5"); the provider model id above is not what the capability table is keyed by. */
   capabilityModelId?: string;
   fallbackModels?: string[];
-  /** Gemini API models tried after the primary model and before the OpenRouter fallbacks. */
+  /** Gemini API models tried after the primary model. */
   geminiFallbackModels?: string[];
+  /** Groq models tried after Gemini fallbacks and before OpenRouter fallbacks. */
+  groqFallbackModels?: string[];
   systemPrompt: string;
   messages: NativeToolMessage[];
   userId?: string;
@@ -1070,7 +1073,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   }
   const allowed = new Set(definitions.map((definition) => definition.name));
   const definitionByName = new Map(definitions.map((definition) => [definition.name, definition]));
-  const candidates = [...new Set([input.model, ...(input.geminiFallbackModels ?? []), ...(input.fallbackModels ?? [])])];
+  const candidates = nativeToolCandidatesFor(input);
   const history = input.messages.slice(-10);
   const executed: Array<{ name: string; args?: unknown; result: unknown }> = [];
   let totalCalls = 0;
@@ -1085,7 +1088,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     : turnStartedAt + TOOL_LOOP_BUDGET_MS;
   let timedOutNearBudget = false;
   for (const candidate of candidates) {
-    const candidateProvider = candidate === input.model ? input.provider : (input.geminiFallbackModels ?? []).includes(candidate) ? "gemini" : "openrouter";
+    const candidateProvider = nativeToolProviderForCandidate(input, candidate);
     const useGroq = candidateProvider === "groq";
     const useGemini = candidateProvider === "gemini";
     const apiKey = useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
