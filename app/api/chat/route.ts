@@ -1876,11 +1876,23 @@ Structure your review with clear sections and use code examples where helpful.`;
                           topP: 1.0,
                           maxOutputTokens:
                             requestOutputTokenLimit,
-                          // Gemini 2.5 "thinking" tokens are taken from maxOutputTokens; unbounded, they can use all of it
-                          // and return an empty answer. Only models that support the setting receive it.
-                          ...(/gemini-2\.5/.test(candidateModel)
-                            ? { thinkingConfig: { thinkingBudget: answerNow ? (/pro/.test(candidateModel) ? 128 : 0) : (/pro/.test(candidateModel) ? 1024 : 768) } }
-                            : {}),
+                          // Gemini 3 models use explicit thinking levels; keep Low/Medium distinct
+                          // even when they share a provider model, and reserve High for Max/Craft V3 Lite.
+                          ...(/^gemini-3\\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
+                            ? {
+                                thinkingConfig: {
+                                  thinkingLevel:
+                                    isMaxMode || (isCoderMode && activeCoderModel === "craft-v3-lite")
+                                      ? "HIGH"
+                                      : modelId === "nexio-1.1"
+                                        ? "LOW"
+                                        : "MEDIUM",
+                                },
+                              }
+                            : /gemini-2\\.5/.test(candidateModel)
+                              ? { thinkingConfig: { thinkingBudget: answerNow ? (/pro/.test(candidateModel) ? 128 : 0) : (/pro/.test(candidateModel) ? 1024 : 768) } }
+                              : {}),
+
                         },
                       };
                     })()
