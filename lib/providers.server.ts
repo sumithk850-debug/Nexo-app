@@ -19,6 +19,20 @@ export interface ProviderConfig {
   systemPrompt: string;
 }
 
+/** Return true only when a key exists for the primary provider or a configured fallback provider. */
+export function hasConfiguredProviderKey(
+  config: Pick<ProviderConfig, "provider" | "fallbackModels" | "geminiFallbackModels" | "groqFallbackModels">,
+  keys: { openrouter: boolean; gemini: boolean; groq: boolean },
+): boolean {
+  const primaryAvailable = keys[config.provider];
+  const fallbackAvailable = Boolean(
+    ((config.geminiFallbackModels?.length ?? 0) > 0 && keys.gemini)
+    || ((config.groqFallbackModels?.length ?? 0) > 0 && keys.groq)
+    || ((config.fallbackModels?.length ?? 0) > 0 && keys.openrouter),
+  );
+  return primaryAvailable || fallbackAvailable;
+}
+
 /** Resolve the provider for the primary candidate or its explicitly configured fallbacks. */
 export function providerForCandidate(config: Pick<ProviderConfig, "provider" | "model" | "geminiFallbackModels" | "groqFallbackModels">, candidate: string): "openrouter" | "gemini" | "groq" {
   if (candidate === config.model) return config.provider;
