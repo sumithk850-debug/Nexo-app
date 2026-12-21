@@ -167,7 +167,7 @@ async function callFastPlanner(input: {
                   generationConfig: {
                     temperature: 0.2,
                     maxOutputTokens: 900,
-                    ...(/^gemini-3\\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
+                    ...(/^gemini-3\.(?:1-flash-lite|8-flash)$/.test(candidateModel)
                       ? {
                           thinkingConfig: {
                             thinkingLevel:
@@ -178,7 +178,7 @@ async function callFastPlanner(input: {
                                   : "MEDIUM",
                           },
                         }
-                      : /gemini-2\\.5/.test(candidateModel)
+                      : /gemini-2\.5/.test(candidateModel)
                         ? { thinkingConfig: { thinkingBudget: 0 } }
                         : {}),
 
