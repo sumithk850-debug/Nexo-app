@@ -19,7 +19,7 @@ const expectedRoutes = {
   "spadec-3.5": { model: "gemma-4-26b-a4b-it", fallbacks: ["google/gemma-4-31b-it:free", "openai/gpt-oss-20b:free"] },
   "galex-4.0": { model: "gemma-4-31b-it", fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"] },
   "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: ["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"] },
-  "craft-v3": { model: "gemini-3.1-flash-lite", fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"] },
+  "craft-v3": { model: "gemini-3.8-flash", fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"] },
 } as const;
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
@@ -36,11 +36,19 @@ for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
 }
 for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0", "brainex-10.8"]) {
   const config = INTELLIGENCE_MODE_PROVIDER_CONFIG[id as keyof typeof INTELLIGENCE_MODE_PROVIDER_CONFIG];
-  assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use the unified private chat engine`);
-  assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not use OpenRouter fallbacks`);
-  assert(JSON.stringify(config.geminiFallbackModels) === JSON.stringify(["gemini-3.1-flash-lite"]), `${id} must fall back to Gemini Flash-Lite when the primary engine fails`);
-  assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq" && providerForCandidate(config, "gemini-3.1-flash-lite") === "gemini", `${id} candidate providers are wrong`);
-  assert(JSON.stringify(candidateModelsFor(config)) === JSON.stringify(["openai/gpt-oss-120b", "gemini-3.1-flash-lite"]), `${id} candidate order must be primary then Gemini`);
+  if (id === "brainex-10.8") {
+    assert(config.provider === "gemini" && config.model === "gemini-3.8-flash", "Max must use Gemini 3.8 Flash");
+    assert(JSON.stringify(config.groqFallbackModels) === JSON.stringify(["openai/gpt-oss-120b"]), "Max must use GPT-OSS 120B as its Groq fallback");
+    assert(JSON.stringify(config.fallbackModels) === JSON.stringify(["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"]), "Max must retain its OpenRouter recovery candidates");
+    assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq", "Max's GPT-OSS fallback must resolve to Groq");
+    assert(candidateModelsFor(config)[0] === "gemini-3.8-flash" && candidateModelsFor(config)[1] === "openai/gpt-oss-120b", "Max candidate order must start with Gemini then Groq");
+  } else {
+    assert(config.provider === "groq" && config.model === "openai/gpt-oss-120b", `${id} must use GPT-OSS 120B through Groq`);
+    assert((config.fallbackModels?.length ?? 0) === 0, `${id} must not use OpenRouter fallbacks`);
+    assert(JSON.stringify(config.geminiFallbackModels) === JSON.stringify(["gemini-3.1-flash-lite"]), `${id} must fall back to Gemini 3.1 Flash-Lite`);
+    assert(providerForCandidate(config, "openai/gpt-oss-120b") === "groq" && providerForCandidate(config, "gemini-3.1-flash-lite") === "gemini", `${id} candidate providers are wrong`);
+    assert(JSON.stringify(candidateModelsFor(config)) === JSON.stringify(["openai/gpt-oss-120b", "gemini-3.1-flash-lite"]), `${id} candidate order must be primary then Gemini`);
+  }
 }
 const spadec = getModelToolCapability("spadec-3.5");
 assert(spadec.displayName === "Medium", "The second public mode must display Medium, not a provider model name");
@@ -93,5 +101,7 @@ assert(chatPage.includes("setPendingApproval({ messageId, actions, commitMessage
   const chatRoute = readFileSync("app/api/chat/route.ts", "utf8");
   const toolLoop = readFileSync("lib/nativeTools.server.ts", "utf8");
   assert(chatRoute.includes("providerForCandidate(config, candidateModel)") && chatRoute.includes("candidateModelsFor(config)"), "Chat route must pick the provider per candidate so a Gemini fallback really calls Gemini");
-  assert(toolLoop.includes("geminiFallbackModels") && readFileSync("app/api/native-tools/route.ts", "utf8").includes("geminiFallbackModels: config.geminiFallbackModels"), "The tool loop must receive the Gemini fallback too");
+  const nativeToolsRoute = readFileSync("app/api/native-tools/route.ts", "utf8");
+  assert(toolLoop.includes("geminiFallbackModels") && nativeToolsRoute.includes("geminiFallbackModels: config.geminiFallbackModels"), "The tool loop must receive the Gemini fallback too");
+  assert(toolLoop.includes("groqFallbackModels") && chatRoute.includes("groqFallbackModels: config.groqFallbackModels") && nativeToolsRoute.includes("groqFallbackModels: config.groqFallbackModels"), "Both native-tool entry points must receive the configured Groq fallback");
 }
