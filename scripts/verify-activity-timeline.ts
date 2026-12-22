@@ -1,3 +1,5 @@
+import { encodeTaskPlan, latestPlanFromEvents } from "../lib/taskPlan";
+import { trimActionEvents } from "../lib/toolCallDisplay";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildActivityRows, countRows, filterRows, kindForEvent, sanitizeCommandOutput, isCommandOperation, groupActivityRows, groupTitle, timelineOutcome, timelineElapsedMs, formatTimelineDuration } from "../lib/activityTimeline";
@@ -145,3 +147,18 @@ assert.ok(nativeSource.includes("LIVE NARRATION") && nativeSource.includes('oper
 assert.ok(readFileSync("app/api/chat/route.ts", "utf8").includes("progress.addEvent(event)"), "events are streamed live during the tool loop");
 
 console.log("Activity timeline checks passed: merged rows, filters, command job link, safe details, safe output, drawer layout, labels.");
+
+// Task checklist: the newest plan wins, it survives sanitising and trimming, and its update calls are not rows.
+{
+  const planEvent = (id: string, createdAt: number, status: string) => ({
+    id, actionId: id, provider: "custom" as const, operation: "kyvorix_task_plan", phase: "succeeded" as const, target: "plan", summary: "ok",
+    verification: "result_checked" as const, createdAt, details: { plan: encodeTaskPlan([{ title: "පරීක්ෂා කරන්න", status }])! },
+  });
+  const events = [planEvent("p1", 1, "pending"), planEvent("p2", 2, "done")];
+  const filler = Array.from({ length: 20 }, (_, index) => ({ ...planEvent(`f${index}`, 10 + index, "done"), operation: "web_fetch_url", details: undefined }));
+  if (latestPlanFromEvents(events)[0]?.status !== "done") throw new Error("Newest task plan must win");
+  if (latestPlanFromEvents(trimActionEvents([...events, ...filler], 12))[0]?.status !== "done") throw new Error("Trimming must keep the task plan");
+  if (!sanitizeEventDetails(events[1].details)?.plan) throw new Error("Sanitiser must keep a valid task plan");
+  if (sanitizeEventDetails({ plan: "not json" })) throw new Error("Sanitiser must drop a malformed plan");
+  if (buildActivityRows(undefined, events).length !== 0) throw new Error("Plan updates must not become timeline rows");
+}

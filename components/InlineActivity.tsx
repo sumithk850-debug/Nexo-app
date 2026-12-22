@@ -9,6 +9,7 @@ import {
   type ActivityKind, type ActivityRow,
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, type MessageProgress } from "@/lib/progressSteps";
+import { latestPlanFromEvents, unfinishedPlanItems } from "@/lib/taskPlan";
 import { ActivityRowView, KIND_ICON, StatusMark } from "./ActivityRows";
 
 const NO_EVENTS: readonly ActionEvent[] = [];
@@ -94,9 +95,14 @@ export function InlineActivity({
   const items = useMemo(() => groupActivityRows(rows), [rows]);
   // The "Working / Worked for" block is always shown once a reply has any progress, and for the whole time it
   // is streaming. It is never filtered by step wording, so it cannot vanish and reappear mid-reply.
-  if (!streaming && rows.length === 0) return null;
+  const plan = latestPlanFromEvents(actionEvents);
+  if (!streaming && rows.length === 0 && plan.length === 0) return null;
 
-  const outcome = timelineOutcome(rows, streaming);
+  const doneItems = plan.filter((item) => item.status === "done").length;
+  let outcome = timelineOutcome(rows, streaming);
+  // Never claim "completed" while the checklist still has open or skipped items.
+  if (outcome === "completed" && unfinishedPlanItems(plan).length > 0) outcome = "stopped";
+  else if (outcome === "completed" && plan.some((item) => item.status === "skipped")) outcome = "issues";
   const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
   // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
   const open = override ?? outcome === "issues";
@@ -157,7 +163,7 @@ export function InlineActivity({
           {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.working : ui.workedFor} {elapsed}</span>
+          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.working : ui.workedFor} {elapsed}{plan.length > 0 ? ` · ${doneItems}/${plan.length} ✓` : ""}</span>
           {current && (
             <span className="block truncate text-xs leading-4 text-ink-faint">
               {current.kind === "subagent" ? `Sub-agent is running${current.target ? ` · ${current.target}` : ""}` : current.title}
@@ -166,6 +172,30 @@ export function InlineActivity({
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
+
+      {plan.length > 0 && (streaming || open) && (
+        <ul className="mt-2 space-y-1.5 pl-7" data-task-plan={plan.length}>
+          {plan.map((item, index) => (
+            <li key={`${index}-${item.title}`} className="flex min-w-0 items-start gap-2 text-sm leading-5" data-plan-status={item.status}>
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+                {item.status === "done" ? (
+                  <Check className="h-4 w-4 text-emerald-400" aria-label="done" />
+                ) : item.status === "skipped" ? (
+                  <SkipForward className="h-3.5 w-3.5 text-amber-300" aria-label="skipped" />
+                ) : item.status === "in_progress" && streaming ? (
+                  <Loader2 className="h-3.5 w-3.5 text-cyan motion-safe:animate-spin" aria-label="running" />
+                ) : (
+                  <span className="h-3 w-3 rounded-full border border-ink-faint" aria-label="not done" />
+                )}
+              </span>
+              <span className={`min-w-0 flex-1 break-words ${item.status === "done" ? "text-ink-muted" : "text-ink"}`}>
+                {item.title}
+                {item.note ? <span className="block text-xs text-ink-faint">{item.note}</span> : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {subagentRows.length > 0 && (
         <div

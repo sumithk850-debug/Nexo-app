@@ -9,7 +9,9 @@ export const TASK_PLAN_TOOL_NAME = "kyvorix_task_plan";
 export const TASK_PLAN_MAX_ITEMS = 25;
 export const TASK_PLAN_MAX_REMINDERS = 3;
 export const TASK_PLAN_MAX_CALLS = 24;
-export const TASK_PLAN_MAX_ROUNDS = 12;
+export const TASK_PLAN_MAX_ROUNDS = 18;
+/** Checklist updates have their own allowance, so ticking items off never uses up the calls meant for real work. */
+export const TASK_PLAN_MAX_UPDATES = 30;
 
 const STATUSES: readonly TaskPlanStatus[] = ["pending", "in_progress", "done", "skipped"];
 
@@ -44,4 +46,31 @@ export function unfinishedPlanNotice(items: readonly TaskPlanItem[]): string {
   if (open.length === 0 && skipped.length === 0) return "";
   return "\n\nTASK PLAN STATUS: These items were NOT completed. Say so clearly to the user and never present them as done:\n"
     + [...open.map((item) => `- not done: ${item.title}`), ...skipped.map((item) => `- skipped: ${item.title} (${item.note})`)].join("\n");
+}
+
+/** Compact JSON form that travels on the tool event, so the chat can draw the checklist live and after a reload. */
+export function encodeTaskPlan(raw: unknown): string | undefined {
+  const items = normalizeTaskPlan(raw).map((item) => ({ ...item, title: item.title.slice(0, 120), ...(item.note ? { note: item.note.slice(0, 120) } : {}) }));
+  return items.length ? JSON.stringify(items) : undefined;
+}
+
+export function decodeTaskPlan(value: unknown): TaskPlanItem[] {
+  if (typeof value !== "string" || value.length > 12_000) return [];
+  try {
+    return normalizeTaskPlan(JSON.parse(value));
+  } catch {
+    return [];
+  }
+}
+
+/** The newest checklist among a reply's tool events. */
+export function latestPlanFromEvents(events: readonly { createdAt: number; details?: Record<string, unknown> }[]): TaskPlanItem[] {
+  let plan: TaskPlanItem[] = [];
+  let newest = -Infinity;
+  for (const event of events) {
+    if (event.createdAt < newest) continue;
+    const items = decodeTaskPlan(event.details?.plan);
+    if (items.length) { plan = items; newest = event.createdAt; }
+  }
+  return plan;
 }

@@ -70,7 +70,7 @@ import { routeIntentOnClient } from "@/lib/intentClient";
 import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
 import { getActiveModelDisplayName, getModelDisplayName } from "@/lib/modelDisplay";
-import { consumeToolCallStreamMarkers, getToolDisplayLabel, latestActionEvents, sanitizeActionEvents } from "@/lib/toolCallDisplay";
+import { consumeToolCallStreamMarkers, getToolDisplayLabel, latestActionEvents, trimActionEvents, sanitizeActionEvents } from "@/lib/toolCallDisplay";
 import {
   applyProgressSnapshot,
   consumeProgressMarkers,
@@ -467,7 +467,7 @@ export default function ChatPage() {
     const progress = progressByMessageRef.current.get(assistantId);
     const events = latestMessagesRef.current.find((m) => m.id === assistantId)?.actionEvents;
     if (!events?.length) return progress;
-    return { ...(progress ?? { lang: "en" as const, steps: [] }), toolEvents: latestActionEvents(events).slice(-12) } as MessageProgress;
+    return { ...(progress ?? { lang: "en" as const, steps: [] }), toolEvents: trimActionEvents(events, 12) } as MessageProgress;
   }
 
   function setResearchCard(assistantId: string | undefined, card: WebResearchCardState) {
@@ -1527,7 +1527,7 @@ export default function ChatPage() {
         ...(quotaPause ? { quotaPause } : {}),
       };
       const progress = toolEvents?.length
-        ? ({ ...mergedBase, toolEvents: latestActionEvents(toolEvents).slice(-12) } as MessageProgress)
+        ? ({ ...mergedBase, toolEvents: trimActionEvents(toolEvents, 12) } as MessageProgress)
         : mergedBase;
       if (durableMessageId) {
         await updateSavedMessage(chatId, durableMessageId, content, persistedModelId, progress);

@@ -1,4 +1,5 @@
 import type { ActionEvent, ActionPhase } from "./actionEngine";
+import { decodeTaskPlan, encodeTaskPlan } from "./taskPlan";
 
 const TOOL_LABELS: Record<string, string> = {
   kyvorix_capability_guide: "KYVORIX capability guide",
@@ -55,6 +56,14 @@ export function latestActionEvents(events: readonly ActionEvent[]): ActionEvent[
   return [...latest.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** Keeps the newest events, without ever dropping the reply's latest checklist. */
+export function trimActionEvents(events: readonly ActionEvent[], max: number): ActionEvent[] {
+  const latest = latestActionEvents(events);
+  const tail = latest.slice(-max);
+  const plan = [...latest].reverse().find((event) => event.details?.plan);
+  return !plan || tail.includes(plan) ? tail : [plan, ...tail.slice(1)];
+}
+
 const PROVIDERS = new Set(["github", "supabase", "vercel", "browser", "research", "wikipedia", "custom"]);
 const PHASES = new Set(["queued", "running", "verifying", "succeeded", "failed", "needs_approval", "needs_connection", "cancelled"]);
 const LEVELS = new Set(["none", "provider_acknowledged", "result_checked"]);
@@ -102,6 +111,8 @@ export function sanitizeEventDetails(raw: unknown): ActionEvent["details"] | und
   if (typeof d.jobId === "string" && UUID.test(d.jobId)) out.jobId = d.jobId.toLowerCase();
   if (typeof d.tool === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(d.tool)) out.tool = d.tool;
   if (typeof d.sourceCount === "number" && Number.isInteger(d.sourceCount) && d.sourceCount >= 0 && d.sourceCount < 1000) out.sourceCount = d.sourceCount;
+  const plan = encodeTaskPlan(decodeTaskPlan(d.plan));
+  if (plan) out.plan = plan;
   return Object.keys(out).length ? out : undefined;
 }
 

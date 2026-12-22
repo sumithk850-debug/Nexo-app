@@ -29,7 +29,7 @@ export const DAILY_NEWS_TOOL: NativeToolDefinition = {
 };
 export const TASK_PLAN_TOOL: NativeToolDefinition = {
   name: "kyvorix_task_plan",
-  description: "Keep a todo checklist for a task that needs several tool calls (roughly four or more). Call it FIRST with every step, then call it again with the full updated list as steps finish. Every item must end as done, or as skipped with the reason in note. Do not use it for simple questions.",
+  description: "Keep a todo checklist for a task that needs several tool calls (roughly four or more). Call it FIRST with every step, then call it again with the full updated list after EACH step finishes; the user watches the items tick off live. Every item must end as done, or as skipped with the reason in note. Do not use it for simple questions.",
   parameters: {
     type: "object",
     properties: {

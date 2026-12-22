@@ -52,7 +52,7 @@ export interface ProgressStep {
 }
 
 import type { ActionEvent } from "./actionEngine";
-import { latestActionEvents, sanitizeActionEvents } from "./toolCallDisplay";
+import { sanitizeActionEvents, trimActionEvents } from "./toolCallDisplay";
 
 export interface ProgressSnapshot {
   lang: ProgressLanguage;
@@ -305,7 +305,7 @@ export function createProgressMarker(snapshot: ProgressSnapshot): string {
     steps: snapshot.steps.slice(0, MAX_STEPS),
     ...(snapshot.headline ? { headline: snapshot.headline } : {}),
     ...(snapshot.thoughtSummary ? { thoughtSummary: snapshot.thoughtSummary } : {}),
-    ...(snapshot.toolEvents?.length ? { toolEvents: snapshot.toolEvents.slice(-30) } : {}),
+    ...(snapshot.toolEvents?.length ? { toolEvents: trimActionEvents(snapshot.toolEvents, 30) } : {}),
     ...(snapshot.backgroundStatus ? { backgroundStatus: snapshot.backgroundStatus } : {}),
     ...(snapshot.subAgentRunId ? { subAgentRunId: snapshot.subAgentRunId } : {}),
     ...(snapshot.quotaPause ? { quotaPause: snapshot.quotaPause } : {}),
@@ -351,7 +351,7 @@ export function parseProgressSnapshot(raw: unknown): ProgressSnapshot | null {
   }
   const headline = cleanHeadline(candidate.headline);
   const thoughtSummary = cleanThoughtSummary(candidate.thoughtSummary);
-  const toolEvents = latestActionEvents(sanitizeActionEvents(candidate.toolEvents, 30)).slice(-30);
+  const toolEvents = trimActionEvents(sanitizeActionEvents(candidate.toolEvents, 30), 30);
   const backgroundStatus = typeof candidate.backgroundStatus === "string" && BACKGROUND_STATUSES.has(candidate.backgroundStatus as BackgroundExecutionStatus)
     ? (candidate.backgroundStatus as BackgroundExecutionStatus)
     : undefined;

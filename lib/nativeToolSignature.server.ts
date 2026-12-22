@@ -1,3 +1,4 @@
+import { trimActionEvents } from "./toolCallDisplay";
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NativeToolLoopResult } from "@/lib/nativeTools.server";
@@ -23,7 +24,7 @@ export function signNativeToolContext(input: { userId: string; query: string; re
     contextBlock: input.result.contextBlock.slice(0, SIGNED_CONTEXT_MAX_CHARS),
     usedTools: input.result.usedTools.slice(0, 20),
     githubActivities: (input.result.githubActivities ?? []).slice(0, 8),
-    actionEvents: (input.result.actionEvents ?? []).slice(0, 24),
+    actionEvents: trimActionEvents(input.result.actionEvents ?? [], 24),
     tokenRequests: (input.result.tokenRequests ?? []).slice(0, 3),
     issuedAt: Date.now(),
   };

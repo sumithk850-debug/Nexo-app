@@ -4,6 +4,8 @@
 // Nothing here is written by a model: rows come from steps the app performed and tool events it verified.
 
 import type { ActionEvent } from "./actionEngine";
+import { TASK_PLAN_TOOL_NAME } from "./taskPlan";
+import { getToolDisplayLabel } from "./toolCallDisplay";
 import type { MessageProgress, ProgressStep } from "./progressSteps";
 
 export type ActivityKind = "thinking" | "step" | "subagent" | "read" | "search" | "database" | "deploy" | "web" | "command" | "answer" | "note";
@@ -76,6 +78,8 @@ function stepKind(step: ProgressStep): ActivityKind {
  */
 export function buildActivityRows(progress: MessageProgress | undefined, events: readonly ActionEvent[] = [], labels: { thinking: string } = { thinking: "Thinking" }): ActivityRow[] {
   const rows: ActivityRow[] = [];
+  // The checklist is drawn on its own, so its update calls are not repeated as rows.
+  events = events.filter((event) => event.operation !== TASK_PLAN_TOOL_NAME);
   const latest = new Map<string, ActionEvent>();
   for (const event of events) {
     const previous = latest.get(event.actionId);
@@ -87,6 +91,7 @@ export function buildActivityRows(progress: MessageProgress | undefined, events:
 
   const used = new Set<string>();
   for (const step of progress?.steps ?? []) {
+    if (step.key === "tool" && step.arg === getToolDisplayLabel(TASK_PLAN_TOOL_NAME)) continue;
     const event = latest.get(step.id);
     if (event) used.add(event.actionId);
     rows.push(event ? rowFromEvent(event, step) : {
