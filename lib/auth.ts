@@ -69,6 +69,22 @@ export async function linkGithubIdentity() {
   return { data, error };
 }
 
+export async function signInWithGoogle() {
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: typeof window !== "undefined" ? window.location.origin : undefined },
+  });
+  return { data, error };
+}
+
+export async function linkGoogleIdentity() {
+  const { data, error } = await supabase.auth.linkIdentity({
+    provider: "google",
+    options: { redirectTo: typeof window !== "undefined" ? window.location.origin : undefined },
+  });
+  return { data, error };
+}
+
 export async function updateProfile(details: { fullName?: string; birthday?: string; profilePrompted?: boolean }) {
   const data: Record<string, unknown> = {};
   if (details.fullName?.trim()) data.full_name = details.fullName.trim();

@@ -11,6 +11,8 @@ const commandPanel = readFileSync("components/CommandExecutionPanel.tsx", "utf8"
 // OAuth sign-in and linking must use Supabase Auth, not the separate repository-token flow.
 assert.match(auth, /signInWithOAuth\(\{[\s\S]*provider: "github"/);
 assert.match(auth, /linkIdentity\(\{[\s\S]*provider: "github"/);
+assert.match(auth, /signInWithOAuth\(\{[\s\S]*provider: "google"/);
+assert.match(auth, /linkIdentity\(\{[\s\S]*provider: "google"/);
 assert.match(auth, /kyvorix\.github\.profile\.pending/);
 assert.match(auth, /updateUser\(\{ data \}\)/);
 assert.match(auth, /profile_prompted/);
@@ -20,6 +22,7 @@ assert.match(modal, /Your name \(optional\)/);
 assert.match(modal, /Skip for now/);
 assert.match(modal, /profilePrompted: true/);
 assert.match(modal, /Continue with GitHub/);
+assert.match(modal, /Continue with Google/);
 assert.match(modal, /setStep\("confirm"\)/);
 assert.match(modal, /Enter a valid email address before creating your account\./);
 assert.match(modal, /Skip profile details/);

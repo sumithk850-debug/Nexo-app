@@ -2,11 +2,34 @@
 
 import { useEffect, useState } from "react";
 import { X, Mail, Lock, Loader2, User, Cake, ArrowLeft, ShieldAlert, Github } from "lucide-react";
-import { signIn, signInWithGithub, signUp, updateProfile } from "@/lib/auth";
+import { signIn, signInWithGithub, signInWithGoogle, signUp, updateProfile } from "@/lib/auth";
 import { Signal } from "./Signal";
 
 type Mode = "login" | "signup";
 type SignupStep = "credentials" | "profile" | "confirm";
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29A7.19 7.19 0 0 1 4.9 12c0-.79.14-1.57.37-2.29V6.62H1.29A11.99 11.99 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  );
+}
 
 export function AuthModal({
   open,
@@ -100,7 +123,22 @@ export function AuthModal({
     setStep("confirm");
   }
 
-  async function handleGitHubSignIn() {
+  async function handleGoogleSignIn() {
+    setError("");
+    setLoading(true);
+    try {
+      const { error: oauthError } = await signInWithGoogle();
+      if (oauthError) {
+        setLoading(false);
+        setError(oauthError.message || "Google sign-in could not be started.");
+      }
+    } catch {
+      setLoading(false);
+      setError("Google sign-in could not be started. Please try again.");
+    }
+  }
+
+    async function handleGitHubSignIn() {
     setError("");
     setLoading(true);
     try {
@@ -235,9 +273,14 @@ export function AuthModal({
             <h2 className="mt-6 font-display text-2xl font-black text-ink tracking-tight">Welcome back</h2>
             <p className="mt-1.5 text-sm font-medium text-ink-muted leading-relaxed">Sign in to continue your journey with KYVORIX.</p>
 
-            <button type="button" onClick={handleGitHubSignIn} disabled={loading} className="mt-7 flex w-full items-center justify-center gap-2 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
-              <Github className="h-4 w-4" /> Continue with GitHub
-            </button>
+            <div className="mt-7 space-y-2.5">
+              <button type="button" onClick={handleGoogleSignIn} disabled={loading} className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
+                <GoogleIcon /> Continue with Google
+              </button>
+              <button type="button" onClick={handleGitHubSignIn} disabled={loading} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
+                <Github className="h-4 w-4" /> Continue with GitHub
+              </button>
+            </div>
             <p className="mt-3 text-center text-[11px] leading-relaxed text-ink-faint">Already have an email/password account? Sign in with email first, then link GitHub in Settings to keep your existing account and history.</p>
             <div className="mt-4 flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-ink-faint"><span className="h-px flex-1 bg-edge" />or use email<span className="h-px flex-1 bg-edge" /></div>
             <form onSubmit={handleLogin} className="mt-4 space-y-4">
@@ -290,9 +333,14 @@ export function AuthModal({
                   </p>
                 </div>
 
-                <button type="button" onClick={handleGitHubSignIn} disabled={loading} className="mt-5 flex w-full items-center justify-center gap-2 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
-                  <Github className="h-4 w-4" /> Continue with GitHub
-                </button>
+                <div className="mt-5 space-y-2.5">
+                  <button type="button" onClick={handleGoogleSignIn} disabled={loading} className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
+                    <GoogleIcon /> Continue with Google
+                  </button>
+                  <button type="button" onClick={handleGitHubSignIn} disabled={loading} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-edge bg-void py-3.5 text-sm font-black tracking-wide text-ink transition hover:border-cyan/50 disabled:opacity-60">
+                    <Github className="h-4 w-4" /> Continue with GitHub
+                  </button>
+                </div>
                 <p className="mt-3 text-center text-[11px] leading-relaxed text-ink-faint">Already have an account? Use Sign in instead, then link GitHub in Settings to keep your existing account and history.</p>
                 <div className="mt-4 flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-ink-faint"><span className="h-px flex-1 bg-edge" />or sign up with email<span className="h-px flex-1 bg-edge" /></div>
                 <form onSubmit={handleCredentialsNext} className="mt-4 space-y-4">
