@@ -13,6 +13,7 @@ export interface ToolExecutionPolicy {
   defaultConcurrency: 1 | 3;
 }
 const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
+  kyvorix_task_plan: { integration: "public_web", access: "public", approval: "none", defaultConcurrency: 1 },
   kyvorix_daily_news: { integration: "public_web", access: "public", approval: "none", defaultConcurrency: 3 },
   kyvorix_capability_guide: { integration: "public_web", access: "connected_account", approval: "none", defaultConcurrency: 3 },
   // These tools query GitHub's public API and do not use the user's connected account.
@@ -70,6 +71,14 @@ const COMMON_SAFETY = [
 ] as const;
 
 const DOCUMENTATION: Record<string, Omit<ToolDocumentation, "name">> = {
+  kyvorix_task_plan: {
+    version: TOOL_DOCUMENTATION_VERSION,
+    purpose: "Keep the todo checklist for a task that needs several tool calls, so no step is missed.",
+    workflow: [...COMMON_WORKFLOW, "Send the full list first, run every step, resend the full list with updated statuses. A step is done only after its tool result returned."],
+    safety: [...COMMON_SAFETY, "A plan is not evidence. Never mark work done that was not run."],
+    evidence: "Shows the intended steps and their claimed status; only the other tool results prove work happened.",
+    risk: "read_only",
+  },
   kyvorix_daily_news: {
     version: TOOL_DOCUMENTATION_VERSION,
     purpose: "Read today's verified KYVORIX Daily News edition stored by the Daily News Engine.",

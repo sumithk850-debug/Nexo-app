@@ -13,7 +13,7 @@ import {
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const ROUTER_TIMEOUT_MS = 6_000;
+const ROUTER_TIMEOUT_MS = 2_500;
 const CACHE_TTL_MS = 120_000;
 const CACHE_MAX = 200;
 
@@ -63,15 +63,15 @@ async function askOpenAiCompatible(endpoint: string, key: string | undefined, mo
  * Asks a small free model to route one message. Never throws: on any failure (no key, timeout, bad reply)
  * it returns the safe default, which is ordinary chat with no parallel workers.
  */
-export async function decideIntent(input: { text: string; mode?: IntentMode; signal?: AbortSignal }): Promise<IntentDecision> {
+export async function decideIntent(input: { text: string; mode?: IntentMode; previousReply?: string; signal?: AbortSignal }): Promise<IntentDecision> {
   const text = String(input.text ?? "").trim();
   if (!text) return { ...DEFAULT_INTENT_DECISION };
   const mode: IntentMode = input.mode ?? "chat";
-  const cacheKey = createHash("sha256").update(mode + "\n" + text).digest("hex");
+  const cacheKey = createHash("sha256").update(mode + "\n" + String(input.previousReply ?? "").slice(-600) + "\n" + text).digest("hex");
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { ...hit.decision };
 
-  const user = buildIntentRouterUserPrompt(text, mode);
+  const user = buildIntentRouterUserPrompt(text, mode, input.previousReply);
   const attempts: Array<() => Promise<string | null>> = [
     () => askGemini(INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),
     () => askOpenAiCompatible(GROQ_ENDPOINT, process.env.GROQ_API_KEY, "openai/gpt-oss-20b", INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),

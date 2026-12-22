@@ -551,7 +551,7 @@ async function main() {
       assert.ok(route.includes(`progress.start("${key}"`), `The route must report the "${key}" step`);
     }
     assert.match(route, /onActionEvent: \(event\) =>/, "The fallback tool loop must report each tool call as a step");
-    assert.match(route, /if \(!nativeToolVerified\) progress\.start\("tools"/, "Tools run in the browser step must not be reported twice");
+    assert.match(route, /if \(!nativeToolVerified && toolsNeeded\) progress\.start\("tools"/, "Tools run in the browser step must not be reported twice");
     assert.match(native, /onActionEvent\?: \(event: ActionEvent\) => void/);
 
     assert.match(page, /\[LIVE_PROGRESS_REQUEST_HEADER\]: "1"/, "The browser must opt in to live progress");
@@ -591,7 +591,7 @@ async function main() {
     assert.match(page, /consumeSummaryMarkers\(summaryMarkerBuffer \+ progressMarker\.content\)/, "The headline must be stripped from the reply");
     assert.match(page, /consumeThoughtMarkers\(thoughtMarkerBuffer \+ summaryMarker\.content\)/, "The Thought note must be stripped from the reply");
     const inlineActivity = read("components/InlineActivity.tsx");
-    assert.match(inlineActivity, /hasMeaningfulActivity = meaningfulRows\.length > 0 \|\| actionEvents\.length > 0/, "Routine setup and model filler must not create progress UI for simple chat");
+    assert.match(inlineActivity, /if \(!streaming && rows\.length === 0\) return null;/, "The Worked-for block stays visible for every reply with progress");
     assert.match(inlineActivity, /const open = override \?\? outcome === "issues"/, "Activity details must stay collapsed by default like a chat-native progress feed");
     assert.match(inlineActivity, /className="mb-3 min-w-0"/, "Live progress must sit directly in the chat flow without an enclosing card");
     assert.doesNotMatch(inlineActivity, /rounded-\[20px\].*border border-cyan|bg-gradient-to-b from-cyan/, "Live progress must not be wrapped in a decorative progress box");

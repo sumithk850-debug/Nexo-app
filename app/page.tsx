@@ -82,7 +82,6 @@ import {
   parseProgressSnapshot,
   progressLabel,
   progressStatusForPhase,
-  removeProgressStep,
   startProgress,
   upsertProgressStep,
   withoutLocalSendStep,
@@ -247,6 +246,10 @@ export default function ChatPage() {
   const [parallelAgentsEnabled, setParallelAgentsEnabled] = useState(false);
   // Set per turn from the model router: the model judged this request large enough for parallel workers.
   const routedParallelRef = useRef(false);
+  // The router's decision for one reply, keyed by its message id so it can never leak into another turn.
+  const routedTurnRef = useRef<{ assistantId: string; tools: boolean; domains: string[] } | null>(null);
+  const routingLockRef = useRef(false);
+  const [isRouting, setIsRouting] = useState(false);
   const [nexoLiveOpen, setNexoLiveOpen] = useState(false);
   const [activePersona, setActivePersona] = useState("general");
   const [selectedModel, setSelectedModel] = useState<NexoModelId>("nexio-1.1");
@@ -459,8 +462,12 @@ export default function ChatPage() {
     updateProgress(assistantId, (previous) => upsertProgressStep(previous, lang, step));
   }
 
-  function dropPreStep(assistantId: string, id: string) {
-    updateProgress(assistantId, (previous) => removeProgressStep(previous, id));
+  // Saved progress always carries the tool events, so a checkpoint can never erase the timeline.
+  function progressForSave(assistantId: string): MessageProgress | undefined {
+    const progress = progressByMessageRef.current.get(assistantId);
+    const events = latestMessagesRef.current.find((m) => m.id === assistantId)?.actionEvents;
+    if (!events?.length) return progress;
+    return { ...(progress ?? { lang: "en" as const, steps: [] }), toolEvents: latestActionEvents(events).slice(-12) } as MessageProgress;
   }
 
   function setResearchCard(assistantId: string | undefined, card: WebResearchCardState) {
@@ -498,7 +505,7 @@ export default function ChatPage() {
       const targetMsg = latestMessagesRef.current.find((m) => m.id === activeAssistantId);
       const durableId = targetMsg?.persisted ? targetMsg.id : activeDurableMessageIdRef.current;
       if (durableId) {
-        const baseProgress = progressByMessageRef.current.get(activeAssistantId);
+        const baseProgress = progressForSave(activeAssistantId);
         void updateSavedMessage(
           activeChat,
           durableId,
@@ -1608,6 +1615,9 @@ export default function ChatPage() {
           persistedModelId,
           ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
           ...(parallelAgentsEnabled || routedParallelRef.current ? { parallelAgentsEnabled: true } : {}),
+          ...(routedTurnRef.current?.assistantId === assistantId
+            ? { toolsNeeded: routedTurnRef.current.tools, intentDomains: routedTurnRef.current.domains }
+            : {}),
           ...(answerNow ? { answerNow: true } : {}),
           ...(checkpointResume ? { checkpointResume } : {}),
         }),
@@ -1837,7 +1847,7 @@ export default function ChatPage() {
             "assistant",
             accumulated,
             persistedModelId,
-            progressByMessageRef.current.get(assistantId)
+            progressForSave(assistantId)
           );
           lastCheckpointAt = Date.now();
           lastCheckpointLength = accumulated.length;
@@ -1854,7 +1864,7 @@ export default function ChatPage() {
             durableMessageId,
             accumulated,
             persistedModelId,
-            progressByMessageRef.current.get(assistantId)
+            progressForSave(assistantId)
           );
           lastCheckpointAt = Date.now();
           lastCheckpointLength = accumulated.length;
@@ -2115,7 +2125,7 @@ export default function ChatPage() {
           m.id === assistantId ? { ...m, generationState: "stopped" } : m
         )));
         if (chatId && durableMessageId) {
-          const baseProgress = progressByMessageRef.current.get(assistantId);
+          const baseProgress = progressForSave(assistantId);
           await updateSavedMessage(chatId, durableMessageId, accumulated, persistedModelId, {
             ...(baseProgress ?? { lang: progressLanguage, steps: [] }),
             backgroundStatus: "stopped",
@@ -2203,6 +2213,7 @@ export default function ChatPage() {
 
   async function handleRegenerate() {
     routedParallelRef.current = false;
+    routedTurnRef.current = null;
     if (isStreaming || streamingLockRef.current || messages.length < 2) return;
 
     const lastUserIndex = [...messages].reverse().findIndex((m) => m.role === "user");
@@ -2220,6 +2231,7 @@ export default function ChatPage() {
 
   async function handleRetryResponse(messageId: string) {
     routedParallelRef.current = false;
+    routedTurnRef.current = null;
     if (isStreaming || streamingLockRef.current) return;
     const interruptedIndex = messages.findIndex((message) => message.id === messageId && message.role === "assistant");
     if (interruptedIndex <= 0) return;
@@ -2725,6 +2737,7 @@ export default function ChatPage() {
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     if ((!text && attachedFiles.length === 0) || isStreaming || streamingLockRef.current || attachmentPreparationLockRef.current || repositoryPushLockRef.current) return;
+    if (routingLockRef.current) return;
     if (pendingApproval && text && attachedFiles.length === 0) {
       const approvalReply = classifyApprovalReply(text);
       if (pendingApproval.status === "pending" && approvalReply !== "unclear") {
@@ -2738,7 +2751,19 @@ export default function ChatPage() {
     }
     // The model decides what this message is (picture, spreadsheet, browser action, large task, or ordinary
     // chat). No word of the message is matched here.
-    const routed = text ? await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat") : { ...DEFAULT_INTENT_DECISION };
+    let routed = { ...DEFAULT_INTENT_DECISION };
+    if (text) {
+      // Locked and visibly busy while the model decides, so a second tap cannot send the message twice.
+      routingLockRef.current = true;
+      setIsRouting(true);
+      try {
+        const previousReply = [...messages].reverse().find((m) => m.role === "assistant")?.content ?? "";
+        routed = await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat", previousReply);
+      } finally {
+        routingLockRef.current = false;
+        setIsRouting(false);
+      }
+    }
     routedParallelRef.current = routed.parallel;
     if (text && attachedFiles.length === 0 && (routed.route === "browser_read" || routed.route === "browser_connect")) {
       showBrowserCard(routed.route === "browser_read" ? "read" : "connect");
@@ -2842,7 +2867,9 @@ export default function ChatPage() {
     // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
     const webResearchToken = null;
     const shouldUseParallelNow = Boolean(text) && (parallelAgentsEnabled || routed.parallel);
-    const nativeToolToken = text && !shouldUseParallelNow
+    const needsTools = routed.tools || attachedFiles.length > 0;
+    routedTurnRef.current = { assistantId, tools: needsTools, domains: routed.domains };
+    const nativeToolToken = text && !shouldUseParallelNow && needsTools
       ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken))
       : null;
     await streamResponse(chatId, conversationForApi, assistantId, undefined, prepared.imagePayloads, controller, initialAssistantContent, 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
@@ -2877,6 +2904,17 @@ export default function ChatPage() {
         startedAt: umbrellaStartedAt,
       });
     }, 450);
+
+    function finishUmbrellaStep() {
+      upsertPreStep(assistantId, toolLang, {
+        id: umbrellaId,
+        key: "tools",
+        label: progressLabel("tools", toolLang),
+        status: "done",
+        startedAt: umbrellaStartedAt,
+        endedAt: Date.now(),
+      });
+    }
 
     try {
       const res = await authenticatedFetch("/api/native-tools", {
@@ -2930,7 +2968,7 @@ export default function ChatPage() {
               toolEventSeen = true;
               if (umbrellaShown) {
                 umbrellaShown = false;
-                dropPreStep(assistantId, umbrellaId);
+                finishUmbrellaStep();
               }
               const startedAt = toolStartedAt.get(incoming.actionId) ?? Date.now();
               toolStartedAt.set(incoming.actionId, startedAt);
@@ -2954,7 +2992,8 @@ export default function ChatPage() {
       return null;
     } finally {
       clearTimeout(umbrellaTimer);
-      if (umbrellaShown) dropPreStep(assistantId, umbrellaId);
+      // A step that was shown stays in the timeline (marked finished), so the block never vanishes mid-reply.
+      if (umbrellaShown) finishUmbrellaStep();
     }
   }
 
@@ -3005,8 +3044,9 @@ export default function ChatPage() {
     const webResearchToken = null;
     const routedSuggestion = await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat");
     routedParallelRef.current = routedSuggestion.parallel;
+    routedTurnRef.current = { assistantId, tools: routedSuggestion.tools, domains: routedSuggestion.domains };
     const shouldUseParallelNow = parallelAgentsEnabled || routedSuggestion.parallel;
-    const nativeToolToken = shouldUseParallelNow
+    const nativeToolToken = shouldUseParallelNow || !routedSuggestion.tools
       ? null
       : await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));
     await streamResponse(chatId, nextMessages, assistantId, undefined, undefined, controller, "", 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
@@ -3401,7 +3441,7 @@ export default function ChatPage() {
                         </div>
                       </div>
                     )}
-                    {isStreaming && <TypingIndicator modelId={activeModelLabel} />}
+                    {(isStreaming || isRouting) && <TypingIndicator modelId={activeModelLabel} />}
                   </div>
                 )}
               </div>

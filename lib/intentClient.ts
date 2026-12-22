@@ -2,22 +2,23 @@
 import { authenticatedFetch } from "@/lib/authFetch";
 import { DEFAULT_INTENT_DECISION, parseIntentDecision, type IntentDecision, type IntentMode } from "@/lib/intentRouter";
 
-const CLIENT_TIMEOUT_MS = 4_500;
+const CLIENT_TIMEOUT_MS = 3_000;
 
 /** Never throws: any failure (signed out, offline, timeout, bad reply) is ordinary chat with no parallel workers. */
-export async function routeIntentOnClient(userId: string | undefined, text: string, mode: IntentMode = "chat"): Promise<IntentDecision> {
+export async function routeIntentOnClient(userId: string | undefined, text: string, mode: IntentMode = "chat", previousReply = ""): Promise<IntentDecision> {
   const message = String(text ?? "").trim();
   if (!userId || !message) return { ...DEFAULT_INTENT_DECISION };
   try {
     const response = await authenticatedFetch("/api/intent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, text: message, mode }),
+      body: JSON.stringify({ userId, text: message, mode, previousReply: previousReply.slice(-600) }),
       signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS),
     });
     if (!response.ok) return { ...DEFAULT_INTENT_DECISION };
     const json = await response.json().catch(() => null);
-    return parseIntentDecision(JSON.stringify(json ?? null)) ?? { ...DEFAULT_INTENT_DECISION };
+    const decision = json && typeof json === "object" ? parseIntentDecision(JSON.stringify({ ...json, image_prompt: (json as { imagePrompt?: unknown }).imagePrompt })) : null;
+    return decision ?? { ...DEFAULT_INTENT_DECISION };
   } catch {
     return { ...DEFAULT_INTENT_DECISION };
   }

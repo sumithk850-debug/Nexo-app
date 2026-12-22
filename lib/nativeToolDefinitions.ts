@@ -27,6 +27,26 @@ export const DAILY_NEWS_TOOL: NativeToolDefinition = {
   description: "Read today's verified KYVORIX Daily News edition (stored headlines, summaries, sources, links and image URLs). Call it when the user wants today's news or a news briefing. For anything else about current events, use web research instead. Read-only.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 };
+export const TASK_PLAN_TOOL: NativeToolDefinition = {
+  name: "kyvorix_task_plan",
+  description: "Keep a todo checklist for a task that needs several tool calls (roughly four or more). Call it FIRST with every step, then call it again with the full updated list as steps finish. Every item must end as done, or as skipped with the reason in note. Do not use it for simple questions.",
+  parameters: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        description: "The complete checklist, up to 25 items.",
+        items: {
+          type: "object",
+          properties: { title: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done", "skipped"] }, note: { type: "string" } },
+          required: ["title", "status"],
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
 export const COMMAND_EXECUTION_TOOL: NativeToolDefinition = {
   name: "kyvorix_run_development_tasks",
   description: "Call this only when the user is actually asking for these tasks to be run now. A question about whether KYVORIX can run them, or what it would need, is answered in words (use kyvorix_capability_guide for the facts) and never starts a run. Clone any named GitHub repository and run tasks in an isolated GitHub Actions runner: audit (read-only dependency, security and repository checks), install, build, lint, test, inspect, git-status, diff-check, screenshot (starts the app and captures mobile + desktop pictures of its pages), any shell command (task \"command\"), and a git push of confirmed changes (task \"push\"). KYVORIX installs and enables its runner workflow automatically - never ask the user to set it up. Python, Go, Rust and Node projects are detected automatically. Works for any repository the user can read; private repositories use a short-lived token entered in the secure panel (never paste it in chat). A custom command, change, or push first needs explicit user permission: show the exact summary and only continue after a clear yes using the returned approval_id. Environment Access must be ON. A queued task is not a result: after this tool returns queued or running, you MUST call kyvorix_get_development_task_status with the returned job_id and wait_seconds before answering. Never report success, failure, or command output from this tool alone.",

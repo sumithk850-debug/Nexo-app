@@ -52,6 +52,7 @@ import {
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
 import { runNativeToolLoop } from "@/lib/nativeTools.server";
+import { getPendingApproval } from "@/lib/commandApprovalStore.server";
 import { COMMAND_EXECUTION_CAPABILITY_PROTOCOL } from "@/lib/commandExecutionPolicy";
 import { buildSkillPromptContext } from "@/lib/skillManifest.server";
 import { EPHEMERAL_TOKEN_REQUEST_HEADER, EPHEMERAL_TOKEN_USED_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
@@ -241,6 +242,15 @@ INTEGRATION TASK REPORT:
 - For a verified read-only result, provide only a concise interpretation of the returned data. Never add “Waiting for approval”, “Approved actions: none”, “Awaiting query execution”, or an approval instruction to a read-only response.
 - For a mutation proposal or an approved mutation result, end with a concise "Integration report" section that states: target, inspections completed, approved actions executed or still awaiting approval, verification result, and the next safe step.
 - Match the user's language naturally. Explain technical terms briefly when the user appears unfamiliar with the safety boundary.`;
+
+// Always present, so honesty and safety never depend on which detailed guide was loaded.
+const INTEGRATION_CORE_RULES = `
+
+CONNECTED SERVICES (GitHub, Supabase, Vercel) - ALWAYS APPLY:
+- Never say that a repository read or write, database query, schema change, or deployment happened unless a verified result for it is in this conversation or context.
+- Never invent repositories, files, projects, tables, rows, deployments, logs, or results. If something was not returned, say it was not checked.
+- Every write, push, merge, promotion, or destructive action needs the user's explicit approval in chat first.
+- Never ask for a password, token, or key in chat. Direct the user to the Integrations panel.`;
 
 const CLARIFICATION_BOARD_PROTOCOL = `
 
@@ -1117,14 +1127,31 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     // Shared execution contract is appended after the selected persona/provider prompt,
     // so custom personas and coder overrides cannot accidentally omit it.
     systemPrompt += UNIVERSAL_WORK_EXECUTION_PROTOCOL;
-    systemPrompt += GITHUB_REPOSITORY_EXECUTION_PROTOCOL;
+    systemPrompt += INTEGRATION_CORE_RULES;
     systemPrompt += COMMAND_EXECUTION_CAPABILITY_PROTOCOL;
     systemPrompt += CREATOR_CREDITS_PROTOCOL;
     systemPrompt += ephemeralTokenPrompt(usedEphemeralKinds);
     systemPrompt += SECRET_HANDLING_PROTOCOL;
     systemPrompt += COMPANION_CONVERSATION_PROTOCOL;
     systemPrompt += STRUCTURED_RESPONSE_PROTOCOL;
-    systemPrompt += SUPABASE_VERCEL_INTEGRATION_PROTOCOL;
+    // The long integration guides are loaded only when this turn concerns them. The model router says so;
+    // without its answer (old client, router failure), in Coder mode, or on a continuation, all are loaded.
+    const routedDomains: string[] = !isCoderMode && !isAutomaticContinuation && Array.isArray(body.intentDomains)
+      ? body.intentDomains.filter((value: unknown): value is string => typeof value === "string")
+      : ["github", "supabase", "vercel"];
+    let githubGuideLoaded = false;
+    let dataGuideLoaded = false;
+    const loadIntegrationGuides = (domains: string[]) => {
+      if (!githubGuideLoaded && domains.includes("github")) {
+        githubGuideLoaded = true;
+        systemPrompt += GITHUB_REPOSITORY_EXECUTION_PROTOCOL;
+      }
+      if (!dataGuideLoaded && (domains.includes("supabase") || domains.includes("vercel"))) {
+        dataGuideLoaded = true;
+        systemPrompt += SUPABASE_VERCEL_INTEGRATION_PROTOCOL;
+      }
+    };
+    loadIntegrationGuides(routedDomains);
     systemPrompt += CLARIFICATION_BOARD_PROTOCOL;
 
     // Put this protocol at the top of the system instructions so it governs
@@ -1394,8 +1421,13 @@ Structure your review with clear sections and use code examples where helpful.`;
         answerNow,
         mode: isCoderMode ? "coder" : (body.isDeepResearch === true || webResearchContext) ? "research" : "chat",
       });
+    // The model router may judge that no tool is needed (small talk, writing, general knowledge). Anything
+    // unclear keeps the tool round, and so does a command waiting for the user's approval.
+    const toolsNeeded = body.toolsNeeded !== false
+      || isAutomaticContinuation
+      || (Boolean(userId) && Boolean(await getPendingApproval(userId as string).catch(() => true)));
     // Hidden unless the preflight runs long enough to matter.
-    if (!nativeToolVerified) progress.start("tools", { lazy: true });
+    if (!nativeToolVerified && toolsNeeded) progress.start("tools", { lazy: true });
     let parallelResult: Awaited<ReturnType<typeof runParallelSubAgents>> | null = null;
     if (useParallelSubAgents) {
       progress.skip("tools");
@@ -1466,6 +1498,14 @@ Structure your review with clear sections and use code examples where helpful.`;
       actionEvents: parallelResult.actionEvents,
       tokenRequests: parallelResult.tokenRequests,
       timedOutNearBudget: isCheckpointBudgetExceeded(requestStartedAt, CHECKPOINT_SOFT_DEADLINE_MS - 15_000),
+    } : !toolsNeeded ? {
+      contextBlock: "",
+      usedTools: [] as string[],
+      rounds: 0,
+      githubActivities: undefined,
+      actionEvents: undefined,
+      tokenRequests: undefined,
+      timedOutNearBudget: false,
     } : await runNativeToolLoop({
       ephemeralTokens,
       onActionEvent: (event) => {
@@ -1513,6 +1553,13 @@ Structure your review with clear sections and use code examples where helpful.`;
     } else {
       progress.skip("tools");
     }
+
+    // A tool of a service was actually used: load that service's guide even if the router did not ask for it.
+    loadIntegrationGuides([
+      ...(githubContextBlock || nativeToolResult.usedTools.some((name) => name.startsWith("github")) ? ["github"] : []),
+      ...(nativeToolResult.usedTools.some((name) => name.startsWith("supabase")) ? ["supabase"] : []),
+      ...(nativeToolResult.usedTools.some((name) => name.startsWith("vercel")) ? ["vercel"] : []),
+    ]);
 
     if (nativeToolResult.contextBlock) {
       systemPrompt += nativeToolResult.contextBlock;

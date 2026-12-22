@@ -12,6 +12,7 @@
 export const KNOWN_TOOL_NAMES = [
   "kyvorix_capability_guide",
   "kyvorix_daily_news",
+  "kyvorix_task_plan",
   "web_fetch_url",
   "tavily_web_research",
   "wikipedia_search",

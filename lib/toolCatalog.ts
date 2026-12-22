@@ -24,6 +24,7 @@ export interface ToolCatalogEntry {
 }
 
 export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
+  kyvorix_task_plan: { version: 1, domain: "capability", tags: ["plan", "todo", "checklist"], risk: "read_only", connection: null, timeoutMs: 5_000, concurrencyGroup: "read", idempotent: true, evidence: ["items"] },
   kyvorix_daily_news: { version: 1, domain: "capability", tags: ["news", "daily", "headlines"], risk: "read_only", connection: null, timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["edition"] },
   kyvorix_capability_guide: { version: 1, domain: "capability", tags: ["capabilities", "skill", "runbook", "status"], risk: "read_only", connection: null, timeoutMs: 10_000, concurrencyGroup: "read", idempotent: true, evidence: ["sections"] },
   web_fetch_url: { version: 1, domain: "web", tags: ["url", "page", "link"], risk: "read_only", connection: null, timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["url", "content"] },

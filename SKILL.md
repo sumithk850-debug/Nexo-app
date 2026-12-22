@@ -55,6 +55,7 @@
 | --- | --- | --- | --- |
 | Autonomous Web Research | `tavily_web_research` (`/api/web-research`) | Current facts, latest releases, prices, live documentation, verifying recent events | Searches public web and extracts page content with cited source URLs; supports Deep Research mode |
 | Daily News Edition | `kyvorix_daily_news` (`/news`) | When the user wants today's news or a news briefing | Read-only. Returns the stored verified Daily News edition (headlines, summaries, sources, links, image URLs); the model chooses it by meaning, no keyword trigger |
+| Task Plan (todo) | `kyvorix_task_plan` | Tasks needing several tool calls | The model lists every step and updates it; the server reminds it while steps are open and reports unfinished ones honestly |
 | KYVORIX Capability Guide | `kyvorix_capability_guide` | When exact facts about KYVORIX's abilities, a step-by-step runbook, or the user's live connections/Environment Access status are needed | Read-only. Returns up to four sections: `full_manifest`, `runbook_A`–`runbook_G`, `live_status`, `command_runner_status`. Never returns secrets |
 | Single Webpage Reader | `web_fetch_url` | When the user shares a specific `http://` or `https://` URL | Opens one public webpage and extracts title, readable text, and links |
 | Wikipedia Search | `wikipedia_search` (`/api/wikipedia/search`) | Encyclopedic/background facts when Wikipedia integration is enabled | Verified article summaries and source titles/URLs that must be cited |

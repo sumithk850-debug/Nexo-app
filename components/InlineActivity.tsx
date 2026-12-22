@@ -92,14 +92,9 @@ export function InlineActivity({
 
   const rows = useMemo(() => buildActivityRows(progress, actionEvents, { thinking: ui.thought }), [progress, actionEvents, ui.thought]);
   const items = useMemo(() => groupActivityRows(rows), [rows]);
-  // Routine transport/setup steps are not useful progress for a simple greeting or one-line chat.
-  // Keep the existing progress engine, but surface activity only when real work or user-facing narration exists.
-  const meaningfulRows = rows.filter((row) =>
-    row.kind !== "thinking" && row.kind !== "note" &&
-    !/^(reading your message|loading your preferences and notes|connecting to the model|writing the answer|sending your request|planning the task|ඔබේ පණිවිඩය කියවමින්|ඔබේ මතකය සහ සටහන් ගනිමින්|මොඩල් එකට සම්බන්ධ වෙමින්|පිළිතුර ලියමින්|ඔබේ ඉල්ලීම යවමින්|කාර්යය සැලසුම් කරමින්)$/i.test(row.title.trim())
-  );
-  const hasMeaningfulActivity = meaningfulRows.length > 0 || actionEvents.length > 0;
-  if (rows.length === 0 || !hasMeaningfulActivity) return null;
+  // The "Working / Worked for" block is always shown once a reply has any progress, and for the whole time it
+  // is streaming. It is never filtered by step wording, so it cannot vanish and reappear mid-reply.
+  if (!streaming && rows.length === 0) return null;
 
   const outcome = timelineOutcome(rows, streaming);
   const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;

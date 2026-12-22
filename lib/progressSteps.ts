@@ -515,7 +515,7 @@ export function upsertProgressStep(
   const steps = previous?.steps ?? [];
   const index = steps.findIndex((existing) => existing.id === step.id);
   const next = index >= 0 ? steps.map((existing, i) => (i === index ? step : existing)) : [...steps, step];
-  return { lang: previous?.lang ?? lang, steps: next, ...(previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}), ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}) };
+  return { ...previous, lang: previous?.lang ?? lang, steps: next };
 }
 
 export function removeProgressStep(previous: MessageProgress | undefined, id: string): MessageProgress | undefined {
@@ -531,7 +531,7 @@ export function setProgressHeadline(
   headline: string
 ): MessageProgress {
   const clean = cleanHeadline(headline);
-  return { lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : previous?.headline ? { headline: previous.headline } : {}), ...(previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}), ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}) };
+  return { ...previous, lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { headline: clean } : {}) };
 }
 
 /** Records a short user-facing approach summary separately from the answer. */
@@ -541,13 +541,7 @@ export function setProgressThoughtSummary(
   thoughtSummary: string
 ): MessageProgress {
   const clean = cleanThoughtSummary(thoughtSummary);
-  return {
-    lang: previous?.lang ?? lang,
-    steps: previous?.steps ?? [],
-    ...(previous?.headline ? { headline: previous.headline } : {}),
-    ...(clean ? { thoughtSummary: clean } : previous?.thoughtSummary ? { thoughtSummary: previous.thoughtSummary } : {}),
-    ...(previous?.subAgentRunId ? { subAgentRunId: previous.subAgentRunId } : {}),
-  };
+  return { ...previous, lang: previous?.lang ?? lang, steps: previous?.steps ?? [], ...(clean ? { thoughtSummary: clean } : {}) };
 }
 
 /**

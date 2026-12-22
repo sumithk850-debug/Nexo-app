@@ -19,7 +19,8 @@ export async function POST(request: NextRequest) {
     const verified = await requireVerifiedUser(request, userId);
     if (verified.response) return verified.response;
     const mode = MODES.includes(body?.mode) ? (body.mode as IntentMode) : "chat";
-    const decision = await decideIntent({ text, mode, signal: request.signal });
+    const previousReply = typeof body?.previousReply === "string" ? body.previousReply.slice(-600) : "";
+    const decision = await decideIntent({ text, mode, previousReply, signal: request.signal });
     return NextResponse.json(decision, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ ...DEFAULT_INTENT_DECISION });

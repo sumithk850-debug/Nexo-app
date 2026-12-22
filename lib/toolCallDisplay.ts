@@ -2,6 +2,7 @@ import type { ActionEvent, ActionPhase } from "./actionEngine";
 
 const TOOL_LABELS: Record<string, string> = {
   kyvorix_capability_guide: "KYVORIX capability guide",
+  kyvorix_task_plan: "Task plan",
   kyvorix_daily_news: "KYVORIX Daily News",
   web_fetch_url: "Web page",
   tavily_web_research: "Web research · Tavily",
