@@ -100,6 +100,8 @@ export function verificationStatus(toolName: string, result: unknown): "verified
   return !check.verified ? "failed" : check.partial ? "partial" : "verified";
 }
 const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boolean> = {
+  kyvorix_daily_news: r => typeof r.edition === "string" && r.edition.trim().length > 0,
+  kyvorix_capability_guide: r => Array.isArray(r.sections) && r.sections.length > 0,
   web_fetch_url: r => typeof r.url === "string" && typeof r.content === "string" && r.content.trim().length > 0,
   tavily_web_research: r => typeof r.query === "string" && Array.isArray(r.sources),
   wikipedia_search: r => Array.isArray(r.results),

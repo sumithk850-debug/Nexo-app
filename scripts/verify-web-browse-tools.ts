@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import {
   decodeGithubFile,
@@ -9,7 +9,6 @@ import {
   parsePublicRepoReference,
   type FetchLike,
 } from "../lib/githubPublic.server";
-import { shouldUseWebBrowseIntent } from "../lib/webBrowseIntent";
 import { KNOWN_TOOL_NAMES, stripRawToolCallText } from "../lib/toolTextGuard";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -159,32 +158,9 @@ async function main() {
   await assert.rejects(() => githubSearchRepositories({}, mockSearch), /at least two characters/);
 
   // -------------------------------------------------------------------------
-  // 5. When does a message ask to look something up on the web and go inside it?
+  // 5. No keyword routing: the model decides from meaning whether to browse.
   // -------------------------------------------------------------------------
-  for (const yes of [
-    "Search the web for the repository of sumithk850-debug and go inside it",
-    "Find sumithk850-debug's nexo-app repo on GitHub and read the README",
-    "look up torvalds' repositories online",
-    "open github.com/vercel/next.js and tell me what's inside",
-    "Can you browse the web and open that website's pricing page?",
-    "find octocat/Hello-World repository on github and show me the files",
-    "sumith ගේ repo එක වෙබ් එකෙන් හොයලා ඇතුලට පිවිසිලා බලන්න",
-    "ඔබට ගිතුබ් එකේ රෙපෝ එකක් සොයලා ඇතුලට ගිහින් බලන්න පුළුවන්ද",
-    "වෙබ් එකේ ඒ වෙබ්සයිට් එකේ ලින්ක් එක විවෘත කරලා කියවන්න",
-  ]) {
-    assert.equal(shouldUseWebBrowseIntent(yes), true, `Should browse: ${yes}`);
-  }
-  for (const no of [
-    "hello",
-    "What is a repository?",
-    "Write a python function that sorts a list",
-    "Explain how recursion works",
-    "ඔබට කොහොමද?",
-    "",
-    "x".repeat(5000),
-  ]) {
-    assert.equal(shouldUseWebBrowseIntent(no), false, `Should not browse: ${no.slice(0, 40)}`);
-  }
+  assert.ok(!existsSync("lib/webBrowseIntent.ts"), "the web-browse keyword module is gone");
 
   // -------------------------------------------------------------------------
   // 6. Raw tool-call text never reaches the reply.
@@ -248,7 +224,7 @@ async function main() {
   assert.match(native, /name === "github_search_repositories"\) return await githubSearchRepositories\(args\)/);
   assert.match(native, /readPublicPage\(url(?:,\s*context\.signal)?\)/, "Web fetch uses the SSRF-protected page reader and forwards cancellation");
   assert.match(native, /links,\n\s*};/, "Web fetch returns the page links so the model can go deeper");
-  assert.match(native, /shouldUseWebBrowseIntent\(value\)/, "Web browsing requests trigger the tool loop");
+  assert.doesNotMatch(native, /shouldUseWebBrowseIntent/, "No keyword gate decides web browsing");
   assert.match(native, /WEB BROWSING GUIDE/);
   assert.match(guard, /github_public_repo:\s*r\s*=>/);
   assert.match(guard, /github_search_repositories:\s*r\s*=>/);

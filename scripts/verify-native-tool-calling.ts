@@ -3,9 +3,8 @@ import { buildToolDocumentationContext, getToolDocumentation } from "../lib/tool
 import { validateToolCall, verifyToolResult, verificationStatus } from "../lib/toolCallGuard";
 import { shouldForceFirstTool } from "../lib/toolChoicePolicy";
 import { sanitizeToolResult, redactSecretsInText } from "../lib/toolResultSanitizer";
-import { TOOL_CATALOG, selectRelevantTools, relevantDomains, catalogEntry } from "../lib/toolCatalog";
-import { shouldUseNativeTools, hasWeakToolSignal } from "../lib/nativeToolIntent";
-import { shouldUseWebResearchIntent } from "../lib/webResearchIntent";
+import { TOOL_CATALOG, selectRelevantTools, catalogEntry } from "../lib/toolCatalog";
+import { shouldUseNativeTools } from "../lib/nativeToolIntent";
 import { classifyToolFailure } from "../lib/toolErrorClass";
 import { verifyMission, stepEvidence } from "../lib/missionVerification";
 import { toGeminiProperty } from "../lib/toolSchemaAdapters";
@@ -61,7 +60,7 @@ assert.ok(tools.includes("valid ? normalizedArgs : null") && tools.includes("cal
 assert.ok(tools.includes('functionCallingConfig: { mode: forced ? "ANY" : "AUTO" }'), "Gemini must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('tool_choice: forced ? "required" : "auto"'), "OpenRouter must force a tool only for explicit operation intent.");
 assert.ok(tools.includes('return { contextBlock: "", usedTools: [], rounds: round }'), "Auto tool choice must allow a truthful no-tool completion when the model decides no tool is needed.");
-assert.ok(tools.includes("directFileOperation") && tools.includes("integrationTarget && explicitOperation"), "Native tools must require a clear file or connected-integration operation rather than ordinary mentions.");
+assert.ok(!tools.includes("directFileOperation") && !tools.includes("integrationTarget && explicitOperation"), "No keyword rules gate native tools; the model decides from the full catalog.");
 assert.ok(tools.includes("FINAL-ANSWER COMPLETION RULE"), "Tool results must instruct the final model to answer in the same request.");
 assert.ok(tools.includes("function toolFailureContext()"), "Failed tool execution must not fall through as if no operation was requested.");
 assert.ok(tools.includes("Do not claim to have read, fetched, searched, or verified anything."), "Tool failure must prevent false completion claims.");
@@ -189,9 +188,9 @@ assert.equal(parseOpenRouterToolCalls({ choices: [{ message: { tool_calls: [{ id
 console.log("Parallel tool-call id checks passed.");
 
 // Tool Brain Rev2: conditional first-call forcing, constrained provider schemas, and explicit partial evidence.
-assert.equal(shouldForceFirstTool("hello"), false);
-assert.equal(shouldForceFirstTool("read https://example.com"), false);
-assert.equal(shouldForceFirstTool("anything", { commandIntent: true }), true);
+assert.equal(shouldForceFirstTool(), false);
+assert.equal(shouldForceFirstTool({}), false, "no message wording ever forces a tool");
+assert.equal(shouldForceFirstTool({ approvingPending: true }), true, "only a pending approval forces the first call");
 assert.deepEqual(toGeminiProperty({ type: "array", items: { type: "number" } }), { type: "ARRAY", items: { type: "NUMBER" } });
 assert.equal(isKnownToolModel("craft-v5"), true);
 assert.equal(getModelToolCapability("new-model").maxCalls, 4);
@@ -227,31 +226,23 @@ for (const [name, entry] of Object.entries(TOOL_CATALOG)) {
   if (entry.risk === "approval_required") assert.equal(entry.concurrencyGroup, "command", `${name}: approval tools never run side by side`);
 }
 const all = Object.keys(TOOL_CATALOG).map((name) => ({ name }));
-const names = (message: string) => selectRelevantTools(all, message).map((d) => d.name);
-assert.ok(names("show me the tables in my supabase database").includes("supabase_list_tables"));
-assert.ok(names("show me the tables in my supabase database").includes("vercel_list_deployments"), "the full safe catalog remains available to the model");
-assert.ok(names("read src/app.ts in my repo").includes("github_read_file") && names("read src/app.ts in my repo").includes("supabase_list_tables"));
-assert.ok(names("open https://example.com/x").includes("web_fetch_url"));
-assert.equal(names("hmm").length, all.length, "no signal keeps every tool");
-assert.equal(selectRelevantTools([{ name: "made_up_tool" }], "x").length, 0, "uncatalogued tools are never offered");
+const names = () => selectRelevantTools(all).map((d) => d.name);
+assert.equal(names().length, all.length, "the full safe catalog is always offered to the model");
+assert.ok(names().includes("supabase_list_tables") && names().includes("github_read_file") && names().includes("web_fetch_url") && names().includes("kyvorix_capability_guide"));
+assert.equal(selectRelevantTools([{ name: "made_up_tool" }]).length, 0, "uncatalogued tools are never offered");
 assert.equal(catalogEntry("made_up_tool"), null);
-assert.ok(relevantDomains("my repo එකේ package.json බලන්න").has("github"));
-assert.ok(tools.includes("selectRelevantTools(definitions, latest)"));
+assert.ok(tools.includes("selectRelevantTools(definitions)"));
 console.log("Tool catalog checks passed.");
 
-// --- P3: multilingual intent corpus (small talk stays local; substantive turns reach model-led tool choice) ---
-const intentCorpus: Array<[string, boolean]> = [
-  ["hi", false], ["hello how are you", false], ["2+2 කීයද", false], ["translate this to Sinhala: good morning", false], ["write a poem about rain", false],
-  ["what is a closure in javascript", true], ["explain what github is", true], ["ස්තූතියි", false], ["ඔයා කවුද", true],
-  ["මගේ repo එකේ package.json බලන්න", true], ["my github repo files list කරන්න", true], ["supabase tables මොනවාද", true], ["vercel deployment status බලන්න", true],
-  ["check my latest vercel deployment", true], ["open https://example.com", true], ["AI SDK 7.1.3 වල ToolLoopAgent එක අපේ design එකට වඩා හොඳද?", true],
-  ["what is the latest version of next.js", true], ["අද ඩොලර් එකේ මිල කීයද", true], ["who won the match yesterday", true], ["clone my repo and run tests", true],
-  ["ඒ repo එක clone කරලා build කරන්න", true], ["React 19 අලුත් features මොනවාද", true], ["compare bun vs node performance 2026", true],
-];
-for (const [text, expected] of intentCorpus) {
-  assert.equal(shouldUseNativeTools(text) || shouldUseWebResearchIntent(text), expected, `intent: ${text}`);
+// --- P3: no keyword gate — every real turn reaches the model, which decides whether a tool is needed ---
+for (const text of ["hi", "hello how are you", "2+2 කීයද", "translate this to Sinhala: good morning", "ස්තූතියි", "මගේ repo එකේ package.json බලන්න", "supabase tables මොනවාද", "clone my repo and run tests", "what is a closure in javascript"]) {
+  assert.equal(shouldUseNativeTools(text), true, `every non-empty turn reaches the model: ${text}`);
 }
-console.log("Intent corpus checks passed.");
+assert.equal(shouldUseNativeTools(""), false);
+assert.equal(shouldUseNativeTools("   "), false);
+assert.equal(shouldUseNativeTools("x".repeat(12_001)), false);
+assert.ok(!/\/[^/\n]{3,}\/[a-z]*\.test\(|\.test\(/.test(readFileSync("lib/nativeToolIntent.ts", "utf8")), "nativeToolIntent contains no pattern matching");
+console.log("Intent gate checks passed.");
 
 // --- P4: failure classes (401 reconnect vs 403 permission) ---
 class StatusError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -267,7 +258,7 @@ assert.ok(!JSON.stringify(classifyToolFailure(new StatusError(401, "secret provi
 assert.ok(tools.includes("classifyToolFailure(error)"));
 console.log("Failure class checks passed.");
 
-assert.ok(tools.includes("definitions = selectRelevantTools(definitions, latest)"), "The full catalog is offered to model-led selection");
+assert.ok(tools.includes("definitions = selectRelevantTools(definitions)"), "The full catalog is offered to model-led selection");
 assert.equal(classifyToolFailure(new Error("File has 401 lines and 403 words")), null, "bare numbers in text are not status codes");
 console.log("Review fixes checked.");
 
@@ -285,10 +276,4 @@ assert.equal(verifyMission(["a", "b"], ["a", "b"].map((title) => ({ title, outpu
 assert.equal(stepEvidence(1, { title: "t", output: goodOut }).unsupportedActionClaim, false);
 console.log("Mission verification checks passed.");
 
-// --- AG-01: weak (implicit) signals enter the loop in auto mode, never forced ---
-for (const yes of ["is my site live?", "my website is down?", "මගේ website එක වැඩද?", "did my deployment finish", "check my database please"]) {
-  assert.equal(hasWeakToolSignal(yes), true, yes);
-  assert.equal(shouldForceFirstTool(yes), false, "ordinary requests do not force a tool before model selection: " + yes);
-}
-for (const no of ["hello", "what is a database", "write a website for me", "ස්තූතියි"]) assert.equal(hasWeakToolSignal(no), false, no);
-console.log("Weak-signal routing checks passed.");
+

@@ -547,7 +547,7 @@ async function main() {
     assert.match(route, /withLiveProgress\(req, \(progress\) => handleChatRequest\(req, progress\)\)/, "POST must be wrapped by withLiveProgress");
     assert.match(route, /async function handleChatRequest\(req: NextRequest, progress: ProgressTrackerLike\)/);
     assert.match(route, /progress\.start\(isAutomaticContinuation \? "continue" : "read"\)/, "The route must report that it read the message (or is continuing)");
-    for (const key of ["links", "images", "preview", "github", "context", "wikipedia", "news", "tools", "connect", "answer"]) {
+    for (const key of ["links", "images", "preview", "github", "context", "wikipedia", "tools", "connect", "answer"]) {
       assert.ok(route.includes(`progress.start("${key}"`), `The route must report the "${key}" step`);
     }
     assert.match(route, /onActionEvent: \(event\) =>/, "The fallback tool loop must report each tool call as a step");

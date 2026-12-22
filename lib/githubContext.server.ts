@@ -7,10 +7,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createInstallationAccessToken, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import {
-  MAX_AUTO_FILE_CHARS,
-  MAX_AUTO_TOTAL_CHARS,
-  chooseAutoFiles,
-  isRepositoryQuestion,
   summarizeTree,
 } from "@/lib/githubRepoHeuristics";
 
@@ -190,9 +186,8 @@ export async function buildGithubContext(
 
   const connection = await getConnection(userId);
   if (!connection) {
-    const contextBlock = isRepositoryQuestion(latestUserMessage)
-      ? "\n\nGITHUB IS NOT CONNECTED for this user. If they ask about their repository or code, tell them plainly to open Integrations → GitHub and connect it (then choose a repository). Do not invent repository contents."
-      : "";
+    // Always present when GitHub is missing: whether the message concerns a repository is the model's call.
+    const contextBlock = "\n\nGITHUB IS NOT CONNECTED for this user. If they ask about their repository or code, tell them plainly to open Integrations → GitHub and connect it (then choose a repository). Do not invent repository contents.";
     return { connected: false, repoFullName: null, canWrite: null, contextBlock, fetchedFilePaths: [] };
   }
   let repoFullName: string | null = connection.selected_repo;
@@ -296,10 +291,9 @@ export async function buildGithubContext(
 
   const treePaths = tree.map((entry) => entry.path);
   const namedPaths = extractReferencedPaths(latestUserMessage, treePaths);
-  // Nothing named? For a question about the repository, read the key files
-  // ourselves instead of leaving the assistant blind.
-  const autoSelected = namedPaths.length === 0 && isRepositoryQuestion(latestUserMessage);
-  const referencedPaths = autoSelected ? chooseAutoFiles(latestUserMessage, treePaths) : namedPaths;
+  // Only files the user actually named (an exact path that exists in the tree) are read up front. Reading
+  // anything else is the model's decision, made through the github_list_files / github_read_file tools.
+  const referencedPaths = namedPaths;
 
   let fileContentsBlock = "";
   let fetchedFilePaths: string[] = [];
@@ -311,21 +305,8 @@ export async function buildGithubContext(
         content: await fetchFileContent(repoFullName, path, credential.token),
       }))
     );
-    let usableFiles = fetchedFiles.filter((f) => f.content !== null);
+    const usableFiles = fetchedFiles.filter((f) => f.content !== null);
     unreadableFilePaths = fetchedFiles.filter((f) => f.content === null).map((file) => file.path);
-    if (autoSelected) {
-      // Keep automatic reads small enough for the prompt, and never report an
-      // automatic read failure as if the user had asked for that file.
-      unreadableFilePaths = [];
-      let budget = MAX_AUTO_TOTAL_CHARS;
-      usableFiles = usableFiles.flatMap((file) => {
-        if (budget <= 0) return [];
-        const content = (file.content as string).slice(0, Math.min(MAX_AUTO_FILE_CHARS, budget));
-        budget -= content.length;
-        const cut = (file.content as string).length > content.length;
-        return [{ path: file.path, content: cut ? `${content}\n\n... [truncated for this summary read]` : content }];
-      });
-    }
     if (usableFiles.length > 0) {
       fetchedFilePaths = usableFiles.map((file) => file.path);
       fileContentsBlock = usableFiles
@@ -352,7 +333,7 @@ Below is the current file structure of this repository (paths only). Use this as
 ${treeSummary}
 ===== END REPOSITORY STRUCTURE =====${
     fileContentsBlock
-      ? `\n\n===== FETCHED FILE CONTENTS =====\n${autoSelected ? "The repository's key files were read automatically for this question" : "The user's message appears to reference the following file(s)"}. Their current real content is provided below — use it as ground truth when discussing, explaining, or proposing changes to these files. ${autoSelected ? "Other files exist (see the structure above) and can be read on request." : ""}\n\n${fileContentsBlock}\n===== END FETCHED FILE CONTENTS =====`
+      ? `\n\n===== FETCHED FILE CONTENTS =====\nThe user's message appears to reference the following file(s). Their current real content is provided below — use it as ground truth when discussing, explaining, or proposing changes to these files. Other files exist (see the structure above) and can be read with the repository tools when needed.\n\n${fileContentsBlock}\n===== END FETCHED FILE CONTENTS =====`
       : unreadableFilePaths.length > 0
         ? `\n\n===== VERIFIED REPOSITORY READ FAILURE =====\nThe requested file read did not complete after ${GITHUB_READ_MAX_ATTEMPTS} server-side attempts: ${unreadableFilePaths.join(", ")}. Do not infer, summarize, explain, or propose unrelated work from this unread file. State only that KYVORIX could not complete the verified read and offer to retry the same path.\n===== END REPOSITORY READ FAILURE =====`
         : `\n\nThe repository IS connected and its structure is listed above. No file contents are attached to this message. Never say you cannot access or read the repository. Answer from the structure, use any tool results you were given, and if you need a particular file's contents, name the path you would read and ask the user to confirm it (or to mention it) so it can be fetched.`

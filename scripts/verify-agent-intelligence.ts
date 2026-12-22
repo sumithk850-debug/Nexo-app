@@ -1,4 +1,4 @@
-import { mapWithConcurrency, classifyAgentIntent, isToolCatalogModelSupported, selectToolCatalog } from "../lib/agentIntelligence";
+import { mapWithConcurrency, isToolCatalogModelSupported } from "../lib/agentIntelligence";
 import { readFileSync } from "node:fs";
 import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit } from "../lib/intelligenceQuota";
 import { createMissionWorkerSignature, verifyMissionWorkerSignature } from "../lib/missionWorkerAuth";
@@ -63,13 +63,6 @@ async function main() {
   const unknownCapability = getModelToolCapability("not-registered-model");
   assert(unknownCapability.supportsToolCalling && unknownCapability.maxRounds === 2 && unknownCapability.maxCalls === 4,"unknown models receive only the conservative tool budget");
   assert(getModelToolCapability("brainex-10.8").supportsToolCalling,"registered models retain tool support");
-  assert(classifyAgentIntent("please inspect my GitHub repository")==="github","GitHub intent");
-  assert(classifyAgentIntent("Should I run the build?") !== "development_task", "whether-to-run question must not enter the runner");
-  assert(classifyAgentIntent("Can you run tests?") !== "development_task", "capability question must not enter the runner");
-  assert(classifyAgentIntent("Run the build") === "development_task", "imperative build request must enter the runner");
-  assert(classifyAgentIntent("අලුත්ම AI SDK release එක")==="web_research","Sinhala freshness intent");
-  assert(classifyAgentIntent("write a short poem")==="chat","ordinary chat intent");
-  assert(selectToolCatalog([{name:"github_read_file"},{name:"supabase_list_projects"},{name:"web_fetch_url"}],"inspect my GitHub repository").map(x=>x.name).join(",")==="github_read_file,supabase_list_projects,web_fetch_url","full safe catalog is selected for model-led routing");
   assert(isToolCatalogModelSupported("openrouter","brainex-10.8",["brainex-10.8"]),"registered provider model");
   assert(!isToolCatalogModelSupported("","unknown",[]),"unknown provider/model must fail closed");
   let active=0,max=0;

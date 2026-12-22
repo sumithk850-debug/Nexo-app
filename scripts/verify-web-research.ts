@@ -1,47 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isSafeWebResearchQuery, shouldUseWebResearchIntent } from "../lib/webResearchIntent";
-
-const shouldSearch = [
-  "Search the web for recent climate research",
-  "Please look up online the latest TypeScript release",
-  "Find sources online about renewable energy",
-  "Research the causes of climate change",
-  "What are the latest changes in TypeScript?",
-  "Who is the current CEO of Microsoft?",
-  "Compare the current prices of these phones",
-  "ශ්‍රී ලංකාවේ අද පුවත් මොනවාද?",
-  "මට අලුත්ම තොරතුරු සොයා බලන්න",
-  "අන්තර්ජාලයෙන් මේ ගැන හොයලා බලන්න",
-  "මේ සතියේ අලුත්ම AI updates මොනවාද?",
-  "https://example.com please summarize this page",
-];
-for (const query of shouldSearch) assert.equal(shouldUseWebResearchIntent(query), true, "Expected web research: " + query);
-
-const shouldNotSearch = [
-  "What is a Python function?",
-  "Explain the causes of the French Revolution",
-  "How does photosynthesis work?",
-  "Which sorting algorithm is faster?",
-  "Tell me about the history of Sri Lanka",
-  "Hello, how are you?",
-  "Can you explain this concept simply?",
-  "What does a research scientist do?",
-  "I look up to my teacher.",
-  "Python වල function එකක් කියන්නේ මොකක්ද?",
-  "ප්‍රභාසංස්ලේෂණය කියන්නේ මොකක්ද?",
-  "ප්‍රංශ විප්ලවයට හේතු මොනවාද?",
-  "මේ code එකේ වැරැද්ද මොකක්ද?",
-  "අද දිනය කුමක්ද?",
-  "What is today's date?",
-  "latest?",
-  "today?",
-];
-for (const query of shouldNotSearch) assert.equal(shouldUseWebResearchIntent(query), false, "Unexpected web research: " + query);
+import { isSafeWebResearchQuery } from "../lib/webResearchIntent";
 
 for (const query of ["latest information about guns","find knives for sale","where to buy recreational drugs","online casino recommendations","sports betting sites","dangerous stunt challenge ideas"]) {
   assert.equal(isSafeWebResearchQuery(query), false, "Restricted topic must be blocked: " + query);
-  assert.equal(shouldUseWebResearchIntent(query), false, "Restricted topic must not start web research: " + query);
 }
 
 const tavily = readFileSync("lib/tavily.server.ts", "utf8");
@@ -75,9 +37,9 @@ assert.ok(native.includes('name: "tavily_web_research"'), "Tavily must remain av
 assert.ok(native.includes("searchAndReadWithTavily(query)"), "Native model tool calls must route through Tavily.");
 assert.ok(native.includes('input.webResearchAlreadyDone && definition.name === "tavily_web_research"'), "Previously completed research is not duplicated.");
 assert.ok(!native.includes('definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)'), "Tavily exposure must not depend on keyword intent.");
-assert.ok(/isDeepResearchRequest \? Boolean\(researchTopic\) : shouldSearchWikipedia\(latestUserText\)/.test(chatRoute), "Deep Research must retain its explicit research path.");
-assert.ok(/function shouldSearchWikipedia\(query: string\): boolean[\s\S]*?search\(\?: the\)\? wikipedia/.test(chatRoute), "Automatic Wikipedia search must require an explicit source request.");
-assert.ok(native.includes("personalResourceQuery") && native.includes("directFileOperation"), "Connected tools must require an explicit operation or a clear request about the user’s connected resources.");
+assert.ok(/isDeepResearchRequest && Boolean\(researchTopic\)/.test(chatRoute), "Deep Research must retain its explicit research path.");
+assert.ok(!/shouldSearchWikipedia/.test(chatRoute), "Wikipedia search is chosen by the model through wikipedia_search, not by keyword.");
+assert.ok(!native.includes("personalResourceQuery") && !native.includes("directFileOperation"), "No keyword rules gate connected tools.");
 assert.ok(timeline.includes("researchProgress") && drawer.includes("researchProgress"), "Desktop and mobile activity UI must retain research progress.");
 
 console.log("Autonomous Tavily web-research intent, regression, and safety tests passed.");

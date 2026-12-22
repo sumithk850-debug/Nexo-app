@@ -8,25 +8,11 @@ import {
   parseSupabaseReadBlocks,
   stripSupabaseReadBlocks,
 } from "../lib/supabaseReadParser";
-import { deriveSupabaseReadIntent } from "../lib/supabaseReadIntent";
+import { existsSync } from "node:fs";
 
 const projectId = "abcdefghijklmnopqrst";
 
-assert.deepEqual(
-  deriveSupabaseReadIntent("Show my connected Supabase projects", "", null),
-  { tool: "list_projects" },
-  "project discovery must use the verified tool path without a selected project",
-);
-assert.deepEqual(
-  deriveSupabaseReadIntent("Please show the columns in the conversations table", "", projectId),
-  { tool: "describe_table", projectId, table: "conversations" },
-  "a selected table schema read must enter the verified describe_table tool path",
-);
-assert.equal(
-  deriveSupabaseReadIntent("Delete the conversations table from Supabase", "", projectId),
-  undefined,
-  "a mutation must not enter the automatic read dispatcher or create a false read card",
-);
+assert.equal(existsSync("lib/supabaseReadIntent.ts"), false, "no keyword gate decides Supabase reads; the model picks the Supabase tools");
 
 const validRequest = `I will inspect the connected project.
 

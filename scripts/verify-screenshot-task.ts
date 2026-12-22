@@ -171,12 +171,6 @@ async function main() {
   assert.equal(docs.getToolExecutionPolicy("kyvorix_view_screenshot").approval, "none");
   void guard;
 
-  const intent = require(path.join(root, "lib/commandExecutionIntent.js"));
-  const classify = intent.isCommandExecutionIntent ?? intent.hasCommandExecutionIntent ?? intent.default;
-  if (typeof classify === "function") {
-    assert.equal(classify("take a screenshot of my app on mobile"), true);
-    assert.equal(classify("take a screenshot of my phone battery"), false);
-  }
   console.log("Screenshot checks passed: paths, validation, storage caps, owner-only serving, vision tool.");
 }
 main().catch((error) => { console.error(error); process.exit(1); });

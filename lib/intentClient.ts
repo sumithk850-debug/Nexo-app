@@ -1,0 +1,24 @@
+// KYVORIX AI — browser-side call to the model router (/api/intent). No message wording is inspected here.
+import { authenticatedFetch } from "@/lib/authFetch";
+import { DEFAULT_INTENT_DECISION, parseIntentDecision, type IntentDecision, type IntentMode } from "@/lib/intentRouter";
+
+const CLIENT_TIMEOUT_MS = 4_500;
+
+/** Never throws: any failure (signed out, offline, timeout, bad reply) is ordinary chat with no parallel workers. */
+export async function routeIntentOnClient(userId: string | undefined, text: string, mode: IntentMode = "chat"): Promise<IntentDecision> {
+  const message = String(text ?? "").trim();
+  if (!userId || !message) return { ...DEFAULT_INTENT_DECISION };
+  try {
+    const response = await authenticatedFetch("/api/intent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, text: message, mode }),
+      signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS),
+    });
+    if (!response.ok) return { ...DEFAULT_INTENT_DECISION };
+    const json = await response.json().catch(() => null);
+    return parseIntentDecision(JSON.stringify(json ?? null)) ?? { ...DEFAULT_INTENT_DECISION };
+  } catch {
+    return { ...DEFAULT_INTENT_DECISION };
+  }
+}

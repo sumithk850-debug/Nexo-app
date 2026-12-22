@@ -41,8 +41,7 @@
     "../lib/screenshotVision.server.ts",
     "../lib/toolCallGuard.ts",
     "../lib/toolCatalog.ts",
-    "../lib/toolDocumentation.ts",
-    "../lib/commandExecutionIntent.ts"
+    "../lib/toolDocumentation.ts"
   ],
   "exclude": [
     "../node_modules"

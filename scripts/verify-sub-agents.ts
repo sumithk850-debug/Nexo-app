@@ -21,15 +21,20 @@ function read(path: string): string {
   return readFileSync(path, "utf8");
 }
 
-// 1. Activation rules
+// 1. Activation rules — no wording is inspected; only an explicit request or the research mode qualifies here.
 assert.equal(shouldUseParallelSubAgents("hi"), false);
-assert.equal(shouldUseParallelSubAgents("Can you audit this entire repository for security issues and architecture bottlenecks?"), true);
-assert.equal(shouldUseParallelSubAgents("Research and compare 3 database options:\n1. Postgres\n2. MySQL\n3. SQLite\nInclude benchmarks."), true);
-assert.equal(shouldUseParallelSubAgents("මෙම සම්පූර්ණ repository එක ගැඹුරින් පරීක්ෂා කරන්න"), true);
+assert.equal(shouldUseParallelSubAgents("Can you audit this entire repository for security issues and architecture bottlenecks?"), false, "wording alone never enables parallel workers");
+assert.equal(shouldUseParallelSubAgents("මෙම සම්පූර්ණ repository එක ගැඹුරින් පරීක්ෂා කරන්න"), false);
 assert.equal(shouldUseParallelSubAgents("hello world task", { explicitToggle: true }), true);
 assert.equal(shouldUseParallelSubAgents("audit the entire repo", { isAutomaticContinuation: true, explicitToggle: true }), false);
 assert.equal(shouldUseParallelSubAgents("audit the entire repo", { answerNow: true, explicitToggle: true }), false);
 assert.equal(shouldUseParallelSubAgents("Compare serverless cold starts across providers", { mode: "research" }), true);
+{
+  const contract = read("lib/subAgentContract.ts");
+  assert.ok(!/MULTI_PART_AUDIT_RE|SINHALA_COMPLEX_RE/.test(contract), "no keyword patterns decide parallel workers");
+  assert.ok(read("app/api/internal/mission-worker/route.ts").includes("decideIntent("), "missions ask the model router");
+  assert.ok(read("app/page.tsx").includes("routeIntentOnClient("), "the browser asks the model router");
+}
 
 // 2. Task splitting & budget math
 const fallbackTasks = buildDeterministicSubTasks("Audit repository security and performance", 4);

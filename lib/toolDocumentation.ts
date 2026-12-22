@@ -13,6 +13,8 @@ export interface ToolExecutionPolicy {
   defaultConcurrency: 1 | 3;
 }
 const TOOL_POLICY_OVERRIDES: Record<string, Partial<ToolExecutionPolicy>> = {
+  kyvorix_daily_news: { integration: "public_web", access: "public", approval: "none", defaultConcurrency: 3 },
+  kyvorix_capability_guide: { integration: "public_web", access: "connected_account", approval: "none", defaultConcurrency: 3 },
   // These tools query GitHub's public API and do not use the user's connected account.
   github_search_repositories: { integration: "github", access: "public" },
   github_public_repo: { integration: "github", access: "public" },
@@ -68,6 +70,22 @@ const COMMON_SAFETY = [
 ] as const;
 
 const DOCUMENTATION: Record<string, Omit<ToolDocumentation, "name">> = {
+  kyvorix_daily_news: {
+    version: TOOL_DOCUMENTATION_VERSION,
+    purpose: "Read today's verified KYVORIX Daily News edition stored by the Daily News Engine.",
+    workflow: [...COMMON_WORKFLOW, "Call it with no arguments when the user wants today's news or a briefing, then answer from the returned edition with source names and links."],
+    safety: [...COMMON_SAFETY, "Read-only. Never invent stories that are not in the returned edition."],
+    evidence: "The returned edition text proves what KYVORIX's Daily News Engine stored for today; it does not prove claims beyond it.",
+    risk: "read_only",
+  },
+  kyvorix_capability_guide: {
+    version: TOOL_DOCUMENTATION_VERSION,
+    purpose: "Read KYVORIX's own capability manifest, a step-by-step runbook, or the signed-in user's live setup status.",
+    workflow: [...COMMON_WORKFLOW, "Request only the sections needed (at most four). Use live_status or command_runner_status for what is connected right now, and the manifest or a runbook for what KYVORIX can do and how to do it."],
+    safety: [...COMMON_SAFETY, "Read-only. Never reveal secrets, tokens or internal provider names from any section."],
+    evidence: "Returned sections prove KYVORIX's documented capabilities and the user's setup at call time, not that any action succeeded.",
+    risk: "read_only",
+  },
   web_fetch_url: {
     version: TOOL_DOCUMENTATION_VERSION,
     purpose: "Open one public HTTP or HTTPS webpage and extract bounded text plus its links.",

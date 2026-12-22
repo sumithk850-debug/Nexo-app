@@ -5,11 +5,11 @@ import { TOOL_CATALOG } from "../lib/toolCatalog";
 import {
   COMPACT_SKILL_SUMMARY,
   buildSkillContextFromMarkdown,
-  extractActiveRunbooks,
+  extractRunbook,
+  extractFullManifest,
+  RUNBOOK_KEYS,
+  CAPABILITY_GUIDE_SECTIONS,
   formatLiveCapabilitySnapshot,
-  isCapabilityOrSkillQuery,
-  matchRunbookKeys,
-  shouldIncludeLiveCapabilityStatus,
 } from "../lib/skillManifest";
 
 const skillPath = path.join(process.cwd(), "SKILL.md");
@@ -66,42 +66,25 @@ for (const heading of [
   assert.ok(markdown.includes(heading), `SKILL.md must include: ${heading}`);
 }
 
-// 4. Full SKILL.md vs targeted Active Runbooks vs compact summary.
-assert.equal(isCapabilityOrSkillQuery("What can you do?"), true);
-assert.equal(isCapabilityOrSkillQuery("Can you read my SKILL.md?"), true);
-assert.equal(isCapabilityOrSkillQuery("ඔයාට මොනවද කරන්න පුළුවන්?"), true);
-assert.equal(isCapabilityOrSkillQuery("What is the capital of France?"), false);
-assert.equal(isCapabilityOrSkillQuery("Good morning"), false);
-
-const casual = buildSkillContextFromMarkdown("What is 2 + 2?", markdown);
-assert.ok(casual.includes("KYVORIX AI CAPABILITIES SUMMARY"));
-assert.ok(!casual.includes("ACTIVE OPERATING RUNBOOK"));
-assert.ok(casual.length < 3_000, "Ordinary turns must stay compact");
-
-const vercelTask = buildSkillContextFromMarkdown("Debug my Vercel 500 timeout error", markdown);
-assert.ok(vercelTask.includes("ACTIVE OPERATING RUNBOOK"));
-assert.ok(vercelTask.includes("Runbook A — Debugging Production / Vercel Deployment Failures"));
-assert.ok(!vercelTask.includes("Runbook G — Artifacts"));
-assert.ok(vercelTask.length < 6_000, "Targeted runbook turns must stay concise");
-
-const full = buildSkillContextFromMarkdown("What can you do in KYVORIX?", markdown);
-assert.ok(full.includes("KYVORIX SKILL MANIFEST"));
-assert.ok(full.includes("Runbook F — User-Provided Token Handling"));
-assert.ok(full.includes("github_read_files"));
-
-// 5. Runbook matching (English + Sinhala + token pattern).
-assert.deepEqual(matchRunbookKeys("Check the Supabase migration schema cache error"), ["C"]);
-assert.deepEqual(matchRunbookKeys("Use ghp_1234567890abcdef to check Vercel logs"), ["F", "A"]);
-assert.deepEqual(matchRunbookKeys("රිපෝ එකේ ෆයිල් කියවලා diff එක දෙන්න"), ["B"]);
-assert.deepEqual(matchRunbookKeys("එක්සෙල් රිපෝට් එකක් හදන්න"), ["G"]);
-assert.ok(extractActiveRunbooks(markdown, "Run npm run test and check screenshot").includes("Runbook D —"));
-
-// 6. Live capability status trigger detection & formatting.
-assert.equal(shouldIncludeLiveCapabilityStatus("What is 2 + 2?"), false);
-assert.equal(shouldIncludeLiveCapabilityStatus("Good morning"), false);
-assert.equal(shouldIncludeLiveCapabilityStatus("Check my Vercel deployment"), true);
-assert.equal(shouldIncludeLiveCapabilityStatus("ඔයාට ගිට්හබ් එක බලන්න පුළුවන්ද?"), true);
-assert.equal(shouldIncludeLiveCapabilityStatus("Is Environment Access turned on?"), true);
+// 4. No keyword routing: the compact summary is always injected; detail is read by the model through the tool.
+const compact = buildSkillContextFromMarkdown();
+assert.ok(compact.includes("KYVORIX AI CAPABILITIES SUMMARY"));
+assert.ok(compact.includes("kyvorix_capability_guide"), "The compact summary must tell the model about the guide tool");
+assert.ok(compact.length < 4_000, "The always-on context must stay compact");
+assert.ok(extractFullManifest(markdown).includes("github_read_files"));
+for (const key of RUNBOOK_KEYS) {
+  assert.ok(extractRunbook(markdown, key).startsWith(`### Runbook ${key} —`), `Runbook ${key} must be extractable`);
+}
+assert.ok(!extractRunbook(markdown, "A").includes("Runbook B —"));
+assert.ok(extractRunbook(markdown, "F").includes("Runbook F — User-Provided Token Handling"));
+assert.equal(extractRunbook("", "A"), "");
+assert.equal(CAPABILITY_GUIDE_SECTIONS.length, 10);
+const sourceOf = (file: string) => fs.readFileSync(file, "utf8");
+for (const file of ["lib/skillManifest.ts", "lib/skillManifest.server.ts", "lib/liveCapabilityStatus.server.ts", "lib/commandCapability.server.ts", "lib/capabilityGuide.server.ts"]) {
+  assert.ok(!/QUERY_PATTERN|RUNBOOK_MATCHERS|matchRunbookKeys|isCapabilityOrSkillQuery|shouldIncludeLiveCapabilityStatus/.test(sourceOf(file)), `${file} must not contain keyword routing`);
+}
+const route = sourceOf("app/api/chat/route.ts");
+assert.ok(route.includes("buildSkillPromptContext()") && !route.includes("buildLiveCapabilityContext") && !route.includes("classifyCommandIntent"), "The chat route injects no keyword-gated context");
 
 const guestSnapshot = formatLiveCapabilitySnapshot({
   signedIn: false,

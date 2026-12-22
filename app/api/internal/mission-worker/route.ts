@@ -13,7 +13,7 @@ import {
 } from "@/lib/checkpointSupervisor";
 import { saveExecutionCheckpoint } from "@/lib/checkpointStore.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
+import { decideIntent } from "@/lib/intentRouter.server";
 import { runParallelSubAgents } from "@/lib/subAgentOrchestrator.server";
 import { distillAndStorePlaybook, loadRelevantPlaybooksContext } from "@/lib/repoPlaybooks.server";
 
@@ -386,11 +386,10 @@ async function processClaimedJob(job: MissionJob, startedAt: number, originUrl?:
   if (!apiKey) throw new Error("The server-side AI provider is not configured.");
 
   const isClosingReviewStep = job.current_step >= job.plan.length - 1;
-  const shouldParallelizeStep =
-    !isClosingReviewStep &&
-    Boolean(originUrl) &&
-    remainingBudgetMs(startedAt) >= 24_000 &&
-    shouldUseParallelSubAgents(step.instruction + "\n" + job.prompt, { mode: "mission" });
+  // Whether this step is large enough for parallel workers is the model router's decision, not a word match.
+  const parallelEligible = !isClosingReviewStep && Boolean(originUrl) && remainingBudgetMs(startedAt) >= 24_000;
+  const shouldParallelizeStep = parallelEligible
+    && (await decideIntent({ text: step.instruction + "\n" + job.prompt, mode: "mission" })).parallel;
 
   if (shouldParallelizeStep && originUrl) {
     try {

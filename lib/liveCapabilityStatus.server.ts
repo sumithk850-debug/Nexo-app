@@ -4,7 +4,6 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import {
   formatLiveCapabilitySnapshot,
-  shouldIncludeLiveCapabilityStatus,
   type LiveCapabilityStatus,
   type OAuthConnectionState,
 } from "@/lib/skillManifest";
@@ -167,15 +166,8 @@ export async function getLiveCapabilityStatus(
   };
 }
 
-/**
- * Builds the live capability status prompt block only when the user's message
- * touches capabilities, integrations, tokens, or workflows.
- */
-export async function buildLiveCapabilityContext(
-  userId: string | undefined,
-  message: string,
-): Promise<string> {
-  if (!shouldIncludeLiveCapabilityStatus(message)) return "";
+/** Builds the live capability status block for the capability guide tool. */
+export async function buildLiveCapabilityContext(userId: string | undefined): Promise<string> {
   try {
     const status = await getLiveCapabilityStatus(userId);
     return formatLiveCapabilitySnapshot(status);

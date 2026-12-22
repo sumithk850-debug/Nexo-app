@@ -2,71 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  MAX_AUTO_FILES,
-  chooseAutoFiles,
-  isRepositoryQuestion,
   summarizeTree,
 } from "../lib/githubRepoHeuristics";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
 // -------------------------------------------------------------------------
-// 1. Which messages are about the user's connected repository?
+// 1-2. No keyword routing: whether a message concerns the repository, and which files to read beyond the
+// ones the user named, is the model's decision made through the repository tools.
 // -------------------------------------------------------------------------
-for (const yes of [
-  "What is in my repo?",
-  "explain my codebase to me",
-  "Read the README and summarize it",
-  "show the project structure",
-  "list my latest commits",
-  "Which branch am I on?",
-  "can you look at my github",
-  "How does the backend of my app work? Use my project",
-  "මගේ ගිතුබ් එකේ තියෙන ෆයිල් බලන්න",
-  "මගේ රෙපෝ එක කියවලා මොකක්ද කරන්නේ කියන්න",
-  "මගේ ප්‍රොජෙක්ට් එකේ ගැටලුව හොයන්න",
-]) {
-  assert.equal(isRepositoryQuestion(yes), true, `Should be a repository question: ${yes}`);
+{
+  const heuristics = read("lib/githubRepoHeuristics.ts");
+  assert.ok(!/isRepositoryQuestion|chooseAutoFiles|REPOSITORY_WORDS|STOP_WORDS/.test(heuristics), "no repository keyword routing remains");
 }
-for (const no of [
-  "review my essay about climate change",
-  "fix this bug in my python function",
-  "what files do I need for a passport application?",
-  "hello",
-  "write a file reader in python",
-  "What is the capital of France?",
-  "ඔබට කොහොමද?",
-  "",
-]) {
-  assert.equal(isRepositoryQuestion(no), false, `Must not trigger repository reads: ${no}`);
-}
-
-// -------------------------------------------------------------------------
-// 2. Which files are read when none is named?
-// -------------------------------------------------------------------------
-const nextTree = [
-  "README.md", "package.json", "package-lock.json", "next.config.mjs", "tsconfig.json", ".gitignore",
-  "app/page.tsx", "app/layout.tsx", "app/api/chat/route.ts", "app/api/usage/route.ts",
-  "components/MessageBubble.tsx", "components/ChatInput.tsx", "lib/providers.server.ts", "lib/urlReader.server.ts",
-  "public/logo.png", "public/icon.svg", "node_modules/react/index.js", ".next/server/app.js", "docs/README.md",
-];
-const generic = chooseAutoFiles("what is in my repo? explain it", nextTree);
-assert.deepEqual(generic.slice(0, 2), ["README.md", "package.json"], "Orientation files come first, shallowest first");
-assert.ok(generic.length <= MAX_AUTO_FILES);
-assert.ok(generic.every((path) => nextTree.includes(path)), "Only paths that really exist are chosen");
-assert.ok(generic.every((path) => !/node_modules|\.next\/|package-lock|\.png|\.svg/.test(path)), "Dependencies, build output, lockfiles and images are never read");
-assert.equal(new Set(generic).size, generic.length, "No duplicates");
-
-const chatQuestion = chooseAutoFiles("explain how the chat route works in my project", nextTree);
-assert.ok(chatQuestion.includes("app/api/chat/route.ts"), "Files whose path matches the question are included");
-assert.ok(chatQuestion.indexOf("README.md") < chatQuestion.indexOf("app/api/chat/route.ts"), "Orientation files stay first");
-const urlQuestion = chooseAutoFiles("how does the urlReader in my repo block private addresses", nextTree);
-assert.ok(urlQuestion.includes("lib/urlReader.server.ts"), "A file name mentioned in a different case still matches");
-
-const pythonTree = ["README.rst", "pyproject.toml", "requirements.txt", "src/app/main.py", "tests/test_main.py"];
-assert.deepEqual(chooseAutoFiles("explain my repo", pythonTree).slice(0, 3), ["README.rst", "pyproject.toml", "requirements.txt"]);
-assert.deepEqual(chooseAutoFiles("explain my repo", []), [], "An empty repository selects nothing");
-assert.deepEqual(chooseAutoFiles("explain my repo", ["node_modules/x/index.js", "dist/app.js"]), [], "Only skipped paths selects nothing");
 
 // -------------------------------------------------------------------------
 // 3. Large repositories still give the assistant a usable map.
@@ -108,20 +56,17 @@ assert.match(read("app/api/github/commit/route.ts"), /connection\.selected_repo 
 assert.match(read("app/api/github/commit/route.ts"), /createInstallationAccessToken\(connection\.installation_id, \[metadata\.id as number\]\)/, "Push execution uses a repository-scoped App token");
 assert.match(read("app/api/github/file/route.ts"), /const targetRepo = connection\.selected_repo \?\? requestedRepo/, "File reads support explicit targets when All Repositories is selected");
 assert.match(read("app/api/development-intelligence/repository-analysis/route.ts"), /const targetRepo = connection\.selected_repo \?\? requestedRepo/, "Repository analysis supports explicit targets in all-repository mode");
-assert.match(context, /const autoSelected = namedPaths\.length === 0 && isRepositoryQuestion\(latestUserMessage\)/, "Key files are read automatically for repository questions");
-assert.match(context, /chooseAutoFiles\(latestUserMessage, treePaths\)/);
-assert.match(context, /MAX_AUTO_TOTAL_CHARS/, "Automatic reads are bounded");
+assert.doesNotMatch(context, /isRepositoryQuestion|chooseAutoFiles|autoSelected/, "No keyword gate decides what is read from the repository");
 assert.match(context, /Never say you cannot access or read the repository/, "The assistant must not claim it cannot read a connected repository");
 assert.doesNotMatch(context, /ask them to name the exact file path/, "The assistant must not push the user to name files for general questions");
-assert.match(context, /fetchedFilePaths = usableFiles\.map/, "Automatically read files are counted as verified reads");
+assert.match(context, /fetchedFilePaths = usableFiles\.map/, "Files read up front are counted as verified reads");
 assert.match(context, /permissions\?\.push === true/, "Effective repository push permission is checked");
 assert.match(context, /VERIFIED WRITE ACCESS/, "Verified write access is exposed to the model");
 assert.match(context, /READ-ONLY ACCESS/, "Read-only connections are not described as writable");
 assert.match(context, /existing proposal workflow/, "The model is directed to the existing user-approved write workflow");
 assert.match(read("app/api/chat/route.ts"), /GITHUB_REPOSITORY_EXECUTION_PROTOCOL/, "Every model receives the shared GitHub write protocol");
 assert.ok(read("app/api/chat/route.ts").includes("clear reply in the chat") && read("app/api/chat/route.ts").includes("Never wait for or render a Human Approval Card"), "The model must request push permission only in normal chat text");
-assert.match(native, /shouldUseNativeTools\(latest\)/, "Substantive repository questions reach model-led native tool selection");
-assert.match(native, /\[\\u0D80-\\u0DFF\]\/\.test\(value\) && isRepositoryQuestion\(value\)/, "Sinhala repository understanding remains available to the model-routing layer");
+assert.match(native, /shouldUseNativeTools\(latest\)/, "Every real turn reaches model-led native tool selection");
 
 console.log("GitHub repository context checks passed: question detection, automatic file reads, large repositories, and honest connection status.");
 

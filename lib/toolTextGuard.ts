@@ -10,6 +10,8 @@
 
 /** Tool names the assistant can call. Kept in sync with lib/nativeTools.server.ts by a verification script. */
 export const KNOWN_TOOL_NAMES = [
+  "kyvorix_capability_guide",
+  "kyvorix_daily_news",
   "web_fetch_url",
   "tavily_web_research",
   "wikipedia_search",

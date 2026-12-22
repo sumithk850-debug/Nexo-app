@@ -22,7 +22,7 @@ export function loadSkillMarkdown(): string {
   return cachedMarkdown;
 }
 
-/** Builds the right-sized SKILL.md prompt context for the current user message. */
-export function buildSkillPromptContext(message: string): string {
-  return buildSkillContextFromMarkdown(message, loadSkillMarkdown());
+/** The always-on compact capability summary. */
+export function buildSkillPromptContext(): string {
+  return buildSkillContextFromMarkdown();
 }

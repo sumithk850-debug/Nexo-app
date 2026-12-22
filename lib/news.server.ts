@@ -168,10 +168,6 @@ async function collectArticles(): Promise<RawArticle[]> {
 }
 function utcDate(): string { return new Date().toISOString().slice(0, 10); }
 
-export function isDailyNewsRequest(query: string): boolean {
-  return /\b(?:today'?s?|daily|latest|current|breaking|world)\s+(?:news|headlines|events|briefing|update)s?\b/i.test(query) || /\b(?:news|headlines|current events)\b/i.test(query) || /අද.*(?:නිවුස්|නිව්ස්|පුවත්|ප්‍රවෘත්ති)|(?:නිවුස්|නිව්ස්|පුවත්|ප්‍රවෘත්ති).*(?:අද|නවතම|අලුත්ම)|ලෝකයේ.*(?:පුවත්|නිව්ස්)|දවසේ.*(?:පුවත්|නිව්ස්)/i.test(query);
-}
-
 export async function refreshTodayNews(force = false): Promise<NewsEdition> {
   const admin = getSupabaseAdmin();
   const editionDate = utcDate();

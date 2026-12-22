@@ -58,36 +58,18 @@ export interface ParallelDecisionOptions {
   hasGithubRepo?: boolean;
 }
 
-const MULTI_PART_AUDIT_RE =
-  /\b(audit|comprehensive|deep\s+research|entire\s+repo|whole\s+repo|all\s+files|codebase|architecture\s+review|security\s+audit|compare|comparison|benchmark|multi[- ]?step|end[- ]?to[- ]?end|full\s+stack|investigate|analyze\s+all|report\s+on)\b/i;
-
-const SINHALA_COMPLEX_RE =
-  /(විශාල|සම්පූර්ණ|පරීක්ෂා|සංසන්දනය|විශ්ලේෂණ|ගැඹුරින්|පර්යේෂණ|වැඩසටහන|සියලුම)/;
-
 /**
- * Decides whether a request should fan out across 3-5 parallel Vercel sub-agents.
- * Explicitly toggled requests always qualify (unless trivial <= 6 chars or an
- * automatic continuation/answerNow pass). Large audits, multi-item comparisons,
- * numbered multi-part asks, and deep research qualify automatically.
+ * Decides whether a request fans out across parallel sub-agents. No wording of the prompt is inspected:
+ * an explicit request (the user's toggle, or the model router's judgement that the task is large, which the
+ * browser sends as the same toggle) always qualifies, and so does the research workflow mode. Missions ask
+ * the model router directly (see app/api/internal/mission-worker/route.ts).
  */
 export function shouldUseParallelSubAgents(prompt: string, options: ParallelDecisionOptions = {}): boolean {
   if (options.isAutomaticContinuation || options.answerNow) return false;
   const clean = typeof prompt === "string" ? prompt.trim() : "";
   if (clean.length < 8) return false;
   if (options.explicitToggle === true) return true;
-
-  if (options.mode === "research" && clean.length >= 24) return true;
-
-  const numberedItems = clean.match(/(?:^|\n)\s*(?:\d+[.)]|[-*•])\s+\S+/g) ?? [];
-  if (numberedItems.length >= 3 && clean.length >= 70) return true;
-
-  if (MULTI_PART_AUDIT_RE.test(clean) && clean.length >= 32) return true;
-  if (SINHALA_COMPLEX_RE.test(clean) && clean.length >= 28) return true;
-
-  // Long, multi-clause technical or research prompts benefit from parallel slicing.
-  if (clean.length >= 320 && /[,;\n]/.test(clean)) return true;
-
-  return false;
+  return options.mode === "research" && clean.length >= 24;
 }
 
 export function clampSubAgentCount(count: number, min = MIN_PARALLEL_SUB_AGENTS, max = MAX_PARALLEL_SUB_AGENTS): number {

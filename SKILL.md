@@ -26,6 +26,8 @@
 - **Browser Automation:** Companion browser extension pairing & DOM Capture / Fix proposals
 - **Reliability & UX:** Live progress streaming, automatic continuation, background durable replies, quota checkpoints & resume, interactive clarification cards, chat folders, cross-chat Context Bridge, web push notifications
 - **User-Provided Tokens:** Safe ephemeral handling rules for GitHub/Vercel tokens shared by users (see Section 17)
+- **Request Routing (`/api/intent`):** A small model reads each message (any language) and decides whether it is an image request, a spreadsheet request, a browser action, or a large task for parallel workers; everything else is ordinary chat where the model chooses its own tools. No keyword lists route requests. If the router is unavailable the request simply proceeds as ordinary chat.
+- **Self-knowledge (`kyvorix_capability_guide`):** A read-only tool the model calls by its own judgment to read this manifest, a runbook (A–G) or the user's live setup status. No keyword or pattern decides when; the model decides from meaning.
 
 ---
 
@@ -52,6 +54,8 @@
 | Capability | Tool / Route | When to Use | What It Returns / Limits |
 | --- | --- | --- | --- |
 | Autonomous Web Research | `tavily_web_research` (`/api/web-research`) | Current facts, latest releases, prices, live documentation, verifying recent events | Searches public web and extracts page content with cited source URLs; supports Deep Research mode |
+| Daily News Edition | `kyvorix_daily_news` (`/news`) | When the user wants today's news or a news briefing | Read-only. Returns the stored verified Daily News edition (headlines, summaries, sources, links, image URLs); the model chooses it by meaning, no keyword trigger |
+| KYVORIX Capability Guide | `kyvorix_capability_guide` | When exact facts about KYVORIX's abilities, a step-by-step runbook, or the user's live connections/Environment Access status are needed | Read-only. Returns up to four sections: `full_manifest`, `runbook_A`–`runbook_G`, `live_status`, `command_runner_status`. Never returns secrets |
 | Single Webpage Reader | `web_fetch_url` | When the user shares a specific `http://` or `https://` URL | Opens one public webpage and extracts title, readable text, and links |
 | Wikipedia Search | `wikipedia_search` (`/api/wikipedia/search`) | Encyclopedic/background facts when Wikipedia integration is enabled | Verified article summaries and source titles/URLs that must be cited |
 | Daily News | `/news` (`/api/news`, `/api/news/refresh`) | Questions about today's news headlines or daily briefings | Curated stored daily news feed |
@@ -301,7 +305,7 @@ Whenever **any** developer or AI agent adds, modifies, renames, or retires a KYV
 
 ## 20. Active Operating Runbooks (Step-by-Step Workflows)
 
-> Follow the matching runbook below step-by-step whenever a user asks for that workflow. Never skip prerequisites, evidence checks, or approval gates.
+> The model decides which runbook fits the request and reads it with `kyvorix_capability_guide` (sections `runbook_A` … `runbook_G`); no keyword matching selects runbooks. Follow the matching runbook below step-by-step whenever a user asks for that workflow. Never skip prerequisites, evidence checks, or approval gates.
 
 ### Runbook A — Debugging Production / Vercel Deployment Failures
 **When to use:** Deployment fails, app shows 500/502/503/504, timeout, blank page, or "works in build but broken in production".

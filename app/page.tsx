@@ -66,9 +66,8 @@ import { supabase, type DbChat } from "@/lib/supabase";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib/auth";
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
-import { isArtifactRequest } from "@/lib/artifactIntent";
-import { cleanImagePrompt, isImageGenerationRequest } from "@/lib/imageIntent";
-import { inferBrowserAction, isBrowserIntent } from "@/lib/browserIntent";
+import { routeIntentOnClient } from "@/lib/intentClient";
+import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
 import { getActiveModelDisplayName, getModelDisplayName } from "@/lib/modelDisplay";
 import { consumeToolCallStreamMarkers, getToolDisplayLabel, latestActionEvents, sanitizeActionEvents } from "@/lib/toolCallDisplay";
@@ -95,8 +94,6 @@ import {
 } from "@/lib/progressSteps";
 import { LIVE_PROGRESS_REQUEST_HEADER, resolveLiveProgressResponse } from "@/lib/liveProgress";
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
-import { shouldUseWebResearchIntent } from "@/lib/webResearchIntent";
-import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
 import { ArrowDown, Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
 
 function getUnlockedTiers(plan?: string): string[] {
@@ -248,6 +245,8 @@ export default function ChatPage() {
   const [deepResearchRunning, setDeepResearchRunning] = useState(false);
   const [deepResearchSubAgentStatus, setDeepResearchSubAgentStatus] = useState<string | null>(null);
   const [parallelAgentsEnabled, setParallelAgentsEnabled] = useState(false);
+  // Set per turn from the model router: the model judged this request large enough for parallel workers.
+  const routedParallelRef = useRef(false);
   const [nexoLiveOpen, setNexoLiveOpen] = useState(false);
   const [activePersona, setActivePersona] = useState("general");
   const [selectedModel, setSelectedModel] = useState<NexoModelId>("nexio-1.1");
@@ -1608,7 +1607,7 @@ export default function ChatPage() {
           ...(durableMessageId ? { durableMessageId } : {}),
           persistedModelId,
           ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
-          ...(parallelAgentsEnabled ? { parallelAgentsEnabled: true } : {}),
+          ...(parallelAgentsEnabled || routedParallelRef.current ? { parallelAgentsEnabled: true } : {}),
           ...(answerNow ? { answerNow: true } : {}),
           ...(checkpointResume ? { checkpointResume } : {}),
         }),
@@ -2203,6 +2202,7 @@ export default function ChatPage() {
   }
 
   async function handleRegenerate() {
+    routedParallelRef.current = false;
     if (isStreaming || streamingLockRef.current || messages.length < 2) return;
 
     const lastUserIndex = [...messages].reverse().findIndex((m) => m.role === "user");
@@ -2219,6 +2219,7 @@ export default function ChatPage() {
   }
 
   async function handleRetryResponse(messageId: string) {
+    routedParallelRef.current = false;
     if (isStreaming || streamingLockRef.current) return;
     const interruptedIndex = messages.findIndex((message) => message.id === messageId && message.role === "assistant");
     if (interruptedIndex <= 0) return;
@@ -2473,15 +2474,13 @@ export default function ChatPage() {
     return finalReport;
   }
 
-  function showBrowserCard(text: string): boolean {
-    if (!isBrowserIntent(text)) return false;
+  function showBrowserCard(action: "read" | "connect"): void {
     setBrowserCardVisible(true);
     setBrowserError(null);
     setBrowserReadResult(null);
-    if (inferBrowserAction(text) === "read" && browserConnectionState === "connected") {
+    if (action === "read" && browserConnectionState === "connected") {
       requestBrowserAction("read");
     }
-    return true;
   }
 
   function requestBrowserAction(action: "connect" | "read" | "pick-element") {
@@ -2552,14 +2551,14 @@ export default function ChatPage() {
   }
 
   function buildImageReply(request: string, imageUrl: string): string {
-    const summary = cleanImagePrompt(request).replace(/\s+/g, " ").trim().slice(0, 180);
+    const summary = request.replace(/\s+/g, " ").trim().slice(0, 180);
     const sinhala = /[\u0D80-\u0DFF]/.test(request);
     const intro = sinhala ? "ඔයා ඉල්ලපු පින්තූරය මම හැදුවා ✨" : "I made this image for you ✨";
     const label = sinhala ? "**විස්තරය:** ඔයාගේ ඉල්ලීම අනුව හැදුවා:" : "**Description:** Made from your request:";
     return `${intro}\n\n![Kyvorix generated image](${imageUrl})\n\n${label} ${summary}`;
   }
 
-  async function handleImageGeneration(prompt: string) {
+  async function handleImageGeneration(prompt: string, imagePrompt = "") {
     const text = prompt.trim();
     if (!text || isStreaming || streamingLockRef.current) return;
     const chatId = await ensureChat();
@@ -2585,10 +2584,10 @@ export default function ChatPage() {
       // Do not silently switch providers: the user must see a real configuration/provider error.
       setImageGenerationProgress({ stage: "translating", message: "Translating the image prompt to English" });
       setImageGenerationProgress({ stage: "creating", message: "Creating image with subagent" });
-      const imageUrl = await generateImageWithCloudflare(cleanImagePrompt(text));
+      const imageUrl = await generateImageWithCloudflare(imagePrompt.trim() || text);
       setImageGenerationProgress({ stage: "uploading", message: "Uploading the generated image" });
       setImageGenerationProgress({ stage: "delivering", message: "Delivering the complete image" });
-      const assistantContent = buildImageReply(text, imageUrl);
+      const assistantContent = buildImageReply(imagePrompt.trim() || text, imageUrl);
       setMessages((previous) => previous.map((message) => message.id === assistantId ? { ...message, content: assistantContent } : message));
       if (chatId) await saveMessage(chatId, "assistant", assistantContent, selectedModel);
       setImageGenerationProgress({ stage: "done", message: "Image delivered" });
@@ -2605,7 +2604,7 @@ export default function ChatPage() {
   }
 
   async function runWebResearch(query: string, signal: AbortSignal, assistantId?: string): Promise<string | null> {
-    if (!user?.id || !shouldUseWebResearchIntent(query)) return null;
+    if (!user?.id) return null;
     setWebResearchProgress({ stage: "queued", message: "Preparing secure web research." });
 
     // Mirror the research stages into the reply's Summary as one live step.
@@ -2737,15 +2736,20 @@ export default function ChatPage() {
         return;
       }
     }
-    if (text && attachedFiles.length === 0 && showBrowserCard(text)) {
+    // The model decides what this message is (picture, spreadsheet, browser action, large task, or ordinary
+    // chat). No word of the message is matched here.
+    const routed = text ? await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat") : { ...DEFAULT_INTENT_DECISION };
+    routedParallelRef.current = routed.parallel;
+    if (text && attachedFiles.length === 0 && (routed.route === "browser_read" || routed.route === "browser_connect")) {
+      showBrowserCard(routed.route === "browser_read" ? "read" : "connect");
       setInput("");
       return;
     }
-    if (text && attachedFiles.length === 0 && isImageGenerationRequest(text)) {
-      await handleImageGeneration(text);
+    if (text && attachedFiles.length === 0 && routed.route === "image") {
+      await handleImageGeneration(text, routed.imagePrompt);
       return;
     }
-    if (text && attachedFiles.length === 0 && isArtifactRequest(text)) {
+    if (text && attachedFiles.length === 0 && routed.route === "artifact") {
       await handleArtifactRequest(text);
       return;
     }
@@ -2837,10 +2841,7 @@ export default function ChatPage() {
     progressSeededRef.current = assistantId;
     // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
     const webResearchToken = null;
-    const shouldUseParallelNow = Boolean(text) && shouldUseParallelSubAgents(text, {
-      explicitToggle: parallelAgentsEnabled,
-      mode: isCoderMode ? "coder" : "chat",
-    });
+    const shouldUseParallelNow = Boolean(text) && (parallelAgentsEnabled || routed.parallel);
     const nativeToolToken = text && !shouldUseParallelNow
       ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken))
       : null;
@@ -3002,10 +3003,9 @@ export default function ChatPage() {
     progressSeededRef.current = assistantId;
     // Web research is now selected by the model through the native tool catalog; do not pre-run it from keywords.
     const webResearchToken = null;
-    const shouldUseParallelNow = shouldUseParallelSubAgents(text, {
-      explicitToggle: parallelAgentsEnabled,
-      mode: isCoderMode ? "coder" : "chat",
-    });
+    const routedSuggestion = await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat");
+    routedParallelRef.current = routedSuggestion.parallel;
+    const shouldUseParallelNow = parallelAgentsEnabled || routedSuggestion.parallel;
     const nativeToolToken = shouldUseParallelNow
       ? null
       : await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));

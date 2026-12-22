@@ -5,7 +5,7 @@ import { isMcpWriteToolName } from "./githubMcpSchema";
 // Pure and dependency-free so it can be verified directly.
 
 export type ToolRisk = "read_only" | "approval_required";
-export type ToolDomain = "web" | "github" | "supabase" | "vercel" | "command" | "wikipedia";
+export type ToolDomain = "web" | "github" | "supabase" | "vercel" | "command" | "wikipedia" | "capability";
 
 export interface ToolCatalogEntry {
   version: number;
@@ -24,6 +24,8 @@ export interface ToolCatalogEntry {
 }
 
 export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
+  kyvorix_daily_news: { version: 1, domain: "capability", tags: ["news", "daily", "headlines"], risk: "read_only", connection: null, timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["edition"] },
+  kyvorix_capability_guide: { version: 1, domain: "capability", tags: ["capabilities", "skill", "runbook", "status"], risk: "read_only", connection: null, timeoutMs: 10_000, concurrencyGroup: "read", idempotent: true, evidence: ["sections"] },
   web_fetch_url: { version: 1, domain: "web", tags: ["url", "page", "link"], risk: "read_only", connection: null, timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["url", "content"] },
   tavily_web_research: { version: 1, domain: "web", tags: ["search", "research", "news", "latest"], risk: "read_only", connection: "tavily", timeoutMs: 25_000, concurrencyGroup: "read", idempotent: true, evidence: ["query", "sources"] },
   wikipedia_search: { version: 1, domain: "wikipedia", tags: ["wikipedia", "encyclopedia"], risk: "read_only", connection: "wikipedia", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["results"] },
@@ -57,29 +59,10 @@ export function catalogEntry(name: string): ToolCatalogEntry | null {
   return null;
 }
 
-const DOMAIN_HINTS: Array<[ToolDomain, RegExp]> = [
-  ["github", /github|repo(?:sitory|sitories|s)?\b|\bcommit|branch|pull request|\bpr\b|readme|package\.json|source code|\.(?:ts|tsx|js|py|md|json)\b|ගිට්|රිපෝ|ෆයිල්/i],
-  ["supabase", /supabase|database|\bdb\b|\bsql\b|schema|tables?\b|columns?\b|rows?\b|ඩේටාබේස්|ටේබල්/i],
-  ["vercel", /vercel|deploy(?:ment|ments|ed)?\b|\bhosting|production url|ඩිප්ලෝයි/i],
-  ["command", /\b(?:clone|audit|security|install|build|lint|test|run|npm|pnpm|yarn|pip|cargo|push|task|command)\b|රන්|බිල්ඩ්|ටෙස්ට්|ක්ලෝන්|ඕඩිට්/i],
-  ["wikipedia", /wikipedia|wiki\b|විකිපීඩියා/i],
-  ["web", /https?:\/\/|www\.|search|latest|news|current|today|price|release|web\b|google|සොයන්න|අලුත්ම|පුවත්/i],
-];
-
-/** Legacy diagnostic helper. Tool selection no longer relies on keyword-derived domains. */
-export function relevantDomains(message: string): Set<ToolDomain> {
-  const text = String(message ?? "").slice(0, 4_000);
-  const found = new Set<ToolDomain>();
-  for (const [domain, pattern] of DOMAIN_HINTS) if (pattern.test(text)) found.add(domain);
-  return found;
-}
-
 /**
  * Keeps only catalogued tools. Relevance is decided by the model from the full safe catalog rather than by
  * matching words in the user's message. This preserves the catalog allowlist without semantic blind spots.
  */
-export function selectRelevantTools<T extends { name: string }>(definitions: T[], message: string): T[] {
-  const known = definitions.filter((definition) => isCataloguedTool(definition.name));
-  void message;
-  return known;
+export function selectRelevantTools<T extends { name: string }>(definitions: T[]): T[] {
+  return definitions.filter((definition) => isCataloguedTool(definition.name));
 }
