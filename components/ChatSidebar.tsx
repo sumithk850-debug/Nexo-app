@@ -652,12 +652,16 @@ export function ChatSidebar({
                 className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-cyan/20 bg-cyan/5 px-3 py-3 text-left transition hover:border-cyan/40 hover:bg-cyan/10"
                 aria-label="Open profile"
               >
-                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-cyan/25 bg-cyan/15 text-cyan">
-                  <User className="h-4 w-4" />
+                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full border border-cyan/25 bg-cyan/15 text-xs font-semibold text-cyan">
+                  {user.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                  ) : (
+                    <span aria-hidden="true">{(user.fullName || user.email).trim().charAt(0).toUpperCase() || "?"}</span>
+                  )}
                 </div>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-semibold text-ink">Profile</span>
-                  <span className="block truncate text-[11px] text-ink-muted">{user.fullName || user.email}</span>
+                  <span className="block truncate text-xs font-semibold text-ink">{user.fullName || user.email}</span>
+                  <span className="block truncate text-[11px] text-ink-muted">{user.email}</span>
                 </span>
                 <ChevronRight className="h-4 w-4 flex-shrink-0 text-ink-faint" />
               </button>
