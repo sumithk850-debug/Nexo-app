@@ -193,6 +193,11 @@ function toSpeakableText(content: string) {
     .trim();
 }
 
+/** Each of these lines is already shown as its own failed-read card, so it is not repeated as prose. */
+function stripUnverifiedReadLines(content: string): string {
+  return content.replace(/^Repository read not verified for [^\n]*No file findings are shown for it\.[ \t]*$/gim, "");
+}
+
 export function MessageBubble({
   message,
   onEdit,
@@ -274,7 +279,7 @@ export function MessageBubble({
   const clarificationCards = isUser ? [] : parseClarificationBlocks(message.content);
   const wikipediaSearching = !isUser && isStreaming && hasWikipediaSearchMarker(message.content);
   const wikipediaSources = isUser ? [] : parseWikipediaSources(message.content);
-  const displayContent = stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content))))));
+  const displayContent = stripUnverifiedReadLines(stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content)))))));
 
   useEffect(() => {
     return () => {

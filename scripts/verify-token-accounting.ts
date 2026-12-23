@@ -35,9 +35,11 @@ assert.ok(finalizeFunction.indexOf("pg_advisory_xact_lock") < finalizeFunction.i
 
 assert.match(migration, /p_actual_tokens-v_reservation\.reserved_tokens/);
 const nativeTools = readFileSync("lib/nativeTools.server.ts", "utf8");
-assert.match(nativeTools, /maxOutputTokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
-assert.match(nativeTools, /max_completion_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
-assert.match(nativeTools, /max_tokens:\s*Math\.max\(1, Math\.min\(input\.maxCompletionTokens \?\? 1200, input\.maxUsageTokens \?\? 1200\)\)/);
+assert.match(nativeTools, /maxOutputTokens: toolRoundOutputTokens\(input\)/);
+assert.match(nativeTools, /max_completion_tokens: toolRoundOutputTokens\(input\)/);
+assert.match(nativeTools, /max_tokens: toolRoundOutputTokens\(input\)/);
+// Tool rounds get room for the call itself, but the request's usage budget still caps them.
+assert.match(nativeTools, /Math\.min\(Math\.max\(input\.maxCompletionTokens \?\? 1200, 2048\), input\.maxUsageTokens \?\? 2048\)/);
 const route = readFileSync("app/api/chat/route.ts", "utf8");
 assert.match(route, /usageReservationManagedExternally: true/);
 assert.match(route, /providerActualTokens \+ nativeToolActualTokens/);
