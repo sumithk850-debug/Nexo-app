@@ -1533,7 +1533,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       sessionId,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
       maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
-      systemPrompt,
+      // Rules about how to word and lay out the reply are not sent to the tool round, whose text is never shown.
+      systemPrompt: [CLARIFICATION_BOARD_PROTOCOL, STRUCTURED_RESPONSE_PROTOCOL, COMPANION_CONVERSATION_PROTOCOL, CREATOR_CREDITS_PROTOCOL]
+        .reduce((prompt, block) => prompt.replace(block, ""), systemPrompt),
       messages,
       userId,
       githubEnabled,
@@ -1541,6 +1543,9 @@ Structure your review with clear sections and use code examples where helpful.`;
       geminiApiKey,
       groqApiKey,
       webResearchAlreadyDone: Boolean(webResearchContext),
+      domains: Array.isArray(body.intentDomains) && !isCoderMode && !isAutomaticContinuation
+        ? [...routedDomains, ...(githubContextBlock ? ["github"] : [])]
+        : undefined,
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
         : undefined,

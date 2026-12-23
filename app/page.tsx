@@ -2931,6 +2931,7 @@ export default function ChatPage() {
           messages: history.slice(-10),
           githubEnabled: githubIntegrationEnabled,
           webResearchAlreadyDone,
+          ...(routedTurnRef.current?.assistantId === assistantId ? { intentDomains: routedTurnRef.current.domains } : {}),
         }),
       });
       if (!res.ok || !res.body) return null;

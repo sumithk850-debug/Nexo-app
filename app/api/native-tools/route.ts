@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
             geminiApiKey: process.env.GEMINI_API_KEY,
             groqApiKey: process.env.GROQ_API_KEY,
                   webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
+            domains: Array.isArray(body.intentDomains) ? body.intentDomains.filter((value: unknown): value is string => typeof value === "string") : undefined,
             onActionEvent: (event: ActionEvent) => send({ type: "action", event }),
             onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
             signal: abortController.signal,
