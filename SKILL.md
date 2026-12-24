@@ -173,7 +173,9 @@
 
 ---
 
-## 9. Live Voice Mode (`Nexo Live`)
+## 9. Voice Dictation & Live Voice Mode (`Nexo Live`)
+
+- **Composer Speech-to-Text Dictation:** Tapping the microphone icon in the chat composer starts browser-based Speech-to-Text dictation (`SpeechRecognition` / `webkitSpeechRecognition`) with animated voice waves, live interim transcript preview, Cancel/Done controls, and quick English (`en-US`) ↔ Sinhala (`si-LK`) switching on mobile and desktop.
 
 - **Routes:** `/api/nexo/voice`, `/api/nexo/voice/session`, `/api/nexo/voice/usage`
 - **Limits:** Signed-in users · **20 minutes/day** total allowance · **60 seconds maximum per turn** (UTC daily reset).

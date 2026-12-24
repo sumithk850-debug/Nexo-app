@@ -6,12 +6,10 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } 
 import { ArrowUp, Menu, Mic, Plus, Square, X, Paperclip, Search, BookOpen, Sparkles, FileText, Code2, FileSpreadsheet, Globe2, ImagePlus, Layers, Lock, Clock3 } from "lucide-react";
 import { ModelSelectorChip } from "./ModelSelectorChip";
 import { UsageWarningBanner } from "./UsageWarningBanner";
+import { VoiceDictationBar } from "./VoiceDictationBar";
+import { useSpeechDictation } from "@/lib/useSpeechDictation";
 import { formatLocalResetTime, formatResetCountdown, useQuotaStatus, type QuotaLockOverride } from "@/lib/useQuotaStatus";
 import type { NexoModelId } from "@/lib/models";
-
-const WAVE_BAR_COUNT = 24;
-const WAVE_MIN_HEIGHT = 4;
-const WAVE_MAX_HEIGHT = 32;
 
 function extractSecretToken(value: string): string | null {
   return detectSecretTokens(value)[0]?.token ?? null;
@@ -233,9 +231,22 @@ export function ChatInput({
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
-  const [waveLevels, setWaveLevels] = useState<number[]>(Array(WAVE_BAR_COUNT).fill(WAVE_MIN_HEIGHT));
+  const dictation = useSpeechDictation({
+    onTranscriptChange: onChange,
+    onCommit: () => {
+      window.requestAnimationFrame(() => ref.current?.focus());
+    },
+  });
+  const {
+    status: dictationStatus,
+    isOpen: isDictationOpen,
+    isListening: isDictating,
+    start: startDictation,
+    stop: stopDictation,
+    cancel: cancelDictation,
+    dismissError: dismissDictation,
+  } = dictation;
   const { usage, pools, activePool, nowMs } = useQuotaStatus({
     sessionId,
     userId,
@@ -259,98 +270,32 @@ export function ChatInput({
 
   useEffect(() => {
     if (isLimitLocked && toolsOpen) setToolsOpen(false);
-  }, [isLimitLocked, toolsOpen]);
-  const recognitionRef = useRef<any>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number>(0);
+    if (isLimitLocked && isDictationOpen) dismissDictation();
+  }, [isLimitLocked, toolsOpen, isDictationOpen, dismissDictation]);
 
-  function stopListening() {
-    setIsListening(false);
-    cancelAnimationFrame(rafRef.current);
-    try {
-      if (recognitionRef.current) {
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
+  useEffect(() => {
+    if (!isDictationOpen) return;
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (dictationStatus === "error") dismissDictation();
+        else cancelDictation();
       }
-    } catch {}
-    recognitionRef.current = null;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    audioCtxRef.current?.close().catch(() => {});
-    audioCtxRef.current = null;
-    setWaveLevels(Array(WAVE_BAR_COUNT).fill(WAVE_MIN_HEIGHT));
-  }
-
-  async function startListening() {
-    if (isListening) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      audioCtxRef.current = audioCtx;
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 64;
-      source.connect(analyser);
-      const dataArray = new Uint8Array(analyser.frequencyBinCount);
-      function tick() {
-        if (!audioCtxRef.current) return;
-        analyser.getByteFrequencyData(dataArray);
-        const bars = Array.from({ length: WAVE_BAR_COUNT }, (_, i) => {
-          const idx = Math.floor((i / WAVE_BAR_COUNT) * dataArray.length);
-          const magnitude = dataArray[idx] / 255;
-          return Math.max(WAVE_MIN_HEIGHT, magnitude * WAVE_MAX_HEIGHT);
-        });
-        setWaveLevels(bars);
-        rafRef.current = requestAnimationFrame(tick);
-      }
-      tick();
-
-      const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognitionCtor) {
-        const recognition = new SpeechRecognitionCtor();
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.lang = "en-US";
-        let finalTranscript = "";
-        recognition.onresult = (event: any) => {
-          let interim = "";
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const transcript = event.results[i][0].transcript;
-            if (event.results[i].isFinal) finalTranscript += transcript + " ";
-            else interim += transcript;
-          }
-          const currentText = (finalTranscript + interim).trim();
-          if (currentText) onChange(currentText);
-        };
-        recognition.onerror = (e: any) => {
-          console.error("Speech recognition error", e);
-          stopListening();
-        };
-        recognition.onend = () => {
-          if (isListening) {
-            try { recognition.start(); } catch { setIsListening(false); }
-          }
-        };
-        recognition.start();
-        recognitionRef.current = recognition;
-      }
-      setIsListening(true);
-    } catch (err) {
-      console.error("Mic access error", err);
-    }
-  }
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [isDictationOpen, dictationStatus, cancelDictation, dismissDictation]);
 
   function handleMicClick() {
-    if (isListening) stopListening();
-    else onOpenLiveTalk?.();
+    if (isLimitLocked) return;
+    if (isDictationOpen) {
+      if (dictationStatus === "error") dismissDictation();
+      else stopDictation();
+      return;
+    }
+    setToolsOpen(false);
+    startDictation(value);
   }
-
-  useEffect(() => () => stopListening(), []);
 
   useEffect(() => {
     const objectUrls = attachedFiles.filter((file) => file.type.startsWith("image/")).map((file) => URL.createObjectURL(file));
@@ -401,6 +346,7 @@ export function ChatInput({
 
   function handleSendClick() {
     if (effectiveDisabled) return;
+    if (isDictating) stopDictation();
     if (!interceptSecret()) onSend();
   }
 
@@ -438,7 +384,7 @@ export function ChatInput({
           </div>
         )}
         <UsageWarningBanner activePool={activePool} usage={usage} nowMs={nowMs} />
-        <div className={`relative rounded-[1.25rem] border bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-200 sm:px-3 ${isLimitLocked ? "border-rose-400/35 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" : parallelAgentsEnabled ? "border-cyan/50 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.16),0_10px_28px_rgb(var(--color-cyan)/0.08)]" : "border-edge/80 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.14),0_10px_28px_rgb(var(--color-cyan)/0.07)]"}`} data-kyvorix-tools>
+        <div className={`relative rounded-[1.25rem] border bg-panel/95 px-2 pb-2 pt-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] backdrop-blur-xl transition-all duration-200 sm:px-3 ${isLimitLocked ? "border-rose-400/35 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" : isDictating ? "border-cyan/60 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.22),0_12px_32px_rgb(var(--color-cyan)/0.12)]" : parallelAgentsEnabled ? "border-cyan/50 shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.16),0_10px_28px_rgb(var(--color-cyan)/0.08)]" : "border-edge/80 focus-within:border-cyan/50 focus-within:shadow-[0_0_0_1px_rgb(var(--color-cyan)/0.14),0_10px_28px_rgb(var(--color-cyan)/0.07)]"}`} data-kyvorix-tools>
           {toolsOpen && (
             <SmartToolsMenu
               onAttach={() => fileInputRef.current?.click()}
@@ -515,10 +461,22 @@ export function ChatInput({
                 </p>
               </div>
             </div>
-          ) : isListening ? (
-            <div className="flex h-[38px] items-center justify-center gap-[4px] px-1 py-1">
-              {waveLevels.map((height, i) => <span key={i} className="w-[3px] flex-shrink-0 rounded-full bg-cyan shadow-[0_0_10px_rgb(var(--color-cyan)/0.5)] transition-[height] duration-75" style={{ height: `${height}px` }} />)}
-            </div>
+          ) : isDictationOpen ? (
+            <VoiceDictationBar
+              status={dictation.status}
+              lang={dictation.lang}
+              finalTranscript={dictation.finalTranscript}
+              interimTranscript={dictation.interimTranscript}
+              elapsedSeconds={dictation.elapsedSeconds}
+              errorKind={dictation.errorKind}
+              waveLevels={dictation.waveLevels}
+              onCancel={dictation.cancel}
+              onDone={dictation.stop}
+              onRetry={dictation.retry}
+              onToggleLang={dictation.toggleLang}
+              onDismissError={dictation.dismissError}
+              onOpenLiveTalk={onOpenLiveTalk}
+            />
           ) : (
             <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onPaste={handlePaste} onKeyDown={handleKeyDown} placeholder="Chat with KYVORIX AI…" className="min-h-10 max-h-40 w-full resize-none bg-transparent px-2 py-2 text-sm font-medium leading-5 text-ink placeholder:text-ink-faint focus:outline-none" />
           )}
@@ -541,8 +499,8 @@ export function ChatInput({
                 <Plus className={`h-4 w-4 transition-transform duration-200 ${toolsOpen ? "rotate-45" : ""}`} />
               </button>
 
-              <button type="button" disabled={isLimitLocked} onClick={handleMicClick} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-35 ${isListening ? "border-cyan bg-cyan/10 text-cyan shadow-[0_0_15px_rgb(var(--color-cyan)/0.22)]" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label="Open Live Talk" title="Live Talk">
-                {isListening ? <Square className="h-3 w-3" /> : <Mic className="h-4 w-4" />}
+              <button type="button" disabled={isLimitLocked} onClick={handleMicClick} aria-pressed={isDictationOpen} className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 flex-shrink-0 items-center justify-center rounded-[0.65rem] border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 disabled:cursor-not-allowed disabled:opacity-35 ${isDictating ? "border-cyan bg-cyan/15 text-cyan shadow-[0_0_16px_rgb(var(--color-cyan)/0.28)]" : isDictationOpen ? "border-rose-400/40 bg-rose-500/10 text-rose-400" : "border-edge text-ink-muted hover:border-cyan/40 hover:bg-void/40 hover:text-ink"}`} aria-label={isDictating ? "Stop voice dictation" : "Voice dictation"} title={isDictating ? "Stop dictation" : "Voice dictation (Speech-to-Text)"}>
+                {isDictating ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
               </button>
 
               <div className={`min-w-0 flex-1 md:flex-initial max-[340px]:basis-full max-[340px]:flex-initial ${isLimitLocked && !allowModelSwitchWhileLocked ? "pointer-events-none opacity-45" : ""}`} aria-disabled={isLimitLocked && !allowModelSwitchWhileLocked}>
