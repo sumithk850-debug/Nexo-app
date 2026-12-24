@@ -1,9 +1,10 @@
 import { trimActionEvents } from "./toolCallDisplay";
 import "server-only";
+import { normalizeTaskPlan } from "./taskPlan";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NativeToolLoopResult } from "@/lib/nativeTools.server";
 
-type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests">;
+type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests" | "unfinishedPlan"> & { segment?: number };
 type SignedNativeToolPayload = VerifiedNativeToolContext & { userId: string; query: string; issuedAt: number };
 
 /** toolContext caps its JSON at 130k chars; the signed copy must hold all of it or the model would see a cut-off result. */
@@ -17,7 +18,7 @@ function signingSecret(): string {
   return secret;
 }
 
-export function signNativeToolContext(input: { userId: string; query: string; result: NativeToolLoopResult }): string {
+export function signNativeToolContext(input: { userId: string; query: string; result: NativeToolLoopResult; segment?: number }): string {
   const payload: SignedNativeToolPayload = {
     userId: input.userId,
     query: input.query.trim().slice(0, 4_000),
@@ -26,6 +27,8 @@ export function signNativeToolContext(input: { userId: string; query: string; re
     githubActivities: (input.result.githubActivities ?? []).slice(0, 8),
     actionEvents: trimActionEvents(input.result.actionEvents ?? [], 24),
     tokenRequests: (input.result.tokenRequests ?? []).slice(0, 3),
+    ...(input.result.unfinishedPlan ? { unfinishedPlan: input.result.unfinishedPlan } : {}),
+    segment: input.segment ?? 0,
     issuedAt: Date.now(),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -58,6 +61,8 @@ export function verifyNativeToolContext(token: unknown, userId: string | undefin
       usedTools: payload.usedTools,
       githubActivities: payload.githubActivities,
       actionEvents: payload.actionEvents,
+      ...(payload.unfinishedPlan ? { unfinishedPlan: normalizeTaskPlan(payload.unfinishedPlan) } : {}),
+      segment: Number.isInteger(payload.segment) ? payload.segment : 0,
       tokenRequests: Array.isArray(payload.tokenRequests) ? payload.tokenRequests.filter((item): item is string => typeof item === "string").slice(0, 3) : [],
     };
   } catch {

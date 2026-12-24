@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { TASK_MAX_SEGMENTS } from "@/lib/taskContinuation";
 import type { QuotaLockOverride } from "@/lib/useQuotaStatus";
 import { ChatSidebar } from "@/components/ChatSidebar";
 import { ChatInput } from "@/components/ChatInput";
@@ -2916,7 +2917,11 @@ export default function ChatPage() {
       });
     }
 
+    let token: string | null = null;
     try {
+      // A long checklist is finished over several requests; each one resumes from the signed result of the last.
+      for (let segment = 0; segment < TASK_MAX_SEGMENTS; segment += 1) {
+      let continueTask = false;
       const res = await authenticatedFetch("/api/native-tools", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...heldEphemeralTokenHeaders() },
@@ -2931,15 +2936,15 @@ export default function ChatPage() {
           messages: history.slice(-10),
           githubEnabled: githubIntegrationEnabled,
           webResearchAlreadyDone,
+          ...(segment > 0 ? { resumeToken: token } : {}),
           ...(routedTurnRef.current?.assistantId === assistantId ? { intentDomains: routedTurnRef.current.domains } : {}),
         }),
       });
-      if (!res.ok || !res.body) return null;
+      if (!res.ok || !res.body) return token;
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let token: string | null = null;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -2949,7 +2954,7 @@ export default function ChatPage() {
         for (const frame of frames) {
           const line = frame.replace(/^data: /, "").trim();
           if (!line) continue;
-          let frameData: { type?: string; event?: ActionEvent; token?: string; summary?: string };
+          let frameData: { type?: string; event?: ActionEvent; token?: string; summary?: string; continueTask?: boolean };
           try {
             frameData = JSON.parse(line);
           } catch {
@@ -2985,12 +2990,16 @@ export default function ChatPage() {
             }
           } else if (frameData.type === "result" && typeof frameData.token === "string") {
             token = frameData.token;
+            continueTask = frameData.continueTask === true;
           }
         }
       }
+      if (!continueTask || signal.aborted) break;
+      }
       return token;
     } catch {
-      return null;
+      // A failed follow-up keeps what the earlier requests already verified.
+      return signal.aborted ? null : token;
     } finally {
       clearTimeout(umbrellaTimer);
       // A step that was shown stays in the timeline (marked finished), so the block never vanishes mid-reply.

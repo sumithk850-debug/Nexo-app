@@ -1,3 +1,4 @@
+import { canContinueTask, mergeTaskContext, resumeInstructions, TASK_MAX_SEGMENTS } from "../lib/taskContinuation";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
@@ -52,3 +53,13 @@ assert.ok(route.includes("requireVerifiedUser") && route.includes("decideIntent(
 const server = readFileSync("lib/intentRouter.server.ts", "utf8");
 assert.ok(!/\.test\(/.test(server) && !/\.match\(/.test(server), "the router server code inspects no wording");
 console.log("Intent router checks passed.");
+
+// Long tasks continue: bounded, newest evidence kept, and the stale "unfinished" notice is not carried over.
+{
+  const open = [{ title: "a", status: "done" as const }, { title: "b", status: "pending" as const }];
+  if (!canContinueTask(open, 0) || canContinueTask(open, TASK_MAX_SEGMENTS - 1) || canContinueTask([open[0]], 0)) throw new Error("Continuation bounds are wrong");
+  const previous = { contextBlock: "OLD" + unfinishedPlanNotice(open), usedTools: [], unfinishedPlan: open };
+  if (mergeTaskContext(previous, { contextBlock: "NEW", usedTools: [] }, 1000) !== "OLDNEW") throw new Error("Merge must drop the stale notice");
+  if (!mergeTaskContext({ contextBlock: "x".repeat(500), usedTools: [] }, { contextBlock: "NEWEST", usedTools: [] }, 100).endsWith("NEWEST")) throw new Error("Newest evidence must survive");
+  if (!resumeInstructions(open, "ctx").includes("[pending] b")) throw new Error("Resume must list open items");
+}

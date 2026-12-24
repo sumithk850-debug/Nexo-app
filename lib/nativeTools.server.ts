@@ -99,6 +99,7 @@ import { CAPABILITY_GUIDE_TOOL, DAILY_NEWS_TOOL, TASK_PLAN_TOOL, COMMAND_EXECUTI
 import { sanitizeToolResult } from "@/lib/toolResultSanitizer";
 import { selectRelevantTools, catalogEntry } from "@/lib/toolCatalog";
 import { shouldForceFirstTool } from "@/lib/toolChoicePolicy";
+import { resumeInstructions } from "@/lib/taskContinuation";
 import { LOAD_TOOLS_NAME, initialToolGroups, loadToolsDefinition, requestedToolGroups, toolGroupOf } from "@/lib/toolGroups";
 import { getModelToolCapability } from "@/lib/modelToolCapabilities";
 import { queueCommandExecutionForUser, CommandExecutionError } from "@/lib/commandExecution.server";
@@ -153,6 +154,8 @@ export interface NativeToolLoopInput {
   onActionEvent?: (event: ActionEvent) => void;
   /** The router model's integration decision. It only trims which schemas are sent first; undefined sends all. */
   domains?: string[];
+  /** Set when an earlier request ran out of time with checklist items still open. */
+  resume?: { segment: number; plan: TaskPlanItem[]; contextBlock: string };
   onTaskSummary?: (summary: string) => void;
   signal?: AbortSignal;
   /** Optional parent wall-clock soft deadline (ms epoch) so tool rounds stop with enough time for checkpointing. */
@@ -176,6 +179,8 @@ export interface NativeToolLoopResult {
   actionEvents?: ActionEvent[];
   /** Repositories (owner/name) for which the chat must show the secure token panel. */
   tokenRequests?: string[];
+  /** Checklist with open items after real progress, so the task can be picked up in another request. */
+  unfinishedPlan?: TaskPlanItem[];
 }
 
 /** Tools that start or inspect isolated development-task runs. */
@@ -905,12 +910,12 @@ function targetForTool(name: string, rawArgs: unknown): string {
   if (name === "kyvorix_run_development_tasks" && Array.isArray(args.tasks)) return [typeof args.repository === "string" ? args.repository : "selected repository", args.tasks.filter((item): item is string => typeof item === "string").join(", ")].join(" · ").slice(0, 400);
   return typeof target === "string" && target.trim() ? target.trim().slice(0, 400) : name;
 }
-function verifiedActionEvents(executed: Array<{ name: string; args?: unknown; result: unknown }>): ActionEvent[] {
+function verifiedActionEvents(executed: Array<{ name: string; args?: unknown; result: unknown }>, idPrefix = ""): ActionEvent[] {
   return executed.flatMap((item, index) => {
     const result = item.result && typeof item.result === "object" && !Array.isArray(item.result) ? item.result as Record<string, unknown> : {};
     const failed = isFailedToolResult(item.result, item.name);
     try {
-      const queued = createActionEvent({ id: "native-" + (index + 1) + "-" + item.name, provider: providerForTool(item.name), operation: item.name, target: targetForTool(item.name, item.args), summary: "Tool documentation loaded; arguments validated." });
+      const queued = createActionEvent({ id: idPrefix + "native-" + (index + 1) + "-" + item.name, provider: providerForTool(item.name), operation: item.name, target: targetForTool(item.name, item.args), summary: "Tool documentation loaded; arguments validated." });
       const running = transitionAction(queued, "running", undefined);
       if (result.code === "approval_required") {
         const waiting = transitionAction(running, "needs_approval", {
@@ -947,17 +952,22 @@ function latestTaskPlan(executed: Array<{ name: string; result: unknown }>): Tas
   return [];
 }
 
-function loopResult(executed: Array<{ name: string; args?: unknown; result: unknown }>, rounds: number): NativeToolLoopResult {
+function loopResult(executed: Array<{ name: string; args?: unknown; result: unknown }>, rounds: number, earlierPlan: TaskPlanItem[] = [], idPrefix = ""): NativeToolLoopResult {
+  const plan = latestTaskPlan(executed).length ? latestTaskPlan(executed) : earlierPlan;
+  // Only continue after real work, and never past a point where the user has to act first.
+  const waitingOnUser = executed.some((item) => ["approval_required", "token_required"].includes(String((item.result as { code?: unknown } | null)?.code ?? "")));
+  const resumable = !waitingOnUser && executed.some((item) => item.name !== TASK_PLAN_TOOL_NAME) && unfinishedPlanItems(plan).length > 0;
   const tokenRequests = [...new Set(executed.flatMap((item) => {
     const result = item.result as Record<string, unknown> | null;
     return item.name === "kyvorix_run_development_tasks" && result?.code === "token_required" && typeof result.repository === "string" ? [result.repository] : [];
   }))].slice(0, 3);
   return {
-    contextBlock: toolContext(executed) + unfinishedPlanNotice(latestTaskPlan(executed)),
+    contextBlock: toolContext(executed) + unfinishedPlanNotice(plan),
+    ...(resumable ? { unfinishedPlan: plan } : {}),
     usedTools: [...new Set(executed.map((item) => item.name))],
     rounds,
     githubActivities: buildGithubToolActivities(executed),
-    actionEvents: verifiedActionEvents(executed),
+    actionEvents: verifiedActionEvents(executed, idPrefix),
     ...(tokenRequests.length ? { tokenRequests } : {}),
   };
 }
@@ -1137,6 +1147,13 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     return loader ? [...chosen, loader as NativeToolDefinition] : chosen;
   };
   let loadRounds = 0;
+  const currentPlan = (): TaskPlanItem[] => {
+    const latest = latestTaskPlan(executed);
+    return latest.length ? latest : input.resume?.plan ?? [];
+  };
+  // Card ids stay unique across the requests that make up one task.
+  const idPrefix = input.resume ? `s${input.resume.segment}-` : "";
+  if (input.resume) toolSystemPrompt += resumeInstructions(input.resume.plan, input.resume.contextBlock);
   const allowed = new Set(definitions.map((definition) => definition.name));
   const definitionByName = new Map(definitions.map((definition) => [definition.name, definition]));
   const candidates = nativeToolCandidatesFor(input);
@@ -1166,7 +1183,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     const openMessages: any[] = [{ role: "system", content: toolSystemPrompt }, ...history.map((message) => ({ role: message.role, content: message.content }))];
     const geminiContents: any[] = history.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
     const baseMaxRounds = Math.min(input.maxRounds ?? capability.maxRounds, capability.maxRounds, MAX_TOOL_ROUNDS);
-    for (let round = 0; round < (latestTaskPlan(executed).length ? TASK_PLAN_MAX_ROUNDS : developmentTaskWaiting ? Math.max(baseMaxRounds, 8) : baseMaxRounds) + loadRounds; round++) {
+    for (let round = 0; round < (currentPlan().length ? TASK_PLAN_MAX_ROUNDS : developmentTaskWaiting ? Math.max(baseMaxRounds, 8) : baseMaxRounds) + loadRounds; round++) {
       // Once the runner acknowledges a queue, the only legal next operation is a status read.
       // This prevents a queue receipt from becoming a premature success/failure answer.
       const forced = (executed.length === 0 && (forceFirstTool || markerRetryPending)) || developmentTaskWaiting;
@@ -1213,7 +1230,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
         });
         if (!reservation.allowed || !reservation.reservation) {
-          return executed.length > 0 ? loopResult(executed, round) : { contextBlock: "", usedTools: [], rounds: round };
+          return executed.length > 0 ? loopResult(executed, round, input.resume?.plan, idPrefix) : { contextBlock: "", usedTools: [], rounds: round };
         }
         usageReservationId = reservation.reservation.id;
       }
@@ -1284,10 +1301,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           }
           continue;
         }
-        const openItems = unfinishedPlanItems(latestTaskPlan(executed));
+        const openItems = unfinishedPlanItems(currentPlan());
         if (openItems.length > 0 && planReminders < TASK_PLAN_MAX_REMINDERS) {
           planReminders += 1;
-          const reminder = planReminder(latestTaskPlan(executed));
+          const reminder = planReminder(currentPlan());
           // Keep the model's own reply in the transcript so the reminder follows it.
           if (useGemini) {
             if (payload?.candidates?.[0]?.content) geminiContents.push(payload.candidates[0].content);
@@ -1299,7 +1316,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           }
           continue;
         }
-        if (executed.length > 0) return loopResult(executed, round);
+        if (executed.length > 0) return loopResult(executed, round, input.resume?.plan, idPrefix);
         if (!forced) return { contextBlock: "", usedTools: [], rounds: round };
         if (round === 0) {
           const retryInstruction = "The user requested an operation that requires a tool. Invoke the single most relevant available function now with valid arguments. Do not answer with a progress update or pretend the operation is complete.";
@@ -1333,17 +1350,17 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         }
       }
       if (input.onActionEvent) {
-        const planning = latestTaskPlan(executed).length > 0 || calls.some((call) => call.name === TASK_PLAN_TOOL_NAME);
+        const planning = currentPlan().length > 0 || calls.some((call) => call.name === TASK_PLAN_TOOL_NAME);
         const remaining = Math.max(0, (planning ? TASK_PLAN_MAX_CALLS : Math.min(MAX_TOOL_CALLS, capability.maxCalls)) - totalCalls);
         calls.filter((call) => call.name !== LOAD_TOOLS_NAME).slice(0, remaining).forEach((planned, plannedIndex) => {
           try {
-            safeEmit(input.onActionEvent, createActionEvent({ id: "plan-" + round + "-" + plannedIndex + "-" + planned.name, provider: providerForTool(planned.name), operation: planned.name, target: targetForTool(planned.name, planned.args), summary: "Planned: " + planned.name + "." }));
+            safeEmit(input.onActionEvent, createActionEvent({ id: idPrefix + "plan-" + round + "-" + plannedIndex + "-" + planned.name, provider: providerForTool(planned.name), operation: planned.name, target: targetForTool(planned.name, planned.args), summary: "Planned: " + planned.name + "." }));
           } catch {
             // A card that cannot be described is skipped; the tool still runs.
           }
         });
       }
-      const planned = latestTaskPlan(executed).length > 0 || calls.some((call) => call.name === TASK_PLAN_TOOL_NAME);
+      const planned = currentPlan().length > 0 || calls.some((call) => call.name === TASK_PLAN_TOOL_NAME);
       const callLimit = planned ? TASK_PLAN_MAX_CALLS : Math.min(MAX_TOOL_CALLS, capability.maxCalls);
       const availableCalls = Math.max(0, callLimit - totalCalls);
       const planCalls = calls.filter((call) => call.name === TASK_PLAN_TOOL_NAME).slice(0, Math.max(0, TASK_PLAN_MAX_UPDATES - planUpdates));
@@ -1370,7 +1387,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const concurrency = hasWriteCall || selectedCalls.some((call) => COMMAND_TOOL_NAMES.has(call.name)) ? 1 : READ_CONCURRENCY;
       const callResults = await mapWithConcurrency(selectedCalls, concurrency, async (call, callIndex) => {
         if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
-        const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
+        const liveCall = startLiveToolCall({ emit: input.onActionEvent, id: idPrefix + "plan-" + round + "-" + callIndex + "-" + call.name, provider: providerForTool(call.name), operation: call.name, target: targetForTool(call.name, call.args) });
         const guarded = await runGuardedNativeTool(call.name, call.args, call.validArguments, { ephemeralTokens: input.ephemeralTokens, userId: input.userId, allowed, definitions: definitionByName, userMessage: latest, turnStartedAt, deadlineAt: loopDeadlineAt, maxResultChars: capability.maxResultChars, signal: input.signal });
         const result = guarded.result;
         const needsApproval = isRecord(result) && result.code === "approval_required";
@@ -1384,7 +1401,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       if (callResults.some((item) => {
         const result = item.result && typeof item.result === "object" ? item.result as Record<string, unknown> : {};
         return result.code === "approval_required";
-      })) return loopResult(executed, round + 1);
+      })) return loopResult(executed, round + 1, input.resume?.plan, idPrefix);
       // Preserve provider tool-call order even when independent reads completed out of order.
       const geminiParts: Array<Record<string, unknown>> = [];
       for (const item of callResults) {
@@ -1414,10 +1431,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       if (useGemini && geminiParts.length) geminiContents.push({ role: "user", parts: geminiParts });
       if (totalCalls >= callLimit) break;
     }
-    if (executed.length > 0) return { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS)), timedOutNearBudget };
+    if (executed.length > 0) return { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS), input.resume?.plan, idPrefix), timedOutNearBudget };
   }
   return executed.length
-    ? { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS)), timedOutNearBudget }
+    ? { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS), input.resume?.plan, idPrefix), timedOutNearBudget }
     : { contextBlock: commandIntent ? commandToolFailureContext() : toolFailureContext(), usedTools: [], rounds: 0, timedOutNearBudget };
 }
 

@@ -4,7 +4,9 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { EPHEMERAL_TOKEN_REQUEST_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
 import { PROVIDER_CONFIG, INTELLIGENCE_MODE_PROVIDER_CONFIG, CRAFT_V5_PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
 import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.server";
-import { signNativeToolContext } from "@/lib/nativeToolSignature.server";
+import { signNativeToolContext, verifyNativeToolContext, SIGNED_CONTEXT_MAX_CHARS } from "@/lib/nativeToolSignature.server";
+import { canContinueTask, mergeTaskContext, TASK_MAX_SEGMENTS } from "@/lib/taskContinuation";
+import { trimActionEvents } from "@/lib/toolCallDisplay";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 import { getMaxDailyTokenLimit } from "@/lib/intelligenceQuota";
@@ -59,6 +61,13 @@ export async function POST(request: NextRequest) {
     // A pasted token travels only in this header; it is never part of the conversation text.
     const ephemeralTokens = parseEphemeralTokens(request.headers.get(EPHEMERAL_TOKEN_REQUEST_HEADER));
 
+    // Only a result this server signed for the same user and question can be continued.
+    const previous = body.resumeToken ? verifyNativeToolContext(body.resumeToken, verified.user.id, query) : null;
+    const segment = previous ? (previous.segment ?? 0) + 1 : 0;
+    if (body.resumeToken && (!previous?.unfinishedPlan?.length || segment >= TASK_MAX_SEGMENTS)) {
+      return Response.json({ error: "This task cannot be continued." }, { status: 400 });
+    }
+
     const abortController = new AbortController();
     const abortFromRequest = () => abortController.abort();
     if (request.signal.aborted) abortController.abort();
@@ -96,11 +105,20 @@ export async function POST(request: NextRequest) {
             groqApiKey: process.env.GROQ_API_KEY,
                   webResearchAlreadyDone: Boolean(body.webResearchAlreadyDone),
             domains: Array.isArray(body.intentDomains) ? body.intentDomains.filter((value: unknown): value is string => typeof value === "string") : undefined,
+            resume: previous?.unfinishedPlan ? { segment, plan: previous.unfinishedPlan, contextBlock: previous.contextBlock } : undefined,
             onActionEvent: (event: ActionEvent) => send({ type: "action", event }),
             onTaskSummary: (summary: string) => send({ type: "task-summary", summary }),
             signal: abortController.signal,
           });
-          send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result }) });
+          const combined = previous ? {
+            ...result,
+            contextBlock: mergeTaskContext(previous, result, SIGNED_CONTEXT_MAX_CHARS),
+            usedTools: [...new Set([...previous.usedTools, ...result.usedTools])],
+            githubActivities: [...(previous.githubActivities ?? []), ...(result.githubActivities ?? [])].slice(-8),
+            actionEvents: trimActionEvents([...(previous.actionEvents ?? []), ...(result.actionEvents ?? [])], 24),
+            tokenRequests: [...(previous.tokenRequests ?? []), ...(result.tokenRequests ?? [])],
+          } : result;
+          send({ type: "result", token: signNativeToolContext({ userId: verified.user.id, query, result: combined, segment }), continueTask: canContinueTask(combined.unfinishedPlan, segment) });
         } catch (error) {
           if (!abortController.signal.aborted) {
             console.error("[native-tools] Tool preparation failed:", error instanceof Error ? error.name : "unknown error");
