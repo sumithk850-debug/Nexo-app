@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AlertCircle, Check, Globe, Mic, RotateCcw, X } from "lucide-react";
+import { AlertCircle, Check, Mic, RotateCcw, X } from "lucide-react";
 import {
   formatDictationTimer,
-  getDictationLangName,
-  getDictationLangShortLabel,
   getDictationStatusText,
   getSpeechErrorMessage,
   isRecoverableSpeechError,
@@ -25,7 +23,6 @@ interface VoiceDictationBarProps {
   onCancel: () => void;
   onDone: () => void;
   onRetry: () => void;
-  onToggleLang: () => void;
   onDismissError: () => void;
   onOpenLiveTalk?: () => void;
 }
@@ -41,7 +38,6 @@ export function VoiceDictationBar({
   onCancel,
   onDone,
   onRetry,
-  onToggleLang,
   onDismissError,
   onOpenLiveTalk,
 }: VoiceDictationBarProps) {
@@ -112,8 +108,6 @@ export function VoiceDictationBar({
   }
 
   const statusText = getDictationStatusText(status, lang, hasTranscript);
-  const langShort = getDictationLangShortLabel(lang);
-  const langName = getDictationLangName(lang);
   const formattedTime = formatDictationTimer(elapsedSeconds);
   const barCount = waveLevels.length;
 
@@ -123,7 +117,7 @@ export function VoiceDictationBar({
       aria-label="Voice dictation"
       className="flex flex-col gap-2.5 rounded-2xl border border-cyan/30 bg-void/50 p-2.5 shadow-[inset_0_1px_0_rgb(var(--color-cyan)/0.08)] motion-safe:animate-[kvx-dictation-in_0.22s_cubic-bezier(0.16,1,0.3,1)] sm:gap-2 sm:p-3"
     >
-      {/* Top row: Live transcript / status prompt + language switcher */}
+      {/* Top row: Live transcript / status prompt */}
       <div className="flex items-start justify-between gap-2">
         <div
           ref={transcriptBoxRef}
@@ -153,16 +147,6 @@ export function VoiceDictationBar({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleLang}
-          aria-label={`Dictation language: ${langName}. Tap to switch.`}
-          title={`Switch dictation language (${langName})`}
-          className="inline-flex min-h-8 flex-shrink-0 items-center gap-1 rounded-full border border-edge bg-panel/90 px-2.5 text-[11px] font-bold tracking-wide text-ink-muted transition hover:border-cyan/50 hover:text-cyan active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 sm:min-h-7 sm:px-2.5"
-        >
-          <Globe className="h-3 w-3 text-cyan" aria-hidden="true" />
-          <span>{langShort}</span>
-        </button>
       </div>
 
       {/* Bottom row: Cancel | Live Wave Capsule + Timer | Done */}

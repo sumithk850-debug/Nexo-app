@@ -473,7 +473,6 @@ export function ChatInput({
               onCancel={dictation.cancel}
               onDone={dictation.stop}
               onRetry={dictation.retry}
-              onToggleLang={dictation.toggleLang}
               onDismissError={dictation.dismissError}
               onOpenLiveTalk={onOpenLiveTalk}
             />

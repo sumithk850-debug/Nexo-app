@@ -97,6 +97,6 @@ assert.ok(chatInput.includes("onOpenLiveTalk={() => onOpenLiveTalk?.()}"), "Live
 assert.ok(hook.includes("SpeechRecognition") && hook.includes("webkitSpeechRecognition"), "Hook must use Web Speech API.");
 assert.ok(hook.includes("interimResults = true") && hook.includes("continuous = true"), "Hook must stream live interim results.");
 assert.ok(!/Gemini|GEMINI_|OpenRouter|Groq|Cerebras/i.test(dictationBar + hook), "Voice dictation files must not expose provider names.");
-assert.ok(dictationBar.includes("onCancel") && dictationBar.includes("onDone") && dictationBar.includes("onToggleLang"), "Dictation bar must include cancel, done, and language toggle.");
+assert.ok(dictationBar.includes("onCancel") && dictationBar.includes("onDone") && !dictationBar.includes("onToggleLang"), "Dictation bar must include cancel and done without a manual language toggle.");
 
 console.log("Speech dictation checks passed: EN/SI detection, safe merging, timer, errors, symmetric waves, and composer wiring.");
