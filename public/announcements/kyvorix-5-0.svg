@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <radialGradient id="glow" cx="78%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="10%" cy="95%" r="55%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00E5FF"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#0A0E17"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect width="1200" height="630" fill="url(#glow2)"/>
+  <g stroke="#00E5FF" stroke-opacity="0.07" stroke-width="1">
+    <path d="M0 105H1200M0 210H1200M0 315H1200M0 420H1200M0 525H1200"/>
+    <path d="M160 0V630M320 0V630M480 0V630M640 0V630M800 0V630M960 0V630M1120 0V630"/>
+  </g>
+  <g transform="translate(96 150)" fill="none" stroke="url(#mark)" stroke-width="14" stroke-linecap="round">
+    <path d="M70 60C70 30 40 30 30 60C20 90 -10 90 -10 60C-10 30 20 30 30 60C40 90 70 90 70 60Z" transform="translate(0 -40) scale(1.6) translate(20 0)"/>
+  </g>
+  <text x="96" y="310" font-family="Helvetica, Arial, sans-serif" font-size="92" font-weight="800" fill="#FFFFFF" letter-spacing="-2">KYVORIX AI</text>
+  <text x="96" y="372" font-family="Helvetica, Arial, sans-serif" font-size="44" font-weight="700" fill="#00E5FF">Version 5.0 is here</text>
+  <text x="96" y="440" font-family="Helvetica, Arial, sans-serif" font-size="28" fill="#A8B3C7">Agentic OS · Parallel agents · Chat approvals · Background work</text>
+  <rect x="96" y="486" width="196" height="46" rx="23" fill="none" stroke="#00E5FF" stroke-opacity="0.6" stroke-width="2"/>
+  <text x="194" y="516" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#00E5FF" letter-spacing="3">KYVORIX.AI</text>
+</svg>
