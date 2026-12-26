@@ -34,7 +34,7 @@ assert.ok(chatRoute.includes("VERIFIED WEB RESEARCH CONTEXT"), "Final model must
 assert.ok(chatRoute.includes("verifyWebResearchContext(body.webResearchToken"), "Chat must reject forged or expired client research context.");
 assert.ok(chatRoute.includes("webResearchAlreadyDone: Boolean(webResearchContext)"), "Chat must avoid a duplicate web search after pre-research.");
 assert.ok(native.includes('name: "tavily_web_research"'), "Tavily must remain available to the shared native tool registry.");
-assert.ok(native.includes("searchAndReadWithTavily(query)"), "Native model tool calls must route through Tavily.");
+assert.ok(native.includes("searchAndReadWithTavily(query,"), "Native model tool calls must route through Tavily.");
 assert.ok(native.includes('input.webResearchAlreadyDone && definition.name === "tavily_web_research"'), "Previously completed research is not duplicated.");
 assert.ok(!native.includes('definition.name !== "tavily_web_research" || shouldUseWebResearchIntent(latest)'), "Tavily exposure must not depend on keyword intent.");
 assert.ok(/isDeepResearchRequest && Boolean\(researchTopic\)/.test(chatRoute), "Deep Research must retain its explicit research path.");

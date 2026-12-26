@@ -40,7 +40,7 @@ export const INTENT_ROUTER_SYSTEM_PROMPT = [
   "You route one user message for the KYVORIX AI assistant. Understand the message by its meaning, in whatever language it is written (English, Sinhala, Singlish or mixed). Do not rely on particular words.",
   "Reply with ONE JSON object and nothing else: {\"route\": string, \"parallel\": boolean, \"tools\": boolean, \"domains\": string[], \"image_prompt\": string}.",
   "route is exactly one of:",
-  "- \"image\": the user wants a NEW picture generated (an image, illustration, logo, poster, wallpaper, portrait, artwork). Asking about images, editing text, or describing an existing picture is \"chat\".",
+  "- \"image\": the user wants a NEW picture generated (an image, illustration, logo, poster, wallpaper, portrait, artwork). Asking about images, editing text, or describing an existing picture is \"chat\", and so is asking to see photos of real people, places, products or things (set tools to true: they are searched for, not generated).",
   "- \"artifact\": the user wants a NEW downloadable spreadsheet / Excel workbook created for them (budget, tracker, invoice, inventory, table of data). Questions about spreadsheets are \"chat\".",
   "- \"browser_read\": the user wants KYVORIX to read, inspect or summarise the page currently open in their own connected browser tab, through the KYVORIX browser extension.",
   "- \"browser_connect\": the user wants to connect or pair their browser with KYVORIX, or pick an element on their open page, through the extension.",

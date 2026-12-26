@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { searchAndReadWithTavily } from "@/lib/tavily.server";
+import { fitResearchResult } from "@/lib/researchMedia";
 import { signWebResearchContext } from "@/lib/webResearchSignature.server";
 
 export const runtime = "nodejs";
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
         try {
           send({ type: "progress", stage: "queued", message: "Preparing secure web research." });
           const result = await searchAndReadWithTavily(query, (event) => send({ type: "progress", ...event }));
-          const context = JSON.stringify(result).slice(0, 28_000);
+          const context = JSON.stringify(fitResearchResult(result, 28_000)).slice(0, 28_000);
           const token = signWebResearchContext(verified.user.id, query, context);
           send({ type: "result", token });
         } catch (error) {

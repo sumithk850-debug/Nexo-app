@@ -54,6 +54,7 @@ import { authenticatedFetch } from "@/lib/authFetch";
 import { WikipediaSourcesDrawer } from "./WikipediaSourcesDrawer";
 import { codeFileName, isFileCard } from "@/lib/codeCard";
 import { ArtifactCard } from "./ArtifactCard";
+import { MediaParagraph, SearchImage } from "./SearchMedia";
 import { PresentationArtifactCard } from "./PresentationArtifactCard";
 
 /**
@@ -95,7 +96,7 @@ function CodeBlock({
 
   return (
     <div className="group/code my-2.5 overflow-hidden rounded-xl border border-edge/85 bg-void/80 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
-      <div className="flex items-center justify-between gap-2 border-b border-edge/70 bg-panel-raised/90 px-3 py-1.5">
+      <div className={`flex items-center justify-between gap-2 bg-panel-raised/90 px-3 py-1.5 ${asFile && !open ? "" : "border-b border-edge/70"}`}>
         {asFile ? (
           <button
             type="button"
@@ -215,8 +216,13 @@ const markdownComponents = {
   td({ children }: { children?: React.ReactNode }) {
     return <td className="max-w-[18rem] break-words px-3 py-2.5 text-ink-muted">{children}</td>;
   },
-  img({ src, alt }: ComponentProps<"img">) {
+  p({ children }: { children?: React.ReactNode }) {
+    return MediaParagraph({ children }) ?? <p>{children}</p>;
+  },
+  img({ src, alt, title }: ComponentProps<"img">) {
     if (typeof src !== "string" || !src) return null;
+    // Pictures from the web get the search layout; pictures KYVORIX made itself are stored differently.
+    if (/^https:\/\//i.test(src) && alt !== "Kyvorix generated image") return <SearchImage src={src} alt={alt || ""} source={title} />;
     return <img src={src} alt={alt || "Kyvorix generated image"} loading="lazy" className="my-3 max-h-[min(72vh,720px)] w-auto max-w-full rounded-2xl border border-edge object-contain shadow-[0_16px_45px_rgba(0,0,0,0.22)]" />;
   },
 };
