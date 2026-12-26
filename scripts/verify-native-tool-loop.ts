@@ -43,7 +43,7 @@ internals._load = function (request: string, parent: unknown, isMain: boolean) {
   return originalLoad.call(Module, request, parent, isMain);
 };
 
-type Scenario = { file: string | null; githubStatus: number; fileText: string; batch?: string[]; perFile?: (path: string) => string };
+type Scenario = { file: string | null; githubStatus: number; fileText: string; batch?: string[]; perFile?: (path: string) => string; followReminder?: boolean };
 let scenario: Scenario = { file: "a.ts", githubStatus: 200, fileText: "hello" };
 let modelCalls = 0;
 let githubCalls: string[] = [];
@@ -58,6 +58,9 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     modelCalls += 1;
     const body = JSON.parse(String(init?.body ?? "{}"));
     const hasToolResult = (body.messages ?? []).some((m: { role: string }) => m.role === "tool");
+    const last = (body.messages ?? []).at(-1) as { role: string; content?: string } | undefined;
+    const wanted = scenario.followReminder && last?.role === "user" ? /only partly read[\s\S]*?offset (\d+)/.exec(last.content ?? "") : null;
+    if (wanted) return toolCallResponse({ path: scenario.file, offset: Number(wanted[1]) });
     if (!hasToolResult && scenario.batch) return toolCallResponse({ paths: scenario.batch }, "github_read_files");
     if (!hasToolResult && scenario.file) return toolCallResponse({ path: scenario.file });
     return Response.json({ choices: [{ message: { role: "assistant", content: "done" } }] });
@@ -147,6 +150,16 @@ async function main() {
   assert.match(out.result.contextBlock, /"skipped":true/);
   assert.ok(out.result.contextBlock.length < 140_000, "context stays bounded");
   assert.equal(out.events.filter((e) => e.operation === "github_read_files").at(-1)!.phase, "succeeded");
+
+  // 7. A file left half read is continued when the model asks for it, and the server reports the coverage.
+  scenario = { file: "big.ts", githubStatus: 200, fileText: "const x = 1; // padding\n".repeat(1_500), followReminder: true };
+  out = await run();
+  assert.match(out.result.contextBlock, /big\.ts: fully read \(1500 lines\)/, out.result.contextBlock.slice(-1500));
+
+  // 8. If the model stops early, the unread lines are named.
+  scenario = { file: "big.ts", githubStatus: 200, fileText: "const x = 1; // padding\n".repeat(1_500) };
+  out = await run();
+  assert.match(out.result.contextBlock, /big\.ts: PARTLY read, lines 1-\d+ of 1500; NOT read: lines \d+-1500/, out.result.contextBlock.slice(-1500));
 
   console.log("Native tool loop behavior checks passed: live lifecycle order, disconnect safety, failure reasons, chunked reads.");
 }
