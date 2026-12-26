@@ -63,14 +63,14 @@ export function CoderModelSelector({ selected, onSelect, craftV5Available = fals
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-edge bg-panel/60 pl-2.5 pr-1.5 text-xs font-semibold text-ink transition hover:border-cyan/50 hover:bg-panel"
+        className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-edge bg-panel/60 pl-2.5 pr-1.5 text-xs font-semibold text-ink transition hover:border-cyan/50 hover:bg-panel"
         aria-label="Coder model selector"
         title="Kyvorix Coder engine"
       >
         <span className="inline-flex h-4.5 w-4.5 items-center justify-center rounded bg-cyan/15 p-0.5">
           <Cpu className="h-3.5 w-3.5 text-cyan" />
         </span>
-        <span className="max-w-20 truncate text-ink">{activeInfo.name}</span>
+        <span className="max-w-[9.5rem] truncate text-ink">{activeInfo.name}</span>
         <span className="hidden items-center gap-0.5 rounded bg-cyan/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-cyan sm:inline-flex">
           <Zap className="h-2.5 w-2.5" aria-hidden="true" />
           UltraSpeed

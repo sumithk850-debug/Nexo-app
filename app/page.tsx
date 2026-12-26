@@ -94,7 +94,7 @@ import {
 } from "@/lib/progressSteps";
 import { LIVE_PROGRESS_REQUEST_HEADER, resolveLiveProgressResponse } from "@/lib/liveProgress";
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
-import { ArrowDown, Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool } from "lucide-react";
+import { ArrowDown, Settings, Code2, Sparkles, Zap, Plus, Search, Layers, Briefcase, Database, Layout, Menu, BarChart3, Brain, FileText, Loader2, PenTool, MoreHorizontal, X } from "lucide-react";
 
 function getUnlockedTiers(plan?: string): string[] {
   const normalized = (plan ?? "").toLowerCase();
@@ -264,6 +264,7 @@ export default function ChatPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamElapsedSeconds, setStreamElapsedSeconds] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileToolsMenuOpen, setMobileToolsMenuOpen] = useState(false);
   const [isCoderMode, setIsCoderMode] = useState(false);
   const [coderModel, setCoderModel] = useState<CoderModelId>(() => {
     if (typeof window === "undefined") return "craft-v3-lite";
@@ -751,6 +752,13 @@ export default function ChatPage() {
     return searches.length > 0 ? searches[searches.length - 1] : null;
   })();
   const activityEvents = lastAssistantMsg?.actionEvents ?? [];
+  const lastMsgHasLiveActivity = Boolean(
+    lastAssistantMsg && (
+      activityEvents.length > 0 ||
+      (lastAssistantMsg.progress?.steps?.length ?? 0) > 0 ||
+      Boolean(lastAssistantMsg.progress?.headline)
+    )
+  );
   const timelineEvents = activityEvents;
   // The model's one-sentence summary of the task in progress (or the latest finished one).
   const currentTaskSummary = [...messages].reverse().find((m) => m.role === "assistant")?.progress?.headline ?? null;
@@ -3214,11 +3222,19 @@ export default function ChatPage() {
           <div className="absolute inset-0 pointer-events-none z-50 border-[2px] border-cyan/20 rounded-none shadow-[inset_0_0_50px_rgba(0,229,255,0.1)] animate-pulse"></div>
         )}
 
-        {/* Top bar: usage control is intentionally aligned immediately left of Settings. */}
-        <div className="flex items-center justify-end px-4 py-2 border-b border-edge/50 gap-1">
+        {/* Top bar: clean 3-slot mobile bar with bottom-sheet overflow; full desktop bar preserved on sm+. */}
+        <div className="flex items-center justify-between gap-2 border-b border-edge/50 px-3 py-2 sm:justify-end sm:gap-1 sm:px-4">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-ink sm:hidden"
+            aria-label="Open menu"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
           <button
             onClick={() => setUsagePanelOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-cyan"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-cyan sm:flex"
             aria-label="Open usage dashboard"
             title="Usage Dashboard"
           >
@@ -3226,25 +3242,27 @@ export default function ChatPage() {
           </button>
           <button
             onClick={() => setDevelopmentIntelligenceOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-cyan"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-cyan sm:flex"
             aria-label="Open Development Intelligence"
             title="Development Intelligence"
           >
             <Brain className="h-4 w-4" />
           </button>
           {isCoderMode && (
-            <CoderModelSelector
-              selected={coderModel}
-              craftV5Available={Boolean(craftV5Trial)}
-              onSelect={(id) => {
-                setCoderModel(id);
-                try {
-                  window.localStorage.setItem(CODER_MODEL_STORAGE_KEY, id);
-                } catch {
-                  // localStorage may be unavailable; keep the in-memory choice.
-                }
-              }}
-            />
+            <div className="flex min-w-0 flex-1 justify-center sm:flex-none sm:justify-start">
+              <CoderModelSelector
+                selected={coderModel}
+                craftV5Available={Boolean(craftV5Trial)}
+                onSelect={(id) => {
+                  setCoderModel(id);
+                  try {
+                    window.localStorage.setItem(CODER_MODEL_STORAGE_KEY, id);
+                  } catch {
+                    // localStorage may be unavailable; keep the in-memory choice.
+                  }
+                }}
+              />
+            </div>
           )}
           {isCoderMode && coderModel === "craft-v5" && (
             <span className="hidden items-center gap-1 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1 font-mono text-[10px] font-bold text-violet-200 sm:flex" title="Coder and Craft V5 Credits allowance">
@@ -3255,30 +3273,121 @@ export default function ChatPage() {
             <>
               <Link
                 href="/missions"
-                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-edge bg-panel px-2 text-ink-muted transition hover:border-cyan/40 hover:text-cyan sm:px-3"
+                className="hidden h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-edge bg-panel px-3 text-ink-muted transition hover:border-cyan/40 hover:text-cyan sm:flex"
                 title="Open Self-Heal Loops, Repo Playbooks & Watchers"
               >
                 <span className="text-xs font-semibold">Playbooks & Loops</span>
               </Link>
               <button
                 onClick={() => setProjectArchitectOpen(true)}
-                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-cyan/25 bg-cyan/10 px-2 text-cyan transition hover:bg-cyan/15 sm:px-3"
+                className="hidden h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan/25 bg-cyan/10 px-3 text-cyan transition hover:bg-cyan/15 sm:flex"
                 aria-label="Open Project Builder"
                 title="Project Builder"
               >
                 <Layers className="h-4 w-4" />
-                <span className="hidden text-xs font-semibold sm:inline">Project Builder</span>
+                <span className="text-xs font-semibold">Project Builder</span>
               </button>
             </>
           )}
           <button
+            type="button"
+            onClick={() => setMobileToolsMenuOpen(true)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-edge/70 bg-panel/60 text-ink-muted transition hover:border-cyan/40 hover:text-ink sm:hidden"
+            aria-label="More tools and settings"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+          <button
             onClick={() => setSettingsOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-ink"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-ink sm:flex"
             aria-label="Open settings"
           >
             <Settings className="h-4 w-4" />
           </button>
         </div>
+
+        {mobileToolsMenuOpen && (
+          <div
+            className="fixed inset-0 z-[80] flex items-end bg-black/60 backdrop-blur-sm sm:hidden"
+            role="presentation"
+            onClick={() => setMobileToolsMenuOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Tools and settings"
+              onClick={(event) => event.stopPropagation()}
+              className="w-full rounded-t-2xl border-t border-edge bg-panel px-4 pb-6 pt-3 shadow-[0_-16px_50px_rgba(0,0,0,0.5)]"
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-edge" aria-hidden="true" />
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-ink">Tools & Settings</p>
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-panel-raised hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {isCoderMode && coderModel === "craft-v5" && (
+                <div className="mb-3 flex items-center justify-between rounded-xl border border-violet-400/25 bg-violet-400/10 px-3 py-2 text-xs text-violet-200">
+                  <span className="font-medium">Craft V5 Credits</span>
+                  <span className="font-mono font-bold">
+                    {craftV5TokenWindow.remainingCredits.toLocaleString("en-US", { maximumFractionDigits: 3 })} Credits
+                  </span>
+                </div>
+              )}
+              <div className="grid gap-1.5">
+                {isCoderMode && (
+                  <>
+                    <Link
+                      href="/missions"
+                      onClick={() => setMobileToolsMenuOpen(false)}
+                      className="flex items-center gap-3 rounded-xl border border-edge/70 bg-void/30 px-3.5 py-2.5 text-sm font-medium text-ink transition active:bg-panel-raised"
+                    >
+                      <Code2 className="h-4 w-4 text-cyan" />
+                      <span>Playbooks & Loops</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => { setMobileToolsMenuOpen(false); setProjectArchitectOpen(true); }}
+                      className="flex items-center gap-3 rounded-xl border border-cyan/25 bg-cyan/10 px-3.5 py-2.5 text-left text-sm font-medium text-cyan transition active:bg-cyan/15"
+                    >
+                      <Layers className="h-4 w-4" />
+                      <span>Project Builder</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setMobileToolsMenuOpen(false); setUsagePanelOpen(true); }}
+                  className="flex items-center gap-3 rounded-xl border border-edge/70 bg-void/30 px-3.5 py-2.5 text-left text-sm font-medium text-ink transition active:bg-panel-raised"
+                >
+                  <BarChart3 className="h-4 w-4 text-cyan" />
+                  <span>Usage Dashboard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileToolsMenuOpen(false); setDevelopmentIntelligenceOpen(true); }}
+                  className="flex items-center gap-3 rounded-xl border border-edge/70 bg-void/30 px-3.5 py-2.5 text-left text-sm font-medium text-ink transition active:bg-panel-raised"
+                >
+                  <Brain className="h-4 w-4 text-cyan" />
+                  <span>Development Intelligence</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileToolsMenuOpen(false); setSettingsOpen(true); }}
+                  className="flex items-center gap-3 rounded-xl border border-edge/70 bg-void/30 px-3.5 py-2.5 text-left text-sm font-medium text-ink transition active:bg-panel-raised"
+                >
+                  <Settings className="h-4 w-4 text-ink-muted" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
 
         <MissionControlHeader
@@ -3451,7 +3560,7 @@ export default function ChatPage() {
                         </div>
                       </div>
                     )}
-                    {(isStreaming || isRouting) && <TypingIndicator modelId={activeModelLabel} />}
+                    {(isRouting || (isStreaming && !lastMsgHasLiveActivity)) && <TypingIndicator modelId={activeModelLabel} />}
                   </div>
                 )}
               </div>
@@ -3477,7 +3586,7 @@ export default function ChatPage() {
               )}
             </div>
 
-            <AgentStatusLine streaming={isStreaming} events={timelineEvents} />
+            <div className="hidden sm:block"><AgentStatusLine streaming={isStreaming} events={timelineEvents} /></div>
 
             <ConnectionRecoveryBanner />
 

@@ -159,20 +159,23 @@ export function InlineActivity({
         type="button"
         onClick={() => setOverride(!open)}
         aria-expanded={open}
-        className="flex min-h-9 w-full items-center gap-2.5 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
+        aria-label={`${streaming ? ui.working : ui.workedFor} ${elapsed} — ${open ? ui.hideActivity : ui.showActivity}`}
+        className="flex min-h-9 w-full items-start gap-2.5 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-cyan">
+        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-cyan">
           {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{streaming ? ui.working : ui.workedFor} {elapsed}{plan.length > 0 ? ` · ${doneItems}/${plan.length} ✓` : ""}</span>
+          <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span className="min-w-0 break-words text-[14px] font-semibold leading-5 text-ink sm:text-[15px]">{streaming ? ui.working : ui.workedFor} {elapsed}{plan.length > 0 ? ` · ${doneItems}/${plan.length} ✓` : ""}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium text-cyan sm:text-xs">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none sm:h-4 sm:w-4 ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
+          </span>
           {current && (
-            <span className="block truncate text-xs leading-4 text-ink-faint">
+            <span className="mt-0.5 line-clamp-2 break-words text-xs leading-4 text-ink-faint sm:truncate">
               {current.kind === "subagent" ? `Sub-agent is running${current.target ? ` · ${current.target}` : ""}` : current.title}
             </span>
           )}
         </span>
-        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
 
       {said && !open && (

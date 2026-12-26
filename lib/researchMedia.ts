@@ -44,11 +44,23 @@ export function collectMedia(search: RawSearch): { images: MediaImage[]; videos:
   const images: MediaImage[] = [];
   const videos: MediaVideo[] = [];
   const seen = new Set<string>();
+  const dedupKey = (value: string) => {
+    try {
+      const u = new URL(value);
+      for (const param of [...u.searchParams.keys()]) {
+        if (/^(?:utm_|fbclid|gclid|igshid|ref|mc_)/i.test(param)) u.searchParams.delete(param);
+      }
+      u.hash = "";
+      return u.toString();
+    } catch { return value; }
+  };
   const add = (raw: RawImage, sourceUrl?: string) => {
     if (images.length >= MAX_IMAGES) return false;
     const url = displayUrl(typeof raw === "string" ? raw : raw?.url);
-    if (!url || seen.has(url)) return false;
-    seen.add(url);
+    if (!url) return false;
+    const key = dedupKey(url);
+    if (seen.has(key)) return false;
+    seen.add(key);
     const source = displayUrl(sourceUrl);
     images.push({ url, description: typeof raw === "string" ? "" : text(raw.description), ...(source ? { sourceUrl: source } : {}) });
     return true;
