@@ -32,8 +32,8 @@ const stubs: Record<string, unknown> = {
   "@/lib/urlReader.server": { readPublicPage: async () => ({ ok: false }) },
   "@/lib/githubPublic.server": { githubPublicRepo: async () => ({}), githubSearchRepositories: async () => ({}) },
   "@/lib/tavily.server": { searchAndReadWithTavily: async () => ({}) },
-  "@/lib/commandExecution.server": { queueCommandExecutionForUser: async () => ({}), CommandExecutionError: FakeCommandExecutionError },
-  "@/lib/commandStatus.server": { queryCommandJobs: async () => ({ data: null, error: null }), refreshCommandJobFromGithub: async (_u: string, job: unknown) => job },
+  "@/lib/commandExecution.server": { queueCommandExecutionForUser: async () => ({ job: { id: "11111111-1111-4111-8111-111111111111", status: "queued" } }), CommandExecutionError: FakeCommandExecutionError },
+  "@/lib/commandStatus.server": { queryCommandJobs: async () => ({ data: scenario.run ? { id: JOB, status: scenario.run, tasks: ["build"], progress: scenario.run === "failed" ? [{ name: "build", conclusion: "failure" }] : [], log_tail: "a.ts(1,1): error" } : null, error: null }), refreshCommandJobFromGithub: async (_u: string, job: unknown) => job },
   "@/lib/commandApprovalStore.server": { cancelPendingApprovals: async () => {}, getPendingApproval: async () => null },
   "@/lib/progressStream.server": { TASK_SUMMARY_RULE: "" },
 };
@@ -43,11 +43,13 @@ internals._load = function (request: string, parent: unknown, isMain: boolean) {
   return originalLoad.call(Module, request, parent, isMain);
 };
 
-type Scenario = { file: string | null; githubStatus: number; fileText: string; batch?: string[]; perFile?: (path: string) => string; followReminder?: boolean };
+type Scenario = { file: string | null; githubStatus: number; fileText: string; batch?: string[]; perFile?: (path: string) => string; followReminder?: boolean; run?: "failed" | "running" };
 let scenario: Scenario = { file: "a.ts", githubStatus: 200, fileText: "hello" };
 let modelCalls = 0;
 let githubCalls: string[] = [];
 let readOffsets: unknown[] = [];
+const JOB = "11111111-1111-4111-8111-111111111111";
+let offered: string[][] = [];
 
 function toolCallResponse(args: Record<string, unknown>, name = "github_read_file") {
   return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
@@ -57,6 +59,14 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   if (url.includes("openrouter.ai")) {
     modelCalls += 1;
     const body = JSON.parse(String(init?.body ?? "{}"));
+    if (scenario.run) {
+      const done = (body.messages ?? []).filter((m: { role: string }) => m.role === "tool").length;
+      offered.push((body.tools ?? []).map((t: { function: { name: string } }) => t.function.name));
+      if (done === 0) return toolCallResponse({ tasks: ["build"] }, "kyvorix_run_development_tasks");
+      if (done === 1 || scenario.run === "running") return done < 3 ? toolCallResponse({ job_id: JOB, wait_seconds: 0 }, "kyvorix_get_development_task_status") : Response.json({ choices: [{ message: { role: "assistant", content: "still running" } }] });
+      if (done === 2) return toolCallResponse({ path: "a.ts" });
+      return Response.json({ choices: [{ message: { role: "assistant", content: "done" } }] });
+    }
     const hasToolResult = (body.messages ?? []).some((m: { role: string }) => m.role === "tool");
     const last = (body.messages ?? []).at(-1) as { role: string; content?: string } | undefined;
     const wanted = scenario.followReminder && last?.role === "user" ? /only partly read[\s\S]*?offset (\d+)/.exec(last.content ?? "") : null;
@@ -160,6 +170,22 @@ async function main() {
   scenario = { file: "big.ts", githubStatus: 200, fileText: "const x = 1; // padding\n".repeat(1_500) };
   out = await run();
   assert.match(out.result.contextBlock, /big\.ts: PARTLY read, lines 1-\d+ of 1500; NOT read: lines \d+-1500/, out.result.contextBlock.slice(-1500));
+
+  // 9. A failed run can be investigated in the same request, and the verdict comes from the runner.
+  offered = [];
+  scenario = { file: "a.ts", githubStatus: 200, fileText: "hello", run: "failed" };
+  out = await run();
+  assert.match(out.result.contextBlock, /DID NOT PASS \(failed, failed step: build\)/, out.result.contextBlock.slice(-2000));
+  assert.match(out.result.contextBlock, /a\.ts: fully read/);
+  assert.deepEqual(offered[1], ["kyvorix_get_development_task_status"], "only the status check while the run is going");
+  assert.ok(offered[2].includes("github_read_file"), "tools come back after the run finishes");
+
+  // 10. A run still going when the request ends stays open for the follow-up request.
+  offered = [];
+  scenario = { file: null, githubStatus: 200, fileText: "", run: "running" };
+  out = await run();
+  assert.match(out.result.contextBlock, /NOT FINISHED/);
+  assert.match(out.result.unfinishedPlan?.[0]?.title ?? "", /11111111-1111-4111-8111-111111111111/);
 
   console.log("Native tool loop behavior checks passed: live lifecycle order, disconnect safety, failure reasons, chunked reads.");
 }
