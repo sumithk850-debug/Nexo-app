@@ -10,23 +10,34 @@ import {
   detectDefaultDictationLang,
   formatDictationTimer,
   getDictationLangShortLabel,
-  getNextDictationLang,
   getSpeechErrorMessage,
   isRecoverableSpeechError,
   joinTranscriptChunks,
   mapSpeechErrorKind,
   mergeDictationTranscript,
 } from "../lib/speechDictation";
+import { DICTATION_LANGUAGES, searchDictationLanguages } from "../lib/dictationLanguages";
+import { getDictationText } from "../lib/dictationText";
 
 // 1. Default language detection
 assert.equal(detectDefaultDictationLang("en-US", ""), "en-US");
 assert.equal(detectDefaultDictationLang("si-LK", ""), "si-LK");
 assert.equal(detectDefaultDictationLang("si", "hello"), "si-LK");
 assert.equal(detectDefaultDictationLang("en-US", "මට උදව් කරන්න"), "si-LK");
-assert.equal(getNextDictationLang("en-US"), "si-LK");
-assert.equal(getNextDictationLang("si-LK"), "en-US");
 assert.equal(getDictationLangShortLabel("en-US"), "EN");
 assert.equal(getDictationLangShortLabel("si-LK"), "සිං");
+assert.equal(detectDefaultDictationLang("si-LK", "", "ta-LK"), "ta-LK", "The saved choice wins");
+assert.equal(detectDefaultDictationLang("fr", ""), "fr-FR");
+assert.equal(detectDefaultDictationLang("xx-YY", "", "nonsense"), "en-US");
+assert.ok(DICTATION_LANGUAGES.length >= 90, "At least 90 languages are offered");
+assert.equal(new Set(DICTATION_LANGUAGES.map(([code]) => code)).size, DICTATION_LANGUAGES.length, "Language codes are unique");
+assert.equal(searchDictationLanguages("sinh")[0][0], "si-LK");
+for (const [code] of DICTATION_LANGUAGES) {
+  const text = getDictationText(code);
+  assert.ok(Object.values(text).length === 14 && Object.values(text).every(Boolean), `Complete wording for ${code}`);
+  if (code !== "si-LK") assert.ok(!/[\u0D80-\u0DFF]/.test(Object.values(text).join("")), `No Sinhala wording for ${code}`);
+}
+assert.equal(mapSpeechErrorKind("language-not-supported"), "language-not-supported");
 
 // 2. Transcript joining & merging without clobbering or double spacing
 assert.equal(joinTranscriptChunks(["hello", " world ", "!"]), "hello world!");
@@ -59,7 +70,7 @@ assert.equal(isRecoverableSpeechError("network"), true);
 assert.equal(isRecoverableSpeechError("no-speech"), true);
 
 assert.ok(getSpeechErrorMessage("not-allowed", "en-US").toLowerCase().includes("microphone"));
-assert.ok(getSpeechErrorMessage("not-allowed", "si-LK").includes("මයික්‍රොෆෝන්"));
+assert.ok(getSpeechErrorMessage("not-allowed", "si-LK").includes("මයික් අවසරය"));
 assert.ok(getSpeechErrorMessage("unsupported", "en-US").includes("Speech-to-text"));
 
 // 5. Waveform calculations (bounded & symmetric center weighting)
@@ -97,6 +108,6 @@ assert.ok(chatInput.includes("onOpenLiveTalk={() => onOpenLiveTalk?.()}"), "Live
 assert.ok(hook.includes("SpeechRecognition") && hook.includes("webkitSpeechRecognition"), "Hook must use Web Speech API.");
 assert.ok(hook.includes("interimResults = true") && hook.includes("continuous = true"), "Hook must stream live interim results.");
 assert.ok(!/Gemini|GEMINI_|OpenRouter|Groq|Cerebras/i.test(dictationBar + hook), "Voice dictation files must not expose provider names.");
-assert.ok(dictationBar.includes("onCancel") && dictationBar.includes("onDone") && !dictationBar.includes("onToggleLang"), "Dictation bar must include cancel and done without a manual language toggle.");
+assert.ok(dictationBar.includes("onCancel") && dictationBar.includes("onDone") && dictationBar.includes("onSelectLang"), "Dictation bar must include cancel and done with the language picker.");
 
-console.log("Speech dictation checks passed: EN/SI detection, safe merging, timer, errors, symmetric waves, and composer wiring.");
+console.log("Speech dictation checks passed: language list, detection, safe merging, timer, errors, symmetric waves, and composer wiring.");

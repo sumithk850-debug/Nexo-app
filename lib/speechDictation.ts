@@ -1,4 +1,8 @@
-export type SpeechDictationLang = "en-US" | "si-LK";
+import { findDictationLanguage, matchDictationLanguage } from "./dictationLanguages";
+import { getDictationText, type DictationText } from "./dictationText";
+
+/** BCP-47 code of the chosen dictation language. */
+export type SpeechDictationLang = string;
 
 export type SpeechDictationStatus = "idle" | "starting" | "listening" | "error";
 
@@ -9,6 +13,7 @@ export type SpeechDictationErrorKind =
   | "audio-capture"
   | "network"
   | "aborted"
+  | "language-not-supported"
   | "unknown";
 
 export const DICTATION_WAVE_BAR_COUNT_DESKTOP = 28;
@@ -17,29 +22,20 @@ export const DICTATION_WAVE_MAX_HEIGHT = 28;
 
 const SINHALA_CHAR_RE = /[\u0D80-\u0DFF]/;
 
+/** The saved choice wins, then Sinhala text already in the draft, then the phone's language. */
 export function detectDefaultDictationLang(
   navigatorLang?: string,
-  existingText?: string
+  existingText?: string,
+  savedLang?: string | null
 ): SpeechDictationLang {
-  if (existingText && SINHALA_CHAR_RE.test(existingText)) {
-    return "si-LK";
-  }
-  if (navigatorLang && navigatorLang.toLowerCase().startsWith("si")) {
-    return "si-LK";
-  }
-  return "en-US";
-}
-
-export function getNextDictationLang(current: SpeechDictationLang): SpeechDictationLang {
-  return current === "si-LK" ? "en-US" : "si-LK";
+  const saved = findDictationLanguage(savedLang);
+  if (saved) return saved;
+  if (existingText && SINHALA_CHAR_RE.test(existingText)) return "si-LK";
+  return matchDictationLanguage(navigatorLang) ?? "en-US";
 }
 
 export function getDictationLangShortLabel(lang: SpeechDictationLang): string {
-  return lang === "si-LK" ? "සිං" : "EN";
-}
-
-export function getDictationLangName(lang: SpeechDictationLang): string {
-  return lang === "si-LK" ? "Sinhala" : "English";
+  return lang === "si-LK" ? "සිං" : lang.split("-")[0].toUpperCase();
 }
 
 export function joinTranscriptChunks(chunks: string[]): string {
@@ -92,6 +88,8 @@ export function mapSpeechErrorKind(errorCode?: string): SpeechDictationErrorKind
       return "aborted";
     case "unsupported":
       return "unsupported";
+    case "language-not-supported":
+      return "language-not-supported";
     default:
       return "unknown";
   }
@@ -101,45 +99,19 @@ export function isRecoverableSpeechError(kind: SpeechDictationErrorKind): boolea
   return kind === "no-speech" || kind === "network" || kind === "audio-capture" || kind === "unknown";
 }
 
-export function getSpeechErrorMessage(
-  kind: SpeechDictationErrorKind,
-  lang: SpeechDictationLang
-): string {
-  if (lang === "si-LK") {
-    switch (kind) {
-      case "unsupported":
-        return "මෙම බ්‍රවුසරය Speech-to-Text සඳහා සහය නොදක්වයි. Chrome, Edge හෝ Safari භාවිත කරන්න.";
-      case "not-allowed":
-        return "මයික්‍රොෆෝන් අවසරය ලබා දී නැත. බ්‍රවුසර් සැකසුම් වලින් මයික් අවසරය ලබා දී නැවත උත්සාහ කරන්න.";
-      case "audio-capture":
-        return "මයික්‍රොෆෝනය හඳුනාගත නොහැක. එය සම්බන්ධ කර ඇත්දැයි පරීක්ෂා කරන්න.";
-      case "network":
-        return "කථන හඳුනාගැනීමේ සේවාවට සම්බන්ධ වීමට නොහැකි විය. අන්තර්ජාල සම්බන්ධතාවය පරීක්ෂා කරන්න.";
-      case "no-speech":
-        return "කථනයක් හඳුනා නොගැණිනි. නැවත උත්සාහ කර පැහැදිලිව කතා කරන්න.";
-      case "aborted":
-        return "හඬ පටිගත කිරීම නතර විය.";
-      default:
-        return "හඬ හඳුනාගැනීමේ ගැටලුවක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.";
-    }
-  }
+const ERROR_TEXT_KEY: Record<SpeechDictationErrorKind, keyof DictationText> = {
+  unsupported: "unsupported",
+  "not-allowed": "notAllowed",
+  "audio-capture": "noMic",
+  network: "network",
+  "no-speech": "noSpeech",
+  aborted: "aborted",
+  "language-not-supported": "language",
+  unknown: "unknown",
+};
 
-  switch (kind) {
-    case "unsupported":
-      return "Speech-to-text isn't supported in this browser. Try Chrome, Edge, or Safari.";
-    case "not-allowed":
-      return "Microphone permission was blocked. Allow microphone access in your browser settings and try again.";
-    case "audio-capture":
-      return "No microphone was detected. Check your audio input device and retry.";
-    case "network":
-      return "Couldn't reach the speech recognition service. Check your connection and retry.";
-    case "no-speech":
-      return "Didn't catch any speech. Tap retry and speak closer to your microphone.";
-    case "aborted":
-      return "Voice dictation was interrupted.";
-    default:
-      return "Something went wrong with voice dictation. Please try again.";
-  }
+export function getSpeechErrorMessage(kind: SpeechDictationErrorKind, lang: SpeechDictationLang): string {
+  return getDictationText(lang)[ERROR_TEXT_KEY[kind]];
 }
 
 export function getDictationStatusText(
@@ -147,12 +119,9 @@ export function getDictationStatusText(
   lang: SpeechDictationLang,
   hasTranscript: boolean
 ): string {
-  if (lang === "si-LK") {
-    if (status === "starting") return "මයික් සූදානම් වෙමින්…";
-    return hasTranscript ? "සවන් දෙමින්…" : "සවන් දෙමින්… දැන් කතා කරන්න";
-  }
-  if (status === "starting") return "Starting microphone…";
-  return hasTranscript ? "Listening…" : "Listening… speak now";
+  const text = getDictationText(lang);
+  if (status === "starting") return text.starting;
+  return hasTranscript ? text.listening : text.speakNow;
 }
 
 /**

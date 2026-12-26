@@ -7,7 +7,6 @@ import {
   computeFallbackWaveLevels,
   computeWaveBarHeights,
   detectDefaultDictationLang,
-  getNextDictationLang,
   joinTranscriptChunks,
   mapSpeechErrorKind,
   mergeDictationTranscript,
@@ -97,8 +96,18 @@ export interface SpeechDictationController {
   stop: () => string;
   cancel: () => void;
   retry: () => void;
-  toggleLang: () => void;
+  selectLang: (lang: SpeechDictationLang) => void;
   dismissError: () => void;
+}
+
+const SAVED_LANG_KEY = "kyvorix:dictationLang";
+
+function readSavedLang(): string | null {
+  try {
+    return window.localStorage.getItem(SAVED_LANG_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function useSpeechDictation({
@@ -473,7 +482,8 @@ export function useSpeechDictation({
 
       const defaultLang = detectDefaultDictationLang(
         typeof navigator !== "undefined" ? navigator.language : undefined,
-        initialDraft
+        initialDraft,
+        readSavedLang()
       );
       langRef.current = defaultLang;
       setLang(defaultLang);
@@ -617,8 +627,13 @@ export function useSpeechDictation({
     onTranscriptChangeRef.current(nextValue);
   }, [clearRestartTimeout, detachAndStopRecognition, stopTimer, stopWaveLoop]);
 
-  const toggleLang = useCallback(() => {
-    const nextLang = getNextDictationLang(langRef.current);
+  const selectLang = useCallback((nextLang: SpeechDictationLang) => {
+    try {
+      window.localStorage.setItem(SAVED_LANG_KEY, nextLang);
+    } catch {
+      // Storage can be unavailable; the choice still applies to this recording.
+    }
+    if (nextLang === langRef.current && shouldRunRef.current) return;
     langRef.current = nextLang;
     setLang(nextLang);
 
@@ -633,7 +648,12 @@ export function useSpeechDictation({
     sessionInterimRef.current = "";
     emitCombinedTranscript(captured, "");
 
-    if (!shouldRunRef.current) return;
+    // After an error, picking another language starts listening again.
+    if (!shouldRunRef.current) {
+      setErrorKind(null);
+      shouldRunRef.current = true;
+      startTimer(sessionIdRef.current + 1);
+    }
 
     clearRestartTimeout();
     const nextSessionId = sessionIdRef.current + 1;
@@ -643,7 +663,7 @@ export function useSpeechDictation({
     setStatus("starting");
     startWaveLoop(nextSessionId);
     launchRecognition(nextSessionId, nextLang);
-  }, [clearRestartTimeout, emitCombinedTranscript, launchRecognition, startWaveLoop]);
+  }, [clearRestartTimeout, emitCombinedTranscript, launchRecognition, startTimer, startWaveLoop]);
 
   useEffect(() => {
     return () => {
@@ -670,7 +690,7 @@ export function useSpeechDictation({
     stop,
     cancel,
     retry,
-    toggleLang,
+    selectLang,
     dismissError,
   };
 }
