@@ -29,6 +29,7 @@ for (const toolName of Object.keys(TOOL_CATALOG)) {
 // 2. Confidentiality & secret hygiene checks.
 for (const forbidden of [
   /hydrogen/i,
+  /helium/i,
   /gemini-4/i,
   /gemini-3\.8/i,
   /gemini-3\.1/i,

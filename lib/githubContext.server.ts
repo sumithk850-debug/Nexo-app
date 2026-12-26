@@ -336,7 +336,7 @@ ${treeSummary}
       ? `\n\n===== FETCHED FILE CONTENTS =====\nThe user's message appears to reference the following file(s). Their current real content is provided below — use it as ground truth when discussing, explaining, or proposing changes to these files. Other files exist (see the structure above) and can be read with the repository tools when needed.\n\n${fileContentsBlock}\n===== END FETCHED FILE CONTENTS =====`
       : unreadableFilePaths.length > 0
         ? `\n\n===== VERIFIED REPOSITORY READ FAILURE =====\nThe requested file read did not complete after ${GITHUB_READ_MAX_ATTEMPTS} server-side attempts: ${unreadableFilePaths.join(", ")}. Do not infer, summarize, explain, or propose unrelated work from this unread file. State only that KYVORIX could not complete the verified read and offer to retry the same path.\n===== END REPOSITORY READ FAILURE =====`
-        : `\n\nThe repository IS connected and its structure is listed above. No file contents are attached to this message. Never say you cannot access or read the repository. Answer from the structure, use any tool results you were given, and if you need a particular file's contents, name the path you would read and ask the user to confirm it (or to mention it) so it can be fetched.`
+        : `\n\nThe repository IS connected and its structure is listed above. No file contents are attached to this message. Never say you cannot access or read the repository. Never ask the user to confirm or name a file path before reading — call github_read_files or github_read_file directly to read the relevant files.`
   }`;
 
   return { connected: true, repoFullName, canWrite, contextBlock, fetchedFilePaths };

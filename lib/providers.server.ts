@@ -314,7 +314,7 @@ export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConf
 // Internal Craft V5 engine route. The model id is server-only: it must never be shown in the UI, prompts or
 // responses. If the primary is unavailable (for example the key has no access to it) the chain continues with
 // Gemini 3.8 Flash, then Groq, then the OpenRouter free models.
-const CRAFT_V5_ENGINE_MODEL = "gemini-4-hydrogen";
+const CRAFT_V5_ENGINE_MODEL = "gemini-helium";
 export const CRAFT_V5_PROVIDER_CONFIG: ProviderConfig = {
   provider: "gemini",
   model: CRAFT_V5_ENGINE_MODEL,

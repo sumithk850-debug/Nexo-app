@@ -86,6 +86,13 @@ export interface DiffHunk {
 //   [DELETING FILE] src/old_utils.js
 const ACTION_MARKER = /\[(READING|CREATING|EDITING|DELETING)\s+FILE\]\s*([^\n]+)/gi;
 
+function isValidReadPath(raw: string): boolean {
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned.length > 260) return false;
+  if (/[()<>\s]/.test(cleaned)) return false;
+  return /^[A-Za-z0-9._/-]+$/.test(cleaned) && (cleaned.includes("/") || cleaned.includes("."));
+}
+
 function detectLanguageFromPath(path: string): string {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   const map: Record<string, string> = {
@@ -247,6 +254,7 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
     const [, actionWord, rawPath] = match;
     const filePath = rawPath.trim();
     const type = actionWord.toLowerCase() as FileActionType;
+    if (type === "reading" && !isValidReadPath(filePath)) continue;
 
     const existing = fileActions.find((f) => f.filePath === filePath);
     if (existing) {
@@ -547,6 +555,7 @@ export function parseCraftSegments(text: string): CraftSegment[] {
       const type = match[6].toLowerCase() as FileActionType;
       const filePath = (match[7] ?? "").trim();
       if (!filePath) continue;
+      if (type === "reading" && !isValidReadPath(filePath)) continue;
       const key = `${type}:${filePath}`;
       if (seenMarkers.has(key)) continue;
       seenMarkers.add(key);

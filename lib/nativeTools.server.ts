@@ -539,7 +539,9 @@ async function githubReadFiles(userId: string, rawPaths: unknown, signal?: Abort
     }
   }
   const readCount = files.filter((file) => file.content !== undefined).length;
-  const incomplete = files.filter((file) => file.skipped || file.hasMore).map((file) => file.path);
+  const skippedPaths = files.filter((file) => file.skipped).map((file) => file.path);
+  const partialFiles = files.filter((file) => file.hasMore && typeof file.nextOffset === "number").map((file) => ({ path: file.path, nextOffset: file.nextOffset! }));
+  const incomplete = [...skippedPaths, ...partialFiles.map((file) => file.path)];
   return {
     ok: readCount > 0,
     ...(readCount === 0 ? { error: "None of the requested files could be read." } : {}),
@@ -548,7 +550,9 @@ async function githubReadFiles(userId: string, rawPaths: unknown, signal?: Abort
     read: readCount,
     files,
     ...(requested.length > paths.length ? { ignoredExtraPaths: requested.length - paths.length } : {}),
-    ...(incomplete.length ? { incompletePaths: incomplete, note: "Some files were cut or skipped to fit the size budget: call github_read_files again with incompletePaths (or github_read_file with nextOffset) to read the rest." } : {}),
+    ...(skippedPaths.length ? { skippedPaths } : {}),
+    ...(partialFiles.length ? { partialFiles } : {}),
+    ...(incomplete.length ? { incompletePaths: incomplete, note: "Do not re-call github_read_files on partialFiles (it always reads from offset 0). Call github_read_files with skippedPaths, and call github_read_file with offset=nextOffset for each entry in partialFiles." } : {}),
   };
 }
 async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unknown, signal?: AbortSignal, rawRepository?: unknown, ephemeralToken?: string) {
@@ -1203,7 +1207,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     for (let round = 0; round < (currentPlan().length ? TASK_PLAN_MAX_ROUNDS : developmentTaskWaiting ? Math.max(baseMaxRounds, 8) : baseMaxRounds) + loadRounds + continuationRounds; round++) {
       // Once the runner acknowledges a queue, the only legal next operation is a status read.
       // This prevents a queue receipt from becoming a premature success/failure answer.
-      const forced = (executed.length === 0 && (forceFirstTool || markerRetryPending)) || developmentTaskWaiting;
+      const forced = (executed.length === 0 && forceFirstTool) || markerRetryPending || developmentTaskWaiting;
       markerRetryPending = false;
       // Out of time for another model round: answer from what was already verified.
       if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
@@ -1305,7 +1309,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         const typed = useGemini
           ? (payload?.candidates?.[0]?.content?.parts ?? []).map((part: any) => part?.text ?? "").join("")
           : String(payload?.choices?.[0]?.message?.content ?? "");
-        if (!markerRetried && typed.includes("[READING FILE]")) {
+        const wroteReadMarker = /\[\s*reading\s+file\s*\]/i.test(typed);
+        if (!markerRetried && wroteReadMarker) {
           markerRetried = true;
           markerRetryPending = true;
           const retry = "You wrote a read marker as text, so nothing was read. Call the file reading tool now for those files.";

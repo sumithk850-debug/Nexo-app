@@ -246,7 +246,9 @@ function toSpeakableText(content: string) {
 
 /** Each of these lines is already shown as its own failed-read card, so it is not repeated as prose. */
 function stripUnverifiedReadLines(content: string): string {
-  return content.replace(/^Repository read not verified for [^\n]*No file findings are shown for it\.[ \t]*$/gim, "");
+  return content
+    .replace(/^Repository read not verified for [^\n]*No file findings are shown for it\.[ \t]*$/gim, "")
+    .replace(/^\[\s*reading\s+file\s*\][ \t]*[^\n]*$/gim, "");
 }
 
 export function MessageBubble({

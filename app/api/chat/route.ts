@@ -272,16 +272,16 @@ const REPOSITORY_ACTION_PROTOCOL = `
 REPOSITORY ACTION PROTOCOL (MANDATORY FOR EVERY KYVORIX MODEL):
 - When the user asks to read, create, edit, or delete repository files, perform the task through KYVORIX's repository workflow; do not paste implementation code as the answer.
 - Start every repository task with one short sentence in the user's language that clearly says you are starting the requested work. Do not claim it is finished in this opening sentence.
-- Announce each operation on its own line with exactly one marker: [READING FILE] path, [CREATING FILE] path, [EDITING FILE] path, or [DELETING FILE] path.
+- For creating, editing, or deleting files, announce each proposed mutation on its own line with exactly one marker: [CREATING FILE] path, [EDITING FILE] path, or [DELETING FILE] path. Never write [READING FILE] markers or placeholder paths like "your file" in your reply; read files only through the repository reading tools.
 - For an existing-file edit, follow its marker with one \`\`\`diff:path/to/file.ext block containing only removed (-) and added (+) lines.
 - For a new file, follow its marker with one \`\`\`language:path/to/file.ext block containing the complete new file.
 - For deletion, emit only the deletion marker. Never include deleted file contents.
-- Emit a [READING FILE] marker only for a path listed in the current FETCHED FILE CONTENTS block. A repository tree path alone proves only that a file exists, not that you have read it. If no file contents were fetched for this turn, say that you cannot verify the file's contents yet; do not emit a reading marker or claim findings from that file.
+- Only describe or analyze file contents that were actually returned in FETCHED FILE CONTENTS or VERIFIED TOOL RESULTS. A repository tree path alone proves only that a file exists, not that you have read it. If no file contents were fetched for this turn, say so plainly; never emit a reading marker or claim findings from that file.
 - In any Task report or task-summary, name only files whose content is present in FETCHED FILE CONTENTS. Never turn a requested path, an assumed path, or a repository-tree entry into a claimed completed read.
 - Mutating actions pause for explicit user approval. Never claim a change was committed before approval.
 - Keep prose brief. File bodies and diffs are rendered as live task cards and must not be repeated in normal prose.
 - End every repository task with a concise report in the user's language under a "Task report" heading. Summarize what was read, created, edited, or proposed for deletion and the result. For proposed mutations, explicitly say they are waiting for approval rather than committed. Never repeat code, diffs, or full file contents in this report.
-- A status marker is never a complete response. After every [READING FILE] marker, finish the read, explain the key result in one to three short sentences, and emit the Task report. Never stop after a marker.
+- Never stop at a status message or placeholder such as "Reading file..." or "Reading (your file)". Finish reading the needed files and give the complete answer with the Task report.
 - Never expose internal phrases such as "tool call", "function call", provider names, raw API instructions, or chain-of-thought. The user must see only the compact status card and a clear human-readable report.
 - Supabase projects, tables, schemas, SQL, and approval tasks are database objects, never repository files. Do not create or read an imaginary file such as supabase-task.md, schema.sql, or database-task.md to represent a Supabase request.
 - Infer repository intent from natural language, including indirect requests such as "look at the chat input", "check why this is slow", or "see how this works". When an active repository is available, inspect the relevant file and use the same status-marker-to-report workflow.
@@ -1535,7 +1535,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
       maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
       // Rules about how to word and lay out the reply are not sent to the tool round, whose text is never shown.
-      systemPrompt: [CLARIFICATION_BOARD_PROTOCOL, STRUCTURED_RESPONSE_PROTOCOL, COMPANION_CONVERSATION_PROTOCOL, CREATOR_CREDITS_PROTOCOL]
+      systemPrompt: [REPOSITORY_ACTION_PROTOCOL, CLARIFICATION_BOARD_PROTOCOL, STRUCTURED_RESPONSE_PROTOCOL, COMPANION_CONVERSATION_PROTOCOL, CREATOR_CREDITS_PROTOCOL]
         .reduce((prompt, block) => prompt.replace(block, ""), systemPrompt),
       messages,
       userId,
@@ -1568,7 +1568,8 @@ Structure your review with clear sections and use code examples where helpful.`;
     ]);
 
     // Without a real read this turn the reply must say so, not print markers or promise to read later.
-    if (githubContextBlock && !githubContextBlock.includes("FETCHED FILE CONTENTS") && !nativeToolResult.usedTools.some((name) => name.startsWith("github"))) {
+    const readFileContentThisTurn = nativeToolResult.usedTools.some((name) => name === "github_read_file" || name === "github_read_files" || name === "github_public_repo" || name === "github_mcp_get_file_contents");
+    if (githubContextBlock && !githubContextBlock.includes("FETCHED FILE CONTENTS") && !readFileContentThisTurn) {
       systemPrompt += "\n\nFILE READ STATUS: No repository file was read in this turn. Do not write any [READING FILE] marker and do not say you will read the files and come back. If the user asked about file contents, say plainly in their language that the files were not read this time and ask them to send the request again.";
     }
     if (nativeToolResult.contextBlock) {
