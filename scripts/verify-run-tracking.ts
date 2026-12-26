@@ -11,6 +11,7 @@ const open = withRunFollowUp([], queued);
 assert.equal(open.length, 1);
 assert.equal(open[0].status, "in_progress");
 assert.equal(withRunFollowUp(open, queued).length, 1);
+assert.equal(withRunFollowUp([], [run("running")]).length, 0, "a status question does not keep the task open");
 
 const failed = [...queued, run("failed", undefined, { failedStep: { name: "build" } })];
 assert.equal(hasFailedRun(failed), true);

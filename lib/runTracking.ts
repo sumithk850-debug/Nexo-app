@@ -31,12 +31,14 @@ export function hasFailedRun(executed: ReadonlyArray<ExecutedRun>): boolean {
 /** Keeps a checklist item open while a run is still going, so the next request comes back for its result. */
 export function withRunFollowUp(plan: readonly TaskPlanItem[], executed: ReadonlyArray<ExecutedRun>): TaskPlanItem[] {
   const items = plan.map((item) => ({ ...item }));
+  // Only a run started here is waited for. Asking about an older run is answered with its current state.
+  const started = new Set(runStates(executed.filter((item) => item.name === "kyvorix_run_development_tasks")).map((run) => run.jobId));
   for (const run of runStates(executed)) {
     const title = FOLLOW_UP + run.jobId + " and report the result";
     const existing = items.find((item) => item.title === title);
     if (run.finished) {
       if (existing) existing.status = "done";
-    } else if (!existing) {
+    } else if (!existing && started.has(run.jobId)) {
       items.push({ title, status: "in_progress" });
     }
   }
