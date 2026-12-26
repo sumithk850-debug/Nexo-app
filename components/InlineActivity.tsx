@@ -104,6 +104,8 @@ export function InlineActivity({
   if (outcome === "completed" && unfinishedPlanItems(plan).length > 0) outcome = "stopped";
   else if (outcome === "completed" && plan.some((item) => item.status === "skipped")) outcome = "issues";
   const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
+  // The assistant's latest progress sentence stays visible while it works, even with the details closed.
+  const said = streaming ? [...rows].reverse().find((row) => row.kind === "note") : undefined;
   // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
   const open = override ?? outcome === "issues";
   const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
@@ -172,6 +174,10 @@ export function InlineActivity({
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-cyan">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
+
+      {said && !open && (
+        <p className="mt-1 break-words pl-7 text-sm leading-5 text-ink-muted" data-progress-line="true">{said.title}</p>
+      )}
 
       {plan.length > 0 && (streaming || open) && (
         <ul className="mt-2 space-y-1.5 pl-7" data-task-plan={plan.length}>

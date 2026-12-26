@@ -178,6 +178,21 @@ export function fileReadBudget(provider: string, capabilityChars: number): numbe
   return capabilityChars;
 }
 
+/** One short timeline line saying how much of the file(s) a read delivered; null for any other result. */
+export function readProgressLine(name: string, result: unknown): string | null {
+  if (!isRecord(result) || result.ok === false) return null;
+  const files = fileCoverage([{ name, result }]);
+  if (!files.length) return null;
+  if (name === "github_read_file") {
+    const { startLine, endLine, totalLines } = result;
+    return result.truncated === true ? null : "Read lines " + String(startLine) + "-" + String(endLine) + " of " + String(totalLines) + ".";
+  }
+  const full = files.filter((file) => file.complete).length;
+  const partly = files.filter((file) => !file.complete && file.read.length).length;
+  const unread = files.length - full - partly;
+  return "Read " + full + " of " + files.length + " files fully" + (partly ? ", " + partly + " partly" : "") + (unread ? ", " + unread + " not yet" : "") + ".";
+}
+
 export function partialReadReminder(files: FileCoverage[]): string {
   return "These files are only partly read:\n" + files.slice(0, 8).map((file) => "- " + file.path + " (continue with github_read_file offset " + file.nextOffset + ")").join("\n")
     + "\nIf the request needs the whole file, call the read tool now. If the part already read is enough, reply without calling a tool.";

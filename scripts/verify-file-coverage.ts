@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { coverageNotice, fileCoverage, fileReadBudget, fitReadResults, partiallyReadFiles, sliceByLines, totalLineCount, type ExecutedRead } from "../lib/fileCoverage";
+import { coverageNotice, fileCoverage, fileReadBudget, fitReadResults, partiallyReadFiles, readProgressLine, sliceByLines, totalLineCount, type ExecutedRead } from "../lib/fileCoverage";
 
 const text = Array.from({ length: 500 }, (_, i) => `const line${i + 1} = "value\t${i + 1}";`).join("\n") + "\n";
 assert.equal(totalLineCount(text), 500);
@@ -62,5 +62,10 @@ assert.equal(fitReadResults(executed, 1_000_000)[0], executed[0]);
 assert.equal(fileReadBudget("groq", 14_000), 14_000);
 assert.equal(fileReadBudget("gemini", 14_000), 48_000);
 assert.equal(coverageNotice([{ name: "web_fetch_url", result: { content: "x" } }]), "");
+
+assert.match(readProgressLine("github_read_file", executed[0].result)!, /^Read lines 1-\d+ of 500\.$/);
+assert.equal(readProgressLine("github_read_files", batch[0].result), "Read 1 of 3 files fully, 2 not yet.");
+assert.equal(readProgressLine("web_fetch_url", { content: "x" }), null);
+assert.equal(readProgressLine("github_read_file", { ok: false, error: "x" }), null);
 
 console.log("file coverage tests passed");
