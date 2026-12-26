@@ -47,11 +47,12 @@ import "prismjs/components/prism-sql";
 import "prismjs/components/prism-xml-doc";
 import "prismjs/components/prism-toml";
 import "prismjs/components/prism-ini";
-import { Copy, Check, RotateCw, ThumbsUp, ThumbsDown, Pencil, CheckCheck, X, Loader2, Square, Play, Volume2, MoreHorizontal, ExternalLink, WrapText } from "lucide-react";
+import { Copy, Check, RotateCw, ThumbsUp, ThumbsDown, Pencil, CheckCheck, X, Loader2, Square, Play, Volume2, MoreHorizontal, ExternalLink, WrapText, FileText, Download } from "lucide-react";
 import { SmartReplySuggestions } from "./SmartReplySuggestions";
 import { ClarificationCard } from "./ClarificationCard";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { WikipediaSourcesDrawer } from "./WikipediaSourcesDrawer";
+import { codeFileName, isFileCard } from "@/lib/codeCard";
 import { ArtifactCard } from "./ArtifactCard";
 import { PresentationArtifactCard } from "./PresentationArtifactCard";
 
@@ -60,11 +61,14 @@ import { PresentationArtifactCard } from "./PresentationArtifactCard";
  */
 function CodeBlock({
   className,
+  meta,
   children,
 }: {
   className?: string;
+  meta?: string;
   children?: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   const code = String(children ?? "").replace(/\n$/, "");
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
@@ -74,24 +78,63 @@ function CodeBlock({
     .toLowerCase();
   const lineCount = code ? code.split("\n").length : 0;
   const grammar = lang && Prism.languages[lang] ? Prism.languages[lang] : Prism.languages.plaintext;
-  const highlighted = Prism.highlight(code, grammar, lang || "plaintext");
+  const asFile = isFileCard(lineCount);
+  const fileName = asFile ? codeFileName(code, lang, meta) : "";
+  // A closed card is not highlighted: cheaper while a long file is still streaming.
+  const highlighted = asFile && !open ? "" : Prism.highlight(code, grammar, lang || "plaintext");
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([code + "\n"], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName.split("/").pop() || "code.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
     <div className="group/code my-2.5 overflow-hidden rounded-xl border border-edge/85 bg-void/80 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
       <div className="flex items-center justify-between gap-2 border-b border-edge/70 bg-panel-raised/90 px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-cyan/80" aria-hidden="true" />
-          <span className="truncate font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            {lang || "code"}
-          </span>
-          {lineCount > 1 && (
-            <span className="hidden text-[10px] tabular-nums text-ink-faint sm:inline">
-              · {lineCount} lines
-            </span>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {asFile ? (
           <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+          >
+            <FileText className="h-4 w-4 shrink-0 text-cyan" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block truncate font-mono text-[12px] text-ink">{fileName}</span>
+              <span className="block text-[10px] tabular-nums text-ink-faint">{lineCount} lines · {open ? "Hide" : "View"}</span>
+            </span>
+          </button>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-cyan/80" aria-hidden="true" />
+            <span className="truncate font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+              {lang || "code"}
+            </span>
+            {lineCount > 1 && (
+              <span className="hidden text-[10px] tabular-nums text-ink-faint sm:inline">
+                · {lineCount} lines
+              </span>
+            )}
+          </div>
+        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {asFile && (
+            <button
+              type="button"
+              onClick={download}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-ink-faint transition hover:bg-void hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+              aria-label={"Download " + fileName}
+              title="Download"
+            >
+              <Download className="h-3 w-3" />
+            </button>
+          )}
+          {(!asFile || open) && <button
             type="button"
             onClick={() => setWrap((prev) => !prev)}
             aria-pressed={wrap}
@@ -103,7 +146,7 @@ function CodeBlock({
           >
             <WrapText className="h-3 w-3" />
             <span className="hidden sm:inline">Wrap</span>
-          </button>
+          </button>}
           <button
             key={copied ? "copied" : "copy"}
             type="button"
@@ -131,9 +174,11 @@ function CodeBlock({
           </button>
         </div>
       </div>
-      <pre className={`m-0 p-3.5 text-[13px] leading-relaxed ${wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto"}`}>
-        <code dangerouslySetInnerHTML={{ __html: highlighted }} className="!bg-transparent !p-0 text-ink" />
-      </pre>
+      {(!asFile || open) && (
+        <pre className={`m-0 p-3.5 text-[13px] leading-relaxed ${asFile ? "max-h-96 overflow-y-auto" : ""} ${wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto"}`}>
+          <code dangerouslySetInnerHTML={{ __html: highlighted }} className="!bg-transparent !p-0 text-ink" />
+        </pre>
+      )}
     </div>
   );
 }
@@ -141,9 +186,9 @@ function CodeBlock({
 const markdownComponents = {
   pre(props: { children?: React.ReactNode; className?: string }) {
     const child = props.children;
-    const codeNode = child as React.ReactElement<{ className?: string; children?: React.ReactNode }> | undefined;
+    const codeNode = child as React.ReactElement<{ className?: string; children?: React.ReactNode; node?: { data?: { meta?: string } } }> | undefined;
     return (
-      <CodeBlock className={codeNode?.props?.className}>{codeNode?.props?.children}</CodeBlock>
+      <CodeBlock className={codeNode?.props?.className} meta={codeNode?.props?.node?.data?.meta}>{codeNode?.props?.children}</CodeBlock>
     );
   },
   table({ children }: { children?: React.ReactNode }) {
