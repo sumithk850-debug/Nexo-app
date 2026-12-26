@@ -83,7 +83,7 @@ export function isPrivateHost(hostname: string): boolean {
  * that was validated. This closes the DNS-rebinding gap between a preflight
  * DNS lookup and the later HTTP connection. Every redirect is resolved again.
  */
-async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Response> {
+export async function fetchPublicPinned(raw: string, signal: AbortSignal): Promise<Response> {
   const parsed = new URL(raw);
   const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
   const addresses = await lookup(hostname, { all: true, verbatim: true });

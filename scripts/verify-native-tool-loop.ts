@@ -32,6 +32,7 @@ const stubs: Record<string, unknown> = {
   "@/lib/urlReader.server": { readPublicPage: async () => ({ ok: false }) },
   "@/lib/githubPublic.server": { githubPublicRepo: async () => ({}), githubSearchRepositories: async () => ({}) },
   "@/lib/tavily.server": { searchAndReadWithTavily: async () => ({}) },
+  "@/lib/imageCheck.server": { checkImages: async (_s: string, images: unknown[]) => ({ images, checked: 0 }) },
   "@/lib/commandExecution.server": { queueCommandExecutionForUser: async () => ({ job: { id: "11111111-1111-4111-8111-111111111111", status: "queued" } }), CommandExecutionError: FakeCommandExecutionError },
   "@/lib/commandStatus.server": { queryCommandJobs: async () => ({ data: scenario.run ? { id: JOB, status: scenario.run, tasks: ["build"], progress: scenario.run === "failed" ? [{ name: "build", conclusion: "failure" }] : [], log_tail: "a.ts(1,1): error" } : null, error: null }), refreshCommandJobFromGithub: async (_u: string, job: unknown) => job },
   "@/lib/commandApprovalStore.server": { cancelPendingApprovals: async () => {}, getPendingApproval: async () => null },

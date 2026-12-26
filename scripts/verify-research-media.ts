@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { applyImageVerdicts, parseImageVerdicts } from "../lib/imageVerdicts";
 import { collectMedia, displayUrl, fitResearchResult, hasMedia, isVideoPage } from "../lib/researchMedia";
 
 assert.equal(displayUrl("http://a.com/x.jpg"), null);
@@ -35,3 +36,11 @@ assert.ok(fitted.sources.length >= 3, "sources are shortened before they are dro
 assert.equal(fitted.images.length, 3);
 assert.equal(big.sources[0].pageContent.length, 4_500, "input is not changed");
 console.log("research media tests passed");
+
+const verdicts = parseImageVerdicts('```json\n[{"n":1,"relevant":false,"shows":"a logo"},{"n":2,"relevant":true,"shows":"a red car"},{"n":9,"relevant":false}]\n```', [1, 2]);
+assert.equal(verdicts.size, 2);
+const checked = applyImageVerdicts(media.images, verdicts);
+assert.deepEqual(checked.map((i) => i.url), ["https://a.com/b.jpg", "https://g.com/1.jpg"]);
+assert.equal(checked[0].description, "Seen: a red car");
+assert.equal(applyImageVerdicts(media.images, parseImageVerdicts("nonsense", [1])).length, 3);
+console.log("image verdict tests passed");

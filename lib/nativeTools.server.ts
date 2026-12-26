@@ -87,6 +87,7 @@ import { readPublicPage } from "@/lib/urlReader.server";
 import { githubPublicRepo, githubSearchRepositories } from "@/lib/githubPublic.server";
 import { shouldUseNativeTools } from "@/lib/nativeToolIntent";
 import { searchAndReadWithTavily } from "@/lib/tavily.server";
+import { checkImages } from "@/lib/imageCheck.server";
 import { MEDIA_GUIDE, fitResearchResult, hasMedia } from "@/lib/researchMedia";
 import { echoAssistantToolCalls, isReadableWebPageResult, parseGeminiToolCalls, parseOpenRouterToolCalls } from "@/lib/nativeToolParsing";
 import { coverageNotice, fileReadBudget, fitReadResults, partialReadReminder, partiallyReadFiles, readProgressLine, sliceByLines, type FileChunk } from "@/lib/fileCoverage";
@@ -633,7 +634,8 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       if (!query) throw new Error("A non-empty web research query is required.");
       const found = await searchAndReadWithTavily(query, undefined, { deep: context.deepResearch === true });
       // Room is left for the wrapper fields, so the result is never cut again later.
-      return fitResearchResult(found, (context.maxResultChars ?? MAX_TOOL_RESULT_CHARS) - 500);
+      const images = context.deepResearch ? (await checkImages(query, found.images ?? [], context.signal)).images : found.images;
+      return fitResearchResult({ ...found, images }, (context.maxResultChars ?? MAX_TOOL_RESULT_CHARS) - 500);
     }
     if (name === "wikipedia_search") {
       if (!userId || !(await getWikipediaEnabled(userId))) throw new Error("Wikipedia integration is not enabled for this account.");
