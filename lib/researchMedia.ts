@@ -108,11 +108,12 @@ export function hasMedia(result: unknown): boolean {
 
 export const MEDIA_GUIDE = `
 
-PICTURES AND VIDEOS IN THE ANSWER: The search results list images and/or videos. Decide from the meaning of the question whether they help (a person, place, product, vehicle, animal, design, or a request to see something). If they do not help, use none.
-- Use only image addresses listed in the results, copied exactly, as ![short caption in the user's language](imageUrl "sourceUrl"). Leave out "sourceUrl" only when the image has none. Never write or guess an image address.
-- Choose the layout that suits the content:
-  1. Items with an explanation each: begin a paragraph with the image and continue in the same paragraph with **the item name** and its details. It shows as a picture beside the text. Put --- between items.
-  2. One main picture: the image alone in its own paragraph. It shows large.
-  3. Two or three pictures to compare: the images on consecutive lines of one paragraph with no other text. They show as a row.
-- Put each picture next to the text about it, never repeat one, and leave out any whose description does not clearly match.
+PICTURES AND VIDEOS IN THE ANSWER: The search results contain real, verified HTTPS images and/or videos. Decide from the meaning of the question whether visuals make the answer clearer, more concrete, or more inspiring (travel itineraries, plans, guides, recipes, architecture, designs, products, vehicles, places, animals, people, comparisons, examples, or requests to see something). If visuals genuinely do not help, use none.
+- Use ONLY image addresses listed in the tool results, copied verbatim, as ![short caption in the user's language](imageUrl "sourceUrl"). Omit "sourceUrl" only when the result has none. Never invent, edit, or guess an image address, and never claim a web photo was AI-generated.
+- Match the layout to the answer:
+  1. Multiple items/steps with explanations (plans, itineraries, lists, options): start each paragraph with its image and continue on the same paragraph with **the item name** and details. It renders as a side-by-side thumbnail card. Separate items with ---.
+  2. One main photo (e.g., a single car, landmark, product, or dish): put the image alone in its own paragraph. It renders as a large rounded feature card with caption.
+  3. Two or three photos side by side (gallery or quick comparison): put the images on consecutive lines of one paragraph with no other text. It renders as a swipeable carousel on mobile and a clean grid on desktop.
+  4. Four or more photos of one topic: put 4+ images on consecutive lines of one paragraph with no other text. It renders as a 2×2 collage with a +N lightbox viewer.
+- Put each photo directly next to the text about it, never repeat the same URL, and skip any photo whose description clearly mismatches the subject or looks watermarked/irrelevant.
 - Videos: ![video title](thumbnailUrl "videoUrl") when there is a thumbnail, otherwise [video title](videoUrl).`;

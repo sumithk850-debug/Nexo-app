@@ -77,7 +77,61 @@ function extractSameSiteLinks(markdown: string, sourceUrl: string, seen: Set<str
 
 const CACHE_MS = 15 * 60_000;
 const CACHE_MAX = 50;
+const IMAGE_CACHE_MAX = 100;
 const cache = new Map<string, { at: number; result: ResearchResult }>();
+const imageCache = new Map<string, { at: number; result: ImageSearchResult }>();
+
+export interface ImageSearchResult {
+  ok: boolean;
+  query: string;
+  images: ReturnType<typeof collectMedia>["images"];
+  videos: ReturnType<typeof collectMedia>["videos"];
+  note?: string;
+}
+
+/**
+ * Lightweight image-only Tavily search (no webpage extraction). Fast enough to run proactively
+ * alongside explanations, plans, comparisons, and direct requests to see something.
+ */
+export async function searchImagesWithTavily(rawQuery: string, rawCount = 4): Promise<ImageSearchResult> {
+  const fullQuery = rawQuery.trim();
+  if (!fullQuery) throw new Error("A non-empty image search query is required.");
+  if (!isSafeWebResearchQuery(fullQuery)) {
+    throw new Error("This topic is not available through web image search.");
+  }
+  const query = fullQuery.slice(0, 300);
+  const count = Math.min(4, Math.max(1, Number.isFinite(rawCount) ? Math.round(rawCount) : 4));
+  const cacheKey = `${count}:${query.toLowerCase()}`;
+  const hit = imageCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
+
+  const search = await tavilyRequest<TavilyResponse>("/search", {
+    query,
+    search_depth: "basic",
+    topic: "general",
+    max_results: Math.min(6, Math.max(4, count + 2)),
+    include_answer: false,
+    include_raw_content: false,
+    include_images: true,
+    include_image_descriptions: true,
+  });
+
+  const media = collectMedia(search as RawSearch);
+  // Keep up to 6 candidates so the vision relevance/watermark filter has spare picks before trimming to count.
+  const images = media.images.slice(0, Math.min(6, Math.max(count + 2, 4)));
+  const result: ImageSearchResult = {
+    ok: true,
+    query,
+    images,
+    videos: media.videos.slice(0, 2),
+    ...(images.length === 0 ? { note: "Tavily returned no matching public images." } : {}),
+  };
+  if (images.length > 0) {
+    if (imageCache.size >= IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value as string);
+    imageCache.set(cacheKey, { at: Date.now(), result });
+  }
+  return result;
+}
 
 export interface ResearchResult {
   ok: boolean;

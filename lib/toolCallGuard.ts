@@ -106,6 +106,7 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
   kyvorix_capability_guide: r => Array.isArray(r.sections) && r.sections.length > 0,
   web_fetch_url: r => typeof r.url === "string" && typeof r.content === "string" && r.content.trim().length > 0,
   tavily_web_research: r => typeof r.query === "string" && Array.isArray(r.sources),
+  tavily_search_images: r => typeof r.query === "string" && Array.isArray(r.images),
   wikipedia_search: r => Array.isArray(r.results),
   github_read_file: r => typeof r.repository === "string" && typeof r.path === "string" && typeof r.content === "string",
   github_read_files: r => typeof r.repository === "string" && Array.isArray(r.files),

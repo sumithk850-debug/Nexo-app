@@ -57,7 +57,7 @@ export const COMPACT_SKILL_SUMMARY = [
   "- Research & Knowledge: Tavily web research, public URL reader, Wikipedia search (if enabled), Daily News (/news), YouTube search.",
   "- Integrations: GitHub (public repo search/read without auth; OAuth/App connected file read/batch read up to 25 files, MCP tools, dev intelligence, approval-gated commits up to 50 files & repo creation, single-repo <=30d encrypted token panel; legacy personal-token route retired 410); Vercel (OAuth project/deployment list + approval-gated promotion); Supabase (OAuth project/table/schema/redacted row read + approval-gated validated SQL).",
   "- Command Runner: Ephemeral GitHub Actions runner (install/audit/lint/build/test, approval-gated custom commands & git push, screenshot vision) when signed in, GitHub connected, and Settings -> Environment Access is ON.",
-  "- Multimodal & Artifacts: Image generation, attachments (up to 10 files / 6 PDF pages), screenshot vision, downloadable Excel (.xlsx) & PowerPoint (.pptx), Live Voice (Nexo Live, 20 min/day, 60s/turn).",
+  "- Multimodal & Artifacts: Verified web image search (tavily_search_images; AI image generation retired), attachments (up to 10 files / 6 PDF pages), screenshot vision, downloadable Excel (.xlsx) & PowerPoint (.pptx), Live Voice (Nexo Live, 20 min/day, 60s/turn).",
   "- Autonomy & UX: Parallel sub-agents (2-5), durable background missions (/missions), playbooks, watchers, self-heal loops, browser automation & DOM fix (/browser-automation), live progress, continuation (up to 10), checkpoints, clarification cards, chat folders, Context Bridge (EN/SI), push notifications.",
   "- Capability Guide: when you need exact details about what KYVORIX can or cannot do, a step-by-step runbook, or what is connected right now for this user, call the kyvorix_capability_guide tool (sections: full_manifest, runbook_A..runbook_G, live_status, command_runner_status) instead of guessing. You decide when it helps; it is read-only.",
   "- User-Provided Tokens & Safety: A pasted GitHub or Vercel token is removed from the message by the app and held privately for ONE task; you never see it. When present, the matching READ-ONLY tools use it (Vercel: projects and deployments; GitHub: files of one exact owner/repo). A pasted token can never write, deploy, read Vercel logs, or touch Supabase. Never echo, log, save, or commit any token. Never pretend a call ran without verified tool output. Writes need explicit approval through the connected flow. The app adds the revoke reminder itself after the answer.",
@@ -93,7 +93,7 @@ export function formatLiveCapabilitySnapshot(status: LiveCapabilityStatus): stri
       "LIVE CAPABILITY STATUS FOR THIS USER (real-time server snapshot):",
       "- Session: Guest (not signed in).",
       "- Ready now: Low/Medium chat, public web research, public URL reader, public GitHub search/read, Daily News, YouTube search.",
-      "- Requires sign-in: Connected GitHub/Vercel/Supabase integrations, Environment Access / Command Runner, Craft V5 trial, Live Voice, Image generation, Browser Automation, Playbooks/Watchers/Missions, Push notifications.",
+      "- Requires sign-in: Connected GitHub/Vercel/Supabase integrations, Environment Access / Command Runner, Craft V5 trial, Live Voice, Browser Automation, Playbooks/Watchers/Missions, Push notifications.",
       "- Rule: State this plainly when relevant. Never claim a private integration, command, or write action ran.",
     ].join("\n");
   }

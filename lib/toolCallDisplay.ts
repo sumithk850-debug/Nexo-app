@@ -7,6 +7,7 @@ const TOOL_LABELS: Record<string, string> = {
   kyvorix_daily_news: "KYVORIX Daily News",
   web_fetch_url: "Web page",
   tavily_web_research: "Web research · Tavily",
+  tavily_search_images: "Image search · Tavily",
   wikipedia_search: "Wikipedia search",
   github_search_repositories: "GitHub repository search",
   github_public_repo: "GitHub public repository",

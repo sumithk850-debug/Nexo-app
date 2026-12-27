@@ -17,7 +17,7 @@ export async function routeIntentOnClient(userId: string | undefined, text: stri
     });
     if (!response.ok) return { ...DEFAULT_INTENT_DECISION };
     const json = await response.json().catch(() => null);
-    const decision = json && typeof json === "object" ? parseIntentDecision(JSON.stringify({ ...json, image_prompt: (json as { imagePrompt?: unknown }).imagePrompt })) : null;
+    const decision = json && typeof json === "object" ? parseIntentDecision(JSON.stringify(json)) : null;
     return decision ?? { ...DEFAULT_INTENT_DECISION };
   } catch {
     return { ...DEFAULT_INTENT_DECISION };

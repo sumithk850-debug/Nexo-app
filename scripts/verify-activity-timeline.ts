@@ -60,6 +60,7 @@ assert.equal(filterRows(rows, "all").length, rows.length);
 assert.deepEqual(countRows(rows), { total: 5, running: 1, failed: 1, waiting: 0, commands: 1 });
 assert.equal(kindForEvent({ provider: "wikipedia", operation: "wikipedia_search" }), "search");
 assert.equal(kindForEvent({ provider: "research", operation: "tavily_web_research" }), "search");
+assert.equal(kindForEvent({ provider: "research", operation: "tavily_search_images" }), "search");
 assert.ok(isCommandOperation("kyvorix_get_development_task_status") && !isCommandOperation("github_read_files"));
 const waiting = buildActivityRows({ lang: "en", steps: [] }, [event("w", "github", "kyvorix_run_development_tasks", "needs_approval")]);
 assert.equal(waiting[0].status, "waiting");

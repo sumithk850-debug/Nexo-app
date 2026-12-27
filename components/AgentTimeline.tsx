@@ -27,11 +27,6 @@ type AttachmentState = "preparing" | "error" | null;
 type StepState = "active" | "complete" | "waiting" | "error";
 
 type WebResearchProgress = { stage: string; message: string; url?: string; completedPages?: number; totalPages?: number } | null;
-type ImageGenerationProgress = {
-  stage: "understanding" | "translating" | "creating" | "uploading" | "delivering" | "done" | "failed";
-  message: string;
-} | null;
-type ImageGenerationStage = NonNullable<ImageGenerationProgress>["stage"];
 
 type TimelineItem = {
   id: string;
@@ -98,7 +93,6 @@ export function AgentTimeline({
   actionEvents = [],
   researchProgress = null,
   taskSummary = null,
-  imageGeneration = null,
 }: {
   streaming: boolean;
   actions: FileAction[];
@@ -108,10 +102,9 @@ export function AgentTimeline({
   taskSummary?: string | null;
   actionEvents?: ActionEvent[];
   researchProgress?: WebResearchProgress;
-  imageGeneration?: ImageGenerationProgress;
 }) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
-  const hasExecution = Boolean(attachmentState || searching || researchProgress || imageGeneration || actions.length > 0 || actionEvents.length > 0);
+  const hasExecution = Boolean(attachmentState || searching || researchProgress || actions.length > 0 || actionEvents.length > 0);
   if (!hasExecution && !streaming) return null;
 
   const hasVerification = actionEvents.some((event) => event.verification !== "none");
@@ -143,27 +136,6 @@ export function AgentTimeline({
       detail: [researchProgress.url, researchProgress.completedPages !== undefined ? `${researchProgress.completedPages}/${researchProgress.totalPages ?? "?"} pages` : ""].filter(Boolean).join(" · "),
       state: failed ? "error" : done ? "complete" : "active",
       icon: Search,
-    });
-  }
-
-  if (imageGeneration) {
-    const imageLabels: Record<ImageGenerationStage, string> = {
-      understanding: "Understanding image request",
-      translating: "Translating prompt to English",
-      creating: "Creating image with subagent",
-      uploading: "Uploading generated image",
-      delivering: "Delivering the complete image",
-      done: "Image delivered",
-      failed: "Image generation needs attention",
-    };
-    const imageFailed = imageGeneration.stage === "failed";
-    const imageDone = imageGeneration.stage === "done";
-    items.splice(2, 0, {
-      id: "image-generation",
-      label: imageLabels[imageGeneration.stage],
-      detail: imageGeneration.message,
-      state: imageFailed ? "error" : imageDone ? "complete" : "active",
-      icon: imageFailed ? XCircle : Sparkles,
     });
   }
 

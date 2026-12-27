@@ -9,7 +9,7 @@ export const maxDuration = 20;
 const MODES: readonly IntentMode[] = ["chat", "coder", "research", "mission"];
 
 // Model-based routing for one message. The model, not a word list, decides whether the message is an
-// image request, a spreadsheet request, a browser request, or something that needs parallel workers.
+// spreadsheet request, a browser request, a chat request needing tools/web images, or something that needs parallel workers.
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));

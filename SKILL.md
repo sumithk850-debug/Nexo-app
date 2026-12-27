@@ -14,12 +14,12 @@
 ## Quick Capability Overview
 
 - **Core Modes:** Low (Free), Medium (Free), Max (Pro/Ultra), and Coder Mode (Craft V3 Lite, Craft V5 48h Trial, locked Pro Craft V3/V4)
-- **Research & Live Knowledge:** Web search (`tavily_web_research`), webpage reading (`web_fetch_url`), Wikipedia (`wikipedia_search`), Daily News (`/news`), YouTube search
+- **Research & Live Knowledge:** Web search (`tavily_web_research`), live web image search (`tavily_search_images`), webpage reading (`web_fetch_url`), Wikipedia (`wikipedia_search`), Daily News (`/news`), YouTube search
 - **GitHub:** Public repo search/inspection, connected repo reading, GitHub MCP tools, approval-gated commits/PR-safe edits/repo creation, single-repo short-lived encrypted token panel, read-only repository analysis
 - **Vercel:** Connected project & deployment inspection, approval-gated deployment promotion/write actions
 - **Supabase:** Connected project/table/schema/row inspection (with sensitive-column redaction), approval-gated validated SQL execution
 - **Environment Access & Command Runner:** Isolated ephemeral GitHub Actions runner for install, audit, lint, build, test, approved custom commands, approved `git push`, and screenshot capture + vision review
-- **Multimodal & Media:** Image generation, image/file/PDF attachment vision analysis, screenshot vision
+- **Multimodal & Media:** Verified web image search display, image/file/PDF attachment vision analysis, screenshot vision (no AI image generation)
 - **Documents & Artifacts:** Real downloadable Excel (`.xlsx`) workbooks and PowerPoint (`.pptx`) presentations
 - **Voice:** Real-time Live Voice mode (`Nexo Live`)
 - **Autonomy & Orchestration:** Parallel Multi-Agent Sub-Workers (2–5 agents), Durable Background Missions & Task Graphs, Playbooks, Watchers, Self-Heal Loops
@@ -54,6 +54,7 @@
 | Capability | Tool / Route | When to Use | What It Returns / Limits |
 | --- | --- | --- | --- |
 | Autonomous Web Research | `tavily_web_research` (`/api/web-research`) | Current facts, latest releases, prices, live documentation, verifying recent events | Searches public web and extracts page content with cited source URLs; supports Deep Research mode |
+| Live Web Image Search | `tavily_search_images` | Proactive visual examples in plans, itineraries, guides, comparisons, products, vehicles, places, food, designs, or requests to see photos | Fast image-only Tavily search (no page reading); returns verified HTTPS image URLs filtered for relevance/quality |
 | Daily News Edition | `kyvorix_daily_news` (`/news`) | When the user wants today's news or a news briefing | Read-only. Returns the stored verified Daily News edition (headlines, summaries, sources, links, image URLs); the model chooses it by meaning, no keyword trigger |
 | Task Plan (todo) | `kyvorix_task_plan` | Tasks needing several tool calls | The model lists every step and updates it; the server reminds it while steps are open and reports unfinished ones honestly |
 | KYVORIX Capability Guide | `kyvorix_capability_guide` | When exact facts about KYVORIX's abilities, a step-by-step runbook, or the user's live connections/Environment Access status are needed | Read-only. Returns up to four sections: `full_manifest`, `runbook_A`–`runbook_G`, `live_status`, `command_runner_status`. Never returns secrets |
@@ -160,9 +161,9 @@
 
 ---
 
-## 7. Image Generation, Multimodal Vision & File Attachments
+## 7. Web Image Search, Multimodal Vision & File Attachments
 
-- **Image Generation (`/api/image`):** Creates images from text prompts for signed-in users (subject to daily per-user quota; stored safely in generated-images bucket; prompts up to **2,000 chars**, images up to **5 MB**).
+- **Live Web Image Search (`tavily_search_images`):** Finds real, verified HTTPS photos from the public web to illustrate answers (plans, examples, comparisons, places, vehicles, products, recipes, designs, or direct photo requests) without requiring the user to ask to search. AI image generation has been retired.
 - **Attachment Uploads & Vision:** Accepts up to **10 attachments per message** (including images resized safely up to **1280px** for visual understanding, and **up to 6 PDF pages per message**).
 - **Visual Page / Screenshot Description:** When a visual description or screenshot is attached (from user upload or `kyvorix_view_screenshot`), KYVORIX inspects layout, overflow, colors, errors, and UI elements directly.
 

@@ -11,15 +11,16 @@ import { normalizeTaskPlan, planReminder, unfinishedPlanItems, unfinishedPlanNot
 
 // The parser accepts only a valid decision; anything missing falls back to the careful side.
 const all = ["github", "supabase", "vercel"];
-assert.deepEqual(parseIntentDecision('{"route":"image","parallel":false,"tools":false,"domains":[],"image_prompt":"  a red fox in snow  "}'), { route: "image", parallel: false, tools: false, domains: [], imagePrompt: "a red fox in snow" });
-assert.deepEqual(parseIntentDecision('```json\n{"route":"chat","parallel":true,"image_prompt":""}\n```'), { route: "chat", parallel: true, tools: true, domains: all, imagePrompt: "" }, "missing tools/domains keeps tools and every guide");
-assert.deepEqual(parseIntentDecision('{"route":"chat","tools":"no","domains":["supabase","nonsense"]}'), { route: "chat", parallel: false, tools: true, domains: ["supabase"], imagePrompt: "" }, "only a real boolean false skips tools");
+assert.deepEqual(parseIntentDecision('{"route":"image","parallel":false,"tools":false,"domains":[]}'), { route: "chat", parallel: false, tools: true, domains: [] }, "legacy image route coerces to chat with tools enabled for web image search");
+assert.deepEqual(parseIntentDecision('{"route":"artifact","parallel":false,"tools":false,"domains":[]}'), { route: "artifact", parallel: false, tools: false, domains: [] });
+assert.deepEqual(parseIntentDecision('```json\n{"route":"chat","parallel":true}\n```'), { route: "chat", parallel: true, tools: true, domains: all }, "missing tools/domains keeps tools and every guide");
+assert.deepEqual(parseIntentDecision('{"route":"chat","tools":"no","domains":["supabase","nonsense"]}'), { route: "chat", parallel: false, tools: true, domains: ["supabase"] }, "only a real boolean false skips tools");
 assert.equal(parseIntentDecision('{"route":"deploy_everything","parallel":true}'), null);
 assert.equal(parseIntentDecision("not json"), null);
 assert.equal(parseIntentDecision(undefined), null);
 assert.equal(DEFAULT_INTENT_DECISION.tools, true);
 assert.deepEqual(DEFAULT_INTENT_DECISION.domains, all);
-assert.throws(() => { (DEFAULT_INTENT_DECISION as { route: string }).route = "image"; }, TypeError);
+assert.throws(() => { (DEFAULT_INTENT_DECISION as { route: string }).route = "artifact"; }, TypeError);
 assert.ok(buildIntentRouterUserPrompt("yes", "chat", "Shall I run the tests?").includes("Shall I run the tests?"), "follow-ups are judged with context");
 
 // The task plan keeps multi-tool work honest.

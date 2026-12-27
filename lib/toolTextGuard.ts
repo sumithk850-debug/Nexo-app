@@ -15,6 +15,7 @@ export const KNOWN_TOOL_NAMES = [
   "kyvorix_task_plan",
   "web_fetch_url",
   "tavily_web_research",
+  "tavily_search_images",
   "wikipedia_search",
   "github_list_files",
   "github_read_file",
