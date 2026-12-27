@@ -118,6 +118,8 @@ export function sanitizeEventDetails(raw: unknown): ActionEvent["details"] | und
   if (typeof d.repository === "string" && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(d.repository)) out.repository = d.repository;
   if (typeof d.url === "string" && /^https:\/\/[^\s<>"']{1,400}$/.test(d.url)) out.url = d.url;
   if (typeof d.jobId === "string" && UUID.test(d.jobId)) out.jobId = d.jobId.toLowerCase();
+  if (d.browser === "1") out.browser = "1";
+  if (d.browserDone === "1") out.browserDone = "1";
   if (typeof d.tool === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(d.tool)) out.tool = d.tool;
   if (typeof d.sourceCount === "number" && Number.isInteger(d.sourceCount) && d.sourceCount >= 0 && d.sourceCount < 1000) out.sourceCount = d.sourceCount;
   const plan = encodeTaskPlan(decodeTaskPlan(d.plan));

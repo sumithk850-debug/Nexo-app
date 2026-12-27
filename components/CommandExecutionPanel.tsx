@@ -33,6 +33,7 @@ export const TASK_LABELS: Record<string, string> = {
   "action-engine": "Action Engine tests",
   "durable-missions": "Durable mission tests",
   screenshot: "App screenshots",
+  browse: "Live browser",
   "git-status": "Git status",
   "diff-check": "Patch whitespace check",
   command: "Custom command",

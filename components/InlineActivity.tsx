@@ -10,6 +10,7 @@ import {
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, type MessageProgress } from "@/lib/progressSteps";
 import { latestPlanFromEvents, unfinishedPlanItems } from "@/lib/taskPlan";
+import { BrowserLiveView } from "./BrowserLiveView";
 import { ActivityRowView, KIND_ICON, StatusMark } from "./ActivityRows";
 
 const NO_EVENTS: readonly ActionEvent[] = [];
@@ -205,6 +206,10 @@ export function InlineActivity({
           ))}
         </ul>
       )}
+
+      {[...new Set(actionEvents.filter((event) => event.details?.browser && event.details.jobId).map((event) => String(event.details!.jobId)))].map((jobId) => (
+        <BrowserLiveView key={jobId} jobId={jobId} lang={lang} answered={actionEvents.some((event) => event.details?.browserDone && event.details.jobId === jobId)} />
+      ))}
 
       {subagentRows.length > 0 && (
         <div

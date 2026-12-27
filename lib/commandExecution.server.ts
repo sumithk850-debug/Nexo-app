@@ -16,6 +16,8 @@ import {
   validateTaskShape,
 } from "@/lib/commandExecutionPolicy";
 import { CommandExecutionError } from "@/lib/commandExecutionError";
+import { createBrowserSession } from "@/lib/browserAgent.server";
+import { isPublicWebUrl } from "@/lib/browserActions";
 import { consumeApproval, createApprovalRequest, loadApprovedRequest } from "@/lib/commandApprovalStore.server";
 import { getPublicSiteUrl } from "@/lib/siteUrl.server";
 import { RUNNER_WORKFLOW_VERSION } from "@/lib/runnerWorkflowTemplate";
@@ -111,6 +113,9 @@ export async function queueCommandExecutionForUser(input: {
   pushMessage?: unknown;
   /** Pages for the "screenshot" task (same-site paths, at most three). Defaults to "/". */
   screenshotPaths?: unknown;
+  /** Goal and first page for the "browse" task. */
+  browseGoal?: unknown;
+  browseUrl?: unknown;
   /** Reference returned by an earlier call that needed the user's permission. */
   approvalId?: unknown;
   /** The user's real latest chat message and when this turn began (used to verify approval). */
@@ -180,6 +185,11 @@ export async function queueCommandExecutionForUser(input: {
   if (!tasks) throw new CommandExecutionError("Choose one or more valid task IDs.", 400);
   const shapeError = validateTaskShape(tasks, command, pushBranch);
   if (shapeError) throw new CommandExecutionError(shapeError, 400);
+
+  const browseGoal = tasks.includes("browse") && typeof input.browseGoal === "string" ? input.browseGoal.trim().slice(0, 1500) : "";
+  if (tasks.includes("browse") && (!browseGoal || !isPublicWebUrl(input.browseUrl))) {
+    throw new CommandExecutionError("The browse task needs browse_goal (what to do) and browse_url (a public http or https address to start from).", 400);
+  }
 
   const requested = repositoryInput ?? connection.selected_repo;
   const target = normalizeRepositoryFullName(requested);
@@ -449,6 +459,15 @@ export async function queueCommandExecutionForUser(input: {
   if (approval && !(await consumeApproval(admin, input.userId, approval.id))) {
     await failJob(admin, id, "This confirmation was already used.");
     throw new CommandExecutionError("This confirmation was already used. Nothing was run.", 409, "approval_used");
+  }
+
+  if (tasks.includes("browse")) {
+    const ready = live && await createBrowserSession(admin, { jobId: id, userId: input.userId, goal: browseGoal, startUrl: String(input.browseUrl) });
+    if (!ready) {
+      const message = "The live browser is not set up yet: run migrations/027_browser_sessions.sql in the Supabase SQL editor, then try again.";
+      await failJob(admin, id, message);
+      throw new CommandExecutionError(message, 503);
+    }
   }
 
   const inputs: Record<string, string> = { job_id: id, tasks: tasks.join(",") };

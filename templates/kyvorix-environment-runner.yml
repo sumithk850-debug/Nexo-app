@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 9
+# kyvorix-runner-version: 10
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -87,7 +87,7 @@ jobs:
           node <<'NODE'
           const id = process.env.KYVORIX_JOB_ID || "";
           const tasks = (process.env.KYVORIX_TASKS || "").split(",").filter(Boolean);
-          const allowed = new Set(["clone","audit","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","screenshot","command","push"]);
+          const allowed = new Set(["clone","audit","install","build","lint","test","inspect","git-status","diff-check","live-progress","action-engine","durable-missions","screenshot","browse","command","push"]);
           if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid KYVORIX job id.");
           if (!tasks.length || tasks.length > 10 || new Set(tasks).size !== tasks.length || tasks.some((task) => !allowed.has(task))) {
             throw new Error("Invalid or unsupported task list.");
@@ -681,6 +681,130 @@ jobs:
             return code;
           }
 
+          // ---- live browser ---------------------------------------------------------------------
+          // The server decides every action; this only carries it out and sends pictures back.
+          const BROWSE_FRAME_MS = 2500;
+          const BROWSE_LIMIT_MS = 12 * 60 * 1000;
+
+          function privateAddress(address) {
+            if (address.includes(":")) return address === "::1" || address === "::" || /^(f[cd]|fe[89ab])/i.test(address) || (address.startsWith("::ffff:") && privateAddress(address.slice(7)));
+            const [a, b] = address.split(".").map(Number);
+            return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+          }
+
+          const hostChecks = new Map();
+          function hostAllowed(hostname) {
+            const host = hostname.replace(/^\[|\]$/g, "");
+            if (!hostChecks.has(host)) {
+              hostChecks.set(host, require("node:dns").promises.lookup(host, { all: true })
+                .then((found) => found.length > 0 && found.every((item) => !privateAddress(item.address)))
+                .catch(() => false));
+            }
+            return hostChecks.get(host);
+          }
+
+          // Lists what can be used on the page and marks it with a number.
+          function readPage() {
+            const nodes = Array.from(document.querySelectorAll("a[href],button,input,textarea,select,summary,[role=button],[role=link],[onclick]"));
+            const elements = [];
+            document.querySelectorAll("[data-kvx]").forEach((node) => node.removeAttribute("data-kvx"));
+            for (const node of nodes) {
+              if (elements.length >= 80) break;
+              const box = node.getBoundingClientRect();
+              if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > innerHeight) continue;
+              const tag = node.tagName.toLowerCase();
+              const type = (node.getAttribute("type") || "").toLowerCase();
+              const fill = (node.getAttribute("autocomplete") || "").toLowerCase();
+              const secret = type === "password" || fill.startsWith("cc-") || fill === "one-time-code" || fill.includes("password");
+              const form = node.form || node.closest("form");
+              const sends = Boolean(form) && (form.getAttribute("method") || "get").toLowerCase() !== "get";
+              const submitter = (tag === "button" && type !== "button" && type !== "reset") || (tag === "input" && (type === "submit" || type === "image"));
+              const field = tag === "input" || tag === "textarea" || tag === "select";
+              const label = (node.getAttribute("aria-label") || (field ? (node.labels && node.labels[0] && node.labels[0].innerText) || node.getAttribute("placeholder") || node.getAttribute("name") : node.innerText) || node.getAttribute("value") || node.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 100);
+              const i = elements.length;
+              node.setAttribute("data-kvx", String(i));
+              elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)) });
+            }
+            return { title: document.title, text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 4000), elements };
+          }
+
+          async function browse() {
+            if (!callbackUrl) { log("The live browser needs the KYVORIX connection, which this run does not have.\n"); return 1; }
+            const executable = chromePath();
+            const playwright = executable ? await loadPlaywright() : null;
+            if (!playwright) { log("Could not set up the browser.\n"); return 1; }
+            const endpoint = callbackUrl.replace(/\/api\/command-execution\/callback$/, "/api/browser-agent/step");
+            async function report(body) {
+              const response = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: "Bearer " + callbackToken },
+                body: JSON.stringify(Object.assign({ jobId }, body)),
+                signal: AbortSignal.timeout(55000),
+              });
+              if (response.status === 410) { cancelledByServer = true; return { action: "stop" }; }
+              if (!response.ok) throw new Error("KYVORIX answered HTTP " + response.status);
+              return response.json();
+            }
+            const browser = await playwright.chromium.launch({ executablePath: executable, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+            let timer = null;
+            try {
+              const context = await browser.newContext({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
+              await context.route("**/*", async (route) => {
+                let url;
+                try { url = new URL(route.request().url()); } catch (error) { return route.abort(); }
+                if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
+                return (url.protocol === "http:" || url.protocol === "https:") && (await hostAllowed(url.hostname)) ? route.continue() : route.abort();
+              });
+              let page = await context.newPage();
+              context.on("page", (opened) => { page = opened; });
+              const picture = () => page.screenshot({ type: "jpeg", quality: 45, timeout: 5000 }).then((bytes) => (bytes.length <= SHOT_MAX_BYTES ? bytes.toString("base64") : null)).catch(() => null);
+              let sendingFrame = false;
+              timer = setInterval(async () => {
+                if (sendingFrame) return;
+                sendingFrame = true;
+                try { const frame = await picture(); if (frame) await report({ type: "frame", frame, url: page.url() }); } catch (error) { /* the next one */ }
+                sendingFrame = false;
+              }, BROWSE_FRAME_MS);
+
+              let command = await report({ type: "start" });
+              const started = Date.now();
+              let failures = 0;
+              while (command && command.action !== "stop" && !cancelledByServer) {
+                if (Date.now() - started > BROWSE_LIMIT_MS) { log("The browser time limit was reached.\n"); return 1; }
+                let problem = "";
+                const target = () => page.locator('[data-kvx="' + Number(command.index) + '"]').first();
+                log("browser: " + command.action + "\n");
+                try {
+                  if (command.action === "goto") await page.goto(command.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+                  else if (command.action === "click") await target().click({ timeout: 8000 });
+                  else if (command.action === "type") {
+                    await target().fill(String(command.text || ""), { timeout: 8000 });
+                    if (command.enter) await target().press("Enter");
+                  } else if (command.action === "scroll") await page.mouse.wheel(0, command.direction === "up" ? -600 : 600);
+                  else if (command.action === "back") await page.goBack({ timeout: 15000 });
+                } catch (error) {
+                  problem = String(error && error.message ? error.message : error).split("\n")[0].slice(0, 200);
+                }
+                await new Promise((resolve) => setTimeout(resolve, command.action === "hold" ? 3000 : 1200));
+                try {
+                  const holding = command.action === "hold";
+                  const seen = holding ? { title: "", text: "", elements: [] } : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [] }));
+                  command = await report(Object.assign({ type: "observe", url: page.url(), error: problem, frame: await picture() }, seen));
+                  failures = 0;
+                } catch (error) {
+                  log("Could not reach KYVORIX: " + error.message + "\n");
+                  failures += 1;
+                  if (failures >= 3) return 1;
+                  command = { action: "wait" };
+                }
+              }
+              return cancelledByServer || (command && command.failed) ? 1 : 0;
+            } finally {
+              if (timer) clearInterval(timer);
+              await browser.close().catch(() => undefined);
+            }
+          }
+
           const definitions = {
             clone: { name: "Clone repository", display: "git clone (done by the clone step)", run: () => sequence([["git", ["log", "-1", "--format=Checked out %h %s"], null],["git", ["rev-parse", "--abbrev-ref", "HEAD"], null]]) },
             audit: { name: "Audit repository", display: "dependency/security audit and safe repository checks", run: audit },
@@ -698,6 +822,7 @@ jobs:
             "live-progress": { name: "Verify KYVORIX live progress", display: "pnpm test:live-progress", run: () => exec("pnpm", ["test:live-progress"]) },
             "action-engine": { name: "Verify KYVORIX Action Engine", display: "pnpm test:action-engine", run: () => exec("pnpm", ["test:action-engine"]) },
             "durable-missions": { name: "Verify KYVORIX durable missions", display: "pnpm test:durable-missions", run: () => exec("pnpm", ["test:durable-missions"]) },
+            browse: { name: "Live browser", display: "carry out the goal in a real browser", run: browse },
             screenshot: { name: "Capture app screenshots", display: "start the app, open pages in Chrome, save mobile + desktop screenshots", run: screenshots },
             command: { name: "Run command", display: userCommand.split("\n")[0], run: () => exec("bash", ["-e", "-o", "pipefail", "-c", userCommand], userCommand) },
             push: { name: "Prepare changes to push", display: "git add -A && git diff --cached --binary", run: preparePush },

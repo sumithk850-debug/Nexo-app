@@ -78,6 +78,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { callRemoteMcpTool, getRemoteMcpToolDefinitions, remoteMcpStatus } from "@/lib/remoteMcp.server";
 import { remoteMcpToolName } from "@/lib/remoteMcpNames";
+import { readBrowserSession } from "@/lib/browserAgent.server";
 import { callGitHubMcpTool, getGitHubMcpToolDefinitions } from "@/lib/githubMcp.server";
 import { createGitHubMcpWriteApproval, executeApprovedGitHubMcpWrite, getPendingGitHubMcpWriteApproval, cancelPendingGitHubMcpWriteApprovals } from "@/lib/githubMcpApproval.server";
 import { SupabaseClient } from "@/lib/supabaseClient.server";
@@ -324,7 +325,7 @@ export function isFailedToolResult(result: unknown, toolName?: string): boolean 
 /** Stable key so a retried request cannot queue the same command job twice (2-minute window). */
 function commandIdempotencyKey(userId: string, args: Record<string, unknown>, userMessage: string | undefined): string {
   const bucket = Math.floor(Date.now() / 120_000);
-  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.screenshot_paths ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", bucket])).digest("hex").slice(0, 40);
+  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.screenshot_paths ?? "", args.browse_goal ?? "", args.browse_url ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", bucket])).digest("hex").slice(0, 40);
   return "native:" + digest;
 }
 
@@ -681,6 +682,8 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
           pushBranch: args.push_branch,
           pushMessage: args.push_message,
           screenshotPaths: args.screenshot_paths,
+          browseGoal: args.browse_goal,
+          browseUrl: args.browse_url,
           approvalId: args.approval_id,
           userMessage: context.userMessage,
           turnStartedAt: context.turnStartedAt,
@@ -789,6 +792,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
         outcomeSummary,
         waitedSeconds: Math.round((Date.now() - startedWaiting) / 1000),
         ...(Array.isArray(job.tasks) && job.tasks.includes("screenshot") ? { screenshots: (await listJobImages(admin, userId, job.id)).map((image) => ({ n: image.n, path: image.path, viewport: image.viewport })) } : {}),
+        ...(Array.isArray(job.tasks) && job.tasks.includes("browse") ? { browser: await readBrowserSession(userId, job.id) } : {}),
         latestOutput,
         ...(logTruncated ? { outputHead, outputTail, logTruncated: true } : { logTruncated: false }),
         note: finished
@@ -963,6 +967,7 @@ function cardDetails(result: unknown): Record<string, string> | undefined {
     ...(plan ? { plan } : {}),
     ...(repository ? { repository, url: "https://github.com/" + repository } : {}),
     ...(jobId ? { jobId } : {}),
+    ...(jobId && Array.isArray(job?.tasks) && job.tasks.includes("browse") ? { browser: "1", ...(record.finished === true ? { browserDone: "1" } : {}) } : {}),
   };
   return Object.keys(details).length ? details : undefined;
 }

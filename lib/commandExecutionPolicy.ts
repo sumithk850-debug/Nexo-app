@@ -27,6 +27,7 @@ KYVORIX DEVELOPMENT TASK RUNNER (CAPABILITY — MANDATORY FOR EVERY MODEL AND MO
 - Never tell the user that you cannot clone a repository, run code, run a command, or push. When asked whether you can, answer YES and explain briefly, in the user's language: Environment Access must be ON in Settings and GitHub must be connected; KYVORIX installs and activates the runner workflow itself when it is needed; it works for the selected repository, for other repositories the account can reach, and for public repositories; every command and its output appear live in Mission Control.
 - Built-in read-only tasks (clone, audit, install, build, lint, test, inspect, git-status, diff-check, screenshot) start immediately when the user clearly asks for them. Audit reports dependency/security findings and safe repository checks without changing files.
 - The "screenshot" task (after clone and install) starts the app and captures a mobile and a desktop screenshot of each page (default "/"; pass screenshot_paths for others). The pictures appear in the user's Activity panel. To actually look at them yourself, call kyvorix_view_screenshot with the job_id (a vision model describes the page and any visible problems); never claim a page looks right without viewing it.
+- The "browse" task (on its own, with browse_goal and browse_url) drives a real browser on a public website: it opens pages, reads, clicks and types while the chat shows each step and a live picture. So never say you cannot open or operate a website. It never types passwords, codes or card numbers, and the user taps Approve before a form is sent or anything is changed.
 - A custom command (task "command" with the command text) or a push (task "push" with the branch) first needs the user's permission in the chat. Call the tool once with the command/branch; the result will say approval is required and give you the exact summary. Show the user that exact command (and, for a push, the exact repository and branch), then ask plainly whether they give permission to run it. Do not run it until they say yes. When they do, call the tool again with only the approval_id from that result. Never invent an approval_id, never claim the user approved when they have not said so, and never change the command after they approved it.
 - A run starts only when a tool result confirms that it was queued. If this reply has no such result, do not claim that anything ran. A queued run has no result yet: use kyvorix_get_development_task_status (with wait_seconds) to wait for it and report the real outcome, quoting the real failing output.
 - If a private repository cannot be reached with the connected GitHub account, ask the user for a GitHub fine-grained personal access token for that repository that expires in 30 days (read access to Contents is enough). A secure input panel for it appears in the chat automatically. NEVER ask the user to paste a token into the chat, and never repeat or store a token you are shown.`;
@@ -45,6 +46,7 @@ export const COMMAND_TASKS = {
   "action-engine": { label: "Verify KYVORIX Action Engine", command: "pnpm test:action-engine" },
   "durable-missions": { label: "Verify KYVORIX durable missions", command: "pnpm test:durable-missions" },
   screenshot: { label: "Capture app screenshots", command: "start the app and take mobile + desktop screenshots" },
+  browse: { label: "Live browser", command: "carry out the goal in a real browser" },
   command: { label: "Run command", command: "user-confirmed shell command" },
   push: { label: "Push changes", command: "git push of the confirmed changes" },
 } as const;
@@ -74,6 +76,7 @@ export function requiresChatApproval(tasks: readonly string[]): boolean {
 
 /** The shape every task list must have: "command" needs text, "push" is last and needs a branch. */
 export function validateTaskShape(tasks: readonly string[], command: string, pushBranch: string): string | null {
+  if (tasks.includes("browse") && tasks.length > 1) return "The browse task runs on its own.";
   if (tasks.includes("command") !== (command !== "")) return "The command task and the command text must be given together.";
   if (tasks.includes("push") !== (pushBranch !== "")) return "The push task and the push branch must be given together.";
   if (tasks.includes("push") && tasks[tasks.length - 1] !== "push") return "The push task must be the last task.";

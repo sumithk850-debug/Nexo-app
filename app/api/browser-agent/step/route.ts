@@ -1,0 +1,27 @@
+import { NextRequest, NextResponse } from "next/server";
+import { handleRunnerStep } from "@/lib/browserAgent.server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const MAX_BODY_BYTES = 700_000;
+const HEADERS = { "Cache-Control": "no-store" };
+
+/** Called by the browser runner. No user session: the job's one-time token is the proof. */
+export async function POST(req: NextRequest) {
+  const header = req.headers.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const text = await req.text().catch(() => "");
+  if (!text || text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "Invalid request." }, { status: 400, headers: HEADERS });
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(text); } catch { return NextResponse.json({ error: "Invalid request." }, { status: 400, headers: HEADERS }); }
+  try {
+    const result = await handleRunnerStep(body.jobId, token, body);
+    return result.ok
+      ? NextResponse.json(result.command, { headers: HEADERS })
+      : NextResponse.json({ error: result.error }, { status: result.status, headers: HEADERS });
+  } catch {
+    return NextResponse.json({ error: "Could not record the step." }, { status: 503, headers: HEADERS });
+  }
+}

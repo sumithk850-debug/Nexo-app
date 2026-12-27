@@ -9,7 +9,7 @@ export type ToolGroup = (typeof TOOL_GROUPS)[number];
 export const LOAD_TOOLS_NAME = "kyvorix_load_tools";
 
 const GROUP_PURPOSE: Record<ToolGroup, string> = {
-  command: "run code in an isolated runner: clone, install, build, lint, test, audit, shell command, git push, screenshots, task status",
+  command: "run code in an isolated runner: clone, install, build, lint, test, audit, shell command, git push, screenshots, task status, and a live browser that visits real websites, clicks and fills them in",
   github_public: "search GitHub and open any public repository",
   github_advanced: "connected GitHub beyond reading files: issues, pull requests, commits, branches, code search and approval-gated writes",
   supabase: "the user's Supabase projects, tables, columns and rows",
