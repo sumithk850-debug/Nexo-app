@@ -1,15 +1,22 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextRequest } from "next/server";
 import { refreshTodayNews } from "@/lib/news.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+function isAuthorizedCron(authorization: string | null, secret: string | undefined): boolean {
+  if (!secret || !authorization) return false;
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const supplied = Buffer.from(authorization);
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied);
+}
+
 async function runRefresh(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authorization = request.headers.get("authorization");
-  if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
+  if (!isAuthorizedCron(request.headers.get("authorization"), process.env.CRON_SECRET)) {
     return Response.json({ error: "Unauthorized refresh request." }, { status: 401 });
   }
+
   try {
     const edition = await refreshTodayNews(true);
     return Response.json({ success: true, editionDate: edition.editionDate, articles: edition.articles.length });

@@ -12,8 +12,12 @@ const HEADERS = { "Cache-Control": "no-store" };
 export async function POST(req: NextRequest) {
   const header = req.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const declaredLength = Number(req.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request body too large." }, { status: 413, headers: HEADERS });
+  }
   const text = await req.text().catch(() => "");
-  if (!text || text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "Invalid request." }, { status: 400, headers: HEADERS });
+  if (!text || Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) return NextResponse.json({ error: "Invalid request." }, { status: 400, headers: HEADERS });
   let body: Record<string, unknown>;
   try { body = JSON.parse(text); } catch { return NextResponse.json({ error: "Invalid request." }, { status: 400, headers: HEADERS }); }
   try {

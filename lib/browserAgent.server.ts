@@ -114,15 +114,30 @@ export async function handleRunnerStep(jobId: unknown, token: string, body: Reco
     return { ok: true, command: { action: "goto", url: session.start_url } };
   }
 
-  // The user's answer to a held action.
+  // The user's answer to a held action (consumed atomically so concurrent polls cannot double-execute).
   if (session.status === "waiting_approval" && session.pending) {
     if (session.decision === "approved") {
-      await save(admin, jobId, { status: "running", pending: null, decision: null, steps: session.steps.map((step) => step.state === "waiting" ? { ...step, state: "running" } : step) });
+      const { data: claimed, error: claimError } = await admin
+        .from("browser_sessions")
+        .update({ status: "running", pending: null, decision: null, steps: session.steps.map((step) => step.state === "waiting" ? { ...step, state: "running" } : step), updated_at: new Date().toISOString() })
+        .eq("job_id", jobId)
+        .eq("status", "waiting_approval")
+        .eq("decision", "approved")
+        .select("job_id");
+      if (claimError) throw new Error("Could not record the browser session.");
+      if (!claimed?.length) return { ok: true, command: { action: "hold" } };
       return { ok: true, command: { ...session.pending.action } };
     }
     if (session.decision === "denied" || Date.now() - session.pending.at > APPROVAL_WAIT_MS) {
       const reason = session.decision === "denied" ? "you did not allow it" : "there was no reply in time";
-      await save(admin, jobId, { status: "done", pending: null, steps: settle(session.steps, "failed"), answer: `I stopped before this step because ${reason}: ${session.pending.description}` });
+      const { data: closed, error: closeError } = await admin
+        .from("browser_sessions")
+        .update({ status: "done", pending: null, steps: settle(session.steps, "failed"), answer: `I stopped before this step because ${reason}: ${session.pending.description}`, updated_at: new Date().toISOString() })
+        .eq("job_id", jobId)
+        .eq("status", "waiting_approval")
+        .select("job_id");
+      if (closeError) throw new Error("Could not record the browser session.");
+      if (!closed?.length) return { ok: true, command: { action: "hold" } };
       return { ok: true, command: { action: "stop" } };
     }
     return { ok: true, command: { action: "hold" } };

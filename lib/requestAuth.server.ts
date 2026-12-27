@@ -10,7 +10,7 @@ export type VerifiedRequestUser = {
 };
 
 function unauthorized(message: string) {
-  return new Response(JSON.stringify({ error: message }), {
+  return new Response(JSON.stringify({ error: message, message }), {
     status: 401,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });

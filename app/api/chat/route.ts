@@ -619,6 +619,9 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
   const requestStartedAt = Date.now();
   const softCheckpointAt = requestStartedAt + CHECKPOINT_SOFT_DEADLINE_MS;
   const hardCeilingAt = requestStartedAt + (VERCEL_MAX_DURATION_SECONDS * 1000) - 3_000;
+  let resolveBackgroundLifecycle: () => void = () => {};
+  let cleanupBackgroundMonitor: () => void = () => {};
+  let streamStarted = false;
   try {
     const body = await req.json();
 
@@ -706,7 +709,6 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         })
       : null;
     const isBackgroundDurable = Boolean(durableChatId && verifiedDurableMessageId);
-    let resolveBackgroundLifecycle: () => void = () => {};
     if (isBackgroundDurable) {
       const backgroundLifecyclePromise = new Promise<void>((resolve) => {
         resolveBackgroundLifecycle = resolve;
@@ -717,7 +719,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
     const executionAbort = new AbortController();
     let stopMonitorTimer: ReturnType<typeof setInterval> | null = null;
-    const cleanupBackgroundMonitor = () => {
+    cleanupBackgroundMonitor = () => {
       if (stopMonitorTimer) {
         clearInterval(stopMonitorTimer);
         stopMonitorTimer = null;
@@ -1914,8 +1916,8 @@ Structure your review with clear sections and use code examples where helpful.`;
         ) {
           const delay = 1_000;
 
-          console.log(
-            `[chat] Provider unavailable (${status || "timeout"}), retrying ${candidateModel} in ${delay}ms`
+          console.warn(
+            `[chat] Upstream unavailable (${status || "timeout"}), retrying in ${delay}ms`
           );
 
           await new Promise((resolve) =>
@@ -2403,6 +2405,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       }
     };
 
+    streamStarted = true;
     const backgroundTaskPromise = runUpstreamAndPersist();
 
     const stream = new ReadableStream({
@@ -2438,8 +2441,16 @@ Structure your review with clear sections and use code examples where helpful.`;
     // Details stay in the server log: they can contain provider or database messages.
     console.error("[chat] Unhandled error:", err instanceof Error ? err.message : "unknown");
     return new Response(
-      JSON.stringify({ error: "Internal error" }),
+      JSON.stringify({
+        error: "Internal error",
+        message: "Something went wrong while generating your reply. Please try again.",
+      }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
+  } finally {
+    if (!streamStarted) {
+      cleanupBackgroundMonitor();
+      resolveBackgroundLifecycle();
+    }
   }
 }
