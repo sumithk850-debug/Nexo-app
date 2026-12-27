@@ -1,5 +1,6 @@
 // KYVORIX AI — one metadata contract for every native tool (Revision 2, section 26).
 import { isMcpWriteToolName } from "./githubMcpSchema";
+import { remoteMcpToolName } from "./remoteMcpNames";
 // A tool is only offered to the model when it is listed here. The model receives the full safe catalog and
 // decides which tool is relevant from the user's meaning; deterministic keyword routing is not authoritative.
 // Pure and dependency-free so it can be verified directly.
@@ -41,18 +42,31 @@ export const TOOL_CATALOG: Record<string, ToolCatalogEntry> = {
   supabase_read_rows: { version: 1, domain: "supabase", tags: ["database", "rows", "sample"], risk: "read_only", connection: "supabase", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "table", "rows"] },
   vercel_list_projects: { version: 1, domain: "vercel", tags: ["deploy", "projects"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["projects"] },
   vercel_list_deployments: { version: 1, domain: "vercel", tags: ["deploy", "deployments", "status"], risk: "read_only", connection: "vercel", timeoutMs: 15_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "deployments"] },
+  supabase_list_policies: { version: 1, domain: "supabase", tags: ["supabase", "read"], risk: "read_only", connection: "supabase", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "policies"] },
+  supabase_get_advisors: { version: 1, domain: "supabase", tags: ["supabase", "read"], risk: "read_only", connection: "supabase", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "findings"] },
+  supabase_list_edge_functions: { version: 1, domain: "supabase", tags: ["supabase", "read"], risk: "read_only", connection: "supabase", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "functions"] },
+  supabase_mcp_status: { version: 1, domain: "supabase", tags: ["supabase", "read"], risk: "read_only", connection: "supabase", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["state"] },
+  vercel_get_deployment: { version: 1, domain: "vercel", tags: ["vercel", "read"], risk: "read_only", connection: "vercel", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "deployment"] },
+  vercel_get_build_logs: { version: 1, domain: "vercel", tags: ["vercel", "read"], risk: "read_only", connection: "vercel", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "lines"] },
+  vercel_list_domains: { version: 1, domain: "vercel", tags: ["vercel", "read"], risk: "read_only", connection: "vercel", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "domains"] },
+  vercel_list_env_names: { version: 1, domain: "vercel", tags: ["vercel", "read"], risk: "read_only", connection: "vercel", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["project", "variables"] },
+  vercel_mcp_status: { version: 1, domain: "vercel", tags: ["vercel", "read"], risk: "read_only", connection: "vercel", timeoutMs: 20_000, concurrencyGroup: "read", idempotent: true, evidence: ["state"] },
   kyvorix_run_development_tasks: { version: 1, domain: "command", tags: ["clone", "audit", "install", "build", "test", "run", "push"], risk: "approval_required", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: false, evidence: ["job"] },
   kyvorix_view_screenshot: { version: 1, domain: "command", tags: ["screenshot", "vision", "ui", "design"], risk: "read_only", connection: "github", timeoutMs: 45_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "views"] },
   kyvorix_get_development_task_status: { version: 1, domain: "command", tags: ["status", "task", "progress"], risk: "read_only", connection: "github", timeoutMs: 60_000, concurrencyGroup: "command", idempotent: true, evidence: ["job", "steps"] },
 };
 
 export function isCataloguedTool(name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name) || /^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name);
+  return Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name) || /^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name) || remoteMcpToolName(name) !== null;
 }
 
 /** Only tools with a catalog entry may ever be offered; the rest are dropped (fail closed). */
 export function catalogEntry(name: string): ToolCatalogEntry | null {
   if (Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return TOOL_CATALOG[name];
+  const remote = remoteMcpToolName(name);
+  if (remote) {
+    return { version: 1, domain: remote.provider, tags: [remote.provider, "mcp", "read"], risk: "read_only", connection: remote.provider, timeoutMs: 25_000, concurrencyGroup: "read", idempotent: true, evidence: ["ok"] };
+  }
   if (/^github_mcp_[A-Za-z0-9_-]{1,80}$/.test(name)) {
     const write = isMcpWriteToolName(name);
     return { version: 1, domain: "github", tags: ["github", "mcp", "repository", ...(write ? ["write"] : ["read"])], risk: write ? "approval_required" : "read_only", connection: "github", timeoutMs: write ? 30_000 : 20_000, concurrencyGroup: write ? "command" : "read", idempotent: !write, evidence: ["ok"] };

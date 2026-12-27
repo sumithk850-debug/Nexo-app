@@ -75,6 +75,16 @@ export class SupabaseClient {
     return res.json();
   }
 
+  /** Security or performance findings from Supabase's own advisor. */
+  async advisors(projectId: string, kind: "security" | "performance") {
+    return this.request(`/v1/projects/${encodeURIComponent(projectId)}/advisors/${kind}`);
+  }
+
+  /** Deployed Edge Functions (names and state, not their source). */
+  async listFunctions(projectId: string) {
+    return this.request(`/v1/projects/${encodeURIComponent(projectId)}/functions`);
+  }
+
   /** List projects the connected account can manage. */
   async listProjects() {
     return this.request("/v1/projects");

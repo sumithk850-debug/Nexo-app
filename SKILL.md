@@ -103,6 +103,12 @@
 | --- | --- | --- |
 | List Projects | `vercel_list_projects` (`/api/vercel/tool`) | Read-only · requires connected Vercel OAuth account |
 | List Deployments | `vercel_list_deployments` (`/api/vercel/tool`) | Read-only · shows recent deployments and statuses for accessible projects |
+| Vercel inspect deployment | `vercel_get_deployment` | Read-only · Inspect one deployment of an accessible project. |
+| Vercel build logs | `vercel_get_build_logs` | Read-only · Read the last build log lines of one deployment. |
+| Vercel list domains | `vercel_list_domains` | Read-only · List the domains of one project. |
+| Vercel variable names | `vercel_list_env_names` | Read-only · List environment variable names and targets of one project. |
+| Vercel MCP check | `vercel_mcp_status` | Read-only · Check live whether Vercel's MCP server accepts this account. |
+| Official Vercel MCP | `vercel_mcp_*` | Read-only allow-list · offered only when `mcp.vercel.com` accepts the account (Vercel admits reviewed MCP clients only) |
 | Promote / Write Actions | `/api/vercel/action` | **Approval required** · verifies project belongs to user's OAuth scope before executing whitelisted promotion actions |
 | Connection Status & Login | `/api/vercel/status`, `/api/vercel/login`, `/api/vercel/callback` | Manages user OAuth connection |
 
@@ -121,6 +127,11 @@
 | List Tables | `supabase_list_tables` (`/api/supabase/tool`) | Read-only · lists `public` tables in an accessible project |
 | Describe Table Schema | `supabase_describe_table` (`/api/supabase/tool`) | Read-only · column names, types, nullability |
 | Sample Table Rows | `supabase_read_rows` (`/api/supabase/tool`) | Read-only · bounded sample (up to 25 rows); sensitive-looking columns (`password`, `secret`, `token`, `api_key`, `authorization`, `email`, `phone`, `address`, `ssn`, `credit`, `card`) are **automatically redacted** |
+| Supabase security policies | `supabase_list_policies` | Read-only · Read the row level security policies of one project. |
+| Supabase advisors | `supabase_get_advisors` | Read-only · Read Supabase's security or performance findings for one project. |
+| Supabase edge functions | `supabase_list_edge_functions` | Read-only · List the Edge Functions of one project. |
+| Supabase MCP check | `supabase_mcp_status` | Read-only · Check live whether Supabase's MCP server accepts this account. |
+| Official Supabase MCP | `supabase_mcp_*` | Read-only allow-list on `mcp.supabase.com` in read-only mode · includes docs search, logs, advisors, migrations, types; never raw SQL or writes |
 | Approval-Gated SQL | `/api/supabase/action` | **Approval required** · validated by `validateApprovedSql()` (max **20,000 chars**, blocks destructive schema-level operations such as dropping databases/roles) |
 
 **Cannot do:**

@@ -19,6 +19,15 @@ const TOOL_LABELS: Record<string, string> = {
   supabase_read_rows: "Supabase read rows",
   vercel_list_projects: "Vercel list projects",
   vercel_list_deployments: "Vercel list deployments",
+  supabase_list_policies: "Supabase security policies",
+  supabase_get_advisors: "Supabase advisors",
+  supabase_list_edge_functions: "Supabase edge functions",
+  supabase_mcp_status: "Supabase MCP check",
+  vercel_get_deployment: "Vercel inspect deployment",
+  vercel_get_build_logs: "Vercel build logs",
+  vercel_list_domains: "Vercel list domains",
+  vercel_list_env_names: "Vercel variable names",
+  vercel_mcp_status: "Vercel MCP check",
   sub_agent_worker: "Sub-agent worker",
 };
 

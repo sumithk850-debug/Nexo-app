@@ -157,6 +157,40 @@ export class VercelClient {
     };
   }
 
+  async getDeployment(deploymentId: string) {
+    return this.request(`/v13/deployments/${encodeURIComponent(deploymentId)}`);
+  }
+
+  /** The last build log lines of a deployment, oldest first. */
+  async deploymentLogLines(deploymentId: string): Promise<string[]> {
+    const data: unknown = await this.request(`/v3/deployments/${encodeURIComponent(deploymentId)}/events?direction=backward&limit=200`);
+    if (!Array.isArray(data)) return [];
+    return data.flatMap((event) => {
+      const item = (event ?? {}) as { text?: unknown; created?: unknown; payload?: { text?: unknown } };
+      const line = typeof item.text === "string" ? item.text : typeof item.payload?.text === "string" ? item.payload.text : "";
+      return line.trim() ? [{ line: line.slice(0, 400), at: typeof item.created === "number" ? item.created : 0 }] : [];
+    }).sort((a, b) => a.at - b.at).map((entry) => entry.line);
+  }
+
+  async listDomains(projectId: string) {
+    const data = await this.request(`/v9/projects/${encodeURIComponent(projectId)}/domains?limit=50`);
+    return (Array.isArray(data.domains) ? data.domains : []).flatMap((domain) => {
+      const item = (domain ?? {}) as Record<string, unknown>;
+      return typeof item.name === "string" ? [{ name: item.name, verified: item.verified === true, redirect: typeof item.redirect === "string" ? item.redirect : null }] : [];
+    });
+  }
+
+  /** Environment variable names and targets only; values are never copied out of the response. */
+  async listEnvNames(projectId: string) {
+    const data = await this.request(`/v10/projects/${encodeURIComponent(projectId)}/env`);
+    return (Array.isArray(data.envs) ? data.envs : []).flatMap((env) => {
+      const item = (env ?? {}) as Record<string, unknown>;
+      if (typeof item.key !== "string") return [];
+      const targets = (Array.isArray(item.target) ? item.target : [item.target]).filter((value): value is string => typeof value === "string");
+      return [{ key: item.key, targets, type: typeof item.type === "string" ? item.type : null }];
+    });
+  }
+
   /** Promote a deployment to production (write — must be approval-gated). */
   async promoteDeployment(deploymentId: string) {
     return this.request(`/v13/deployments/${encodeURIComponent(deploymentId)}/promote`, {

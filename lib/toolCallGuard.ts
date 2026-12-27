@@ -1,3 +1,4 @@
+import { remoteMcpToolName } from "./remoteMcpNames";
 export interface ToolPropertyLike {
   type: string;
   description?: string;
@@ -117,6 +118,15 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
   supabase_read_rows: r => isRecord(r.project) && typeof r.table === "string" && Array.isArray(r.rows),
   vercel_list_projects: r => Array.isArray(r.projects),
   vercel_list_deployments: r => isRecord(r.project) && Array.isArray(r.deployments),
+  supabase_list_policies: r => isRecord(r.project) && Array.isArray(r.policies),
+  supabase_get_advisors: r => isRecord(r.project) && Array.isArray(r.findings),
+  supabase_list_edge_functions: r => isRecord(r.project) && Array.isArray(r.functions),
+  supabase_mcp_status: r => typeof r.state === "string" && Array.isArray(r.tools),
+  vercel_get_deployment: r => isRecord(r.project) && isRecord(r.deployment),
+  vercel_get_build_logs: r => isRecord(r.project) && Array.isArray(r.lines),
+  vercel_list_domains: r => isRecord(r.project) && Array.isArray(r.domains),
+  vercel_list_env_names: r => isRecord(r.project) && Array.isArray(r.variables),
+  vercel_mcp_status: r => typeof r.state === "string" && Array.isArray(r.tools),
   kyvorix_run_development_tasks: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string",
   kyvorix_view_screenshot: r => isRecord(r.job) && typeof r.job.id === "string" && Array.isArray(r.views) && r.views.length > 0 && typeof r.description === "string" && r.description.length > 0,
   kyvorix_get_development_task_status: r => isRecord(r.job) && typeof r.job.id === "string" && typeof r.job.status === "string" && typeof r.finished === "boolean",
@@ -124,6 +134,13 @@ const EVIDENCE_CHECKS: Record<string, (result: Record<string, unknown>) => boole
 export function verifyToolResult(toolName: string, result: unknown): ToolVerificationResult {
   if (!isRecord(result)) return { verified: false, summary: "The tool returned no structured result.", completeness: "unknown" };
   if (result.ok === false || typeof result.error === "string") return { verified: false, summary: typeof result.error === "string" ? result.error.slice(0, 240) : "The tool reported an error.", completeness: "failed" };
+  if (remoteMcpToolName(toolName)) {
+    const hasEvidence = result.ok === true && (isRecord(result.result) || Array.isArray(result.result) || (Array.isArray(result.content) && result.content.length > 0));
+    if (!hasEvidence) return { verified: false, summary: "The MCP server did not return verifiable result content.", completeness: "unknown" };
+    return result.truncated === true
+      ? { verified: true, partial: true, summary: "The MCP server returned a shortened result.", completeness: "partial" }
+      : { verified: true, summary: "The MCP server returned a successful structured result.", completeness: "complete" };
+  }
   if (toolName.startsWith("github_mcp_")) {
     const hasEvidence = result.ok === true && (isRecord(result.result) || (Array.isArray(result.content) && result.content.length > 0));
     return hasEvidence

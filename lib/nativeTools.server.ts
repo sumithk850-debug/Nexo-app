@@ -76,6 +76,8 @@ import { createHash } from "node:crypto";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { callRemoteMcpTool, getRemoteMcpToolDefinitions, remoteMcpStatus } from "@/lib/remoteMcp.server";
+import { remoteMcpToolName } from "@/lib/remoteMcpNames";
 import { callGitHubMcpTool, getGitHubMcpToolDefinitions } from "@/lib/githubMcp.server";
 import { createGitHubMcpWriteApproval, executeApprovedGitHubMcpWrite, getPendingGitHubMcpWriteApproval, cancelPendingGitHubMcpWriteApprovals } from "@/lib/githubMcpApproval.server";
 import { SupabaseClient } from "@/lib/supabaseClient.server";
@@ -399,8 +401,13 @@ export async function getNativeToolDefinitions(userId: string | undefined, githu
       console.warn("[github-mcp] Tool discovery unavailable; native GitHub tools remain enabled.", error instanceof Error ? error.message : "unknown error");
     }
   }
-  if (supabaseReady) definitions.push(...SUPABASE_TOOLS);
-  if (vercelReady || ephemeral.vercel) definitions.push(...VERCEL_TOOLS);
+  // The official MCP servers are asked only for connected accounts; a refusal leaves the built-in tools in place.
+  const [supabaseMcp, vercelMcp] = await Promise.all([
+    supabaseReady ? getRemoteMcpToolDefinitions("supabase", userId).catch(() => []) : Promise.resolve([]),
+    vercelReady ? getRemoteMcpToolDefinitions("vercel", userId).catch(() => []) : Promise.resolve([]),
+  ]);
+  if (supabaseReady) definitions.push(...SUPABASE_TOOLS, ...supabaseMcp);
+  if (vercelReady || ephemeral.vercel) definitions.push(...VERCEL_TOOLS, ...vercelMcp);
   if (wikipediaEnabled) definitions.push(WIKIPEDIA_TOOL);
   return definitions;
 }
@@ -574,6 +581,18 @@ async function githubListFiles(userId: string, rawPrefix: unknown, rawSkip?: unk
   const page = paths.slice(skip, skip + 100);
   return { repository: repository.owner + "/" + repository.repo, defaultBranch: branch, pathPrefix: prefix || "", files: page, returned: page.length, totalMatching: paths.length, ...(skip + page.length < paths.length ? { nextSkip: skip + page.length } : {}), treeTruncated: tree.truncated === true };
 }
+/** Resolves a project the connected (or pasted) token can really see, in the scope that owns it. */
+async function verifiedVercel(userId: string, rawProjectId: unknown, context: { signal?: AbortSignal; ephemeralTokens?: EphemeralTokens }) {
+  const projectId = cleanString(rawProjectId, 160);
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(projectId)) throw new Error("Provide a valid Vercel project ID.");
+  const connection = context.ephemeralTokens?.vercel ? { accessToken: context.ephemeralTokens.vercel } : await getVercelConnection(userId, { signal: context.signal });
+  if (!connection) throw new Error("Vercel is not connected to this account.");
+  const inventory = await listAccessibleVercelProjects(connection.accessToken, userId, context.signal);
+  const project = inventory.projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("That Vercel project is not accessible to the connected account.");
+  return { project, client: new VercelClient({ accessToken: connection.accessToken, teamId: project.scope.teamId, userId, signal: context.signal }) };
+}
+
 async function verifiedSupabase(userId: string, rawProjectId: unknown, signal?: AbortSignal) {
   const projectId = cleanString(rawProjectId, 100);
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(projectId)) throw new Error("Provide the exact project ID from the connected Supabase project list.");
@@ -806,6 +825,57 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? Math.max(1, Math.min(Math.floor(args.limit), 10)) : 10;
       const rows = await result.client.readRows(result.project.id!, table, columns, limit);
       return { ok: true, project: { id: result.project.id, name: result.project.name }, table, rows: redactRows(rows) };
+    }
+    if (name === "supabase_mcp_status") return await remoteMcpStatus("supabase", userId);
+    if (name === "vercel_mcp_status") return await remoteMcpStatus("vercel", userId);
+    if (remoteMcpToolName(name)) return await callRemoteMcpTool(userId, name, args, context.signal);
+    if (name === "supabase_list_policies" || name === "supabase_get_advisors" || name === "supabase_list_edge_functions") {
+      const { client, project } = await verifiedSupabase(userId, args.project_id, context.signal);
+      const identity = { id: project.id, name: project.name };
+      if (name === "supabase_list_policies") {
+        const { policies } = await client.listPolicies(project.id!);
+        const rows = Array.isArray(policies) ? policies : [];
+        return { ok: true, project: identity, policies: rows.slice(0, 80), ...(rows.length > 80 ? { truncated: true } : {}) };
+      }
+      if (name === "supabase_get_advisors") {
+        const kind = args.type === "performance" ? "performance" : "security";
+        const lints = ((await client.advisors(project.id!, kind)) as { lints?: unknown }).lints;
+        if (!Array.isArray(lints)) throw new Error("Supabase returned no advisor report.");
+        const findings = lints.slice(0, 40).map((lint) => {
+          const item = (lint ?? {}) as Record<string, unknown>;
+          return { title: cleanString(item.title ?? item.name, 160), level: cleanString(item.level, 20), detail: cleanString(item.detail ?? item.description, 400), remediation: cleanString(item.remediation, 300) };
+        });
+        return { ok: true, project: identity, type: kind, findings, ...(lints.length > 40 ? { truncated: true } : {}) };
+      }
+      const functions = (await client.listFunctions(project.id!)) as unknown;
+      if (!Array.isArray(functions)) throw new Error("Supabase returned no function list.");
+      return { ok: true, project: identity, functions: functions.slice(0, 50).map((entry) => {
+        const item = (entry ?? {}) as Record<string, unknown>;
+        return { slug: cleanString(item.slug, 100), status: cleanString(item.status, 30), version: item.version ?? null, verifyJwt: item.verify_jwt ?? null };
+      }) };
+    }
+    if (name === "vercel_get_deployment" || name === "vercel_get_build_logs" || name === "vercel_list_domains" || name === "vercel_list_env_names") {
+      const { client, project } = await verifiedVercel(userId, args.project_id, context);
+      const identity = { id: project.id, name: project.name };
+      if (name === "vercel_list_domains") return { ok: true, project: identity, domains: await client.listDomains(project.id) };
+      if (name === "vercel_list_env_names") {
+        const variables = await client.listEnvNames(project.id);
+        return { ok: true, project: identity, variables: variables.slice(0, 100), ...(variables.length > 100 ? { truncated: true } : {}) };
+      }
+      const deploymentId = cleanString(args.deployment_id, 160);
+      if (!/^[A-Za-z0-9_-]{1,160}$/.test(deploymentId)) throw new Error("Provide a valid deployment ID.");
+      const deployment = await client.getDeployment(deploymentId);
+      if (deployment.projectId !== project.id) throw new Error("That deployment does not belong to this project.");
+      if (name === "vercel_get_build_logs") {
+        const lines = await client.deploymentLogLines(deploymentId);
+        return { ok: true, project: identity, deploymentId, lines: lines.slice(-80), ...(lines.length > 80 ? { truncated: true } : {}) };
+      }
+      const meta = (deployment.meta ?? {}) as Record<string, unknown>;
+      return { ok: true, project: identity, deployment: {
+        id: deploymentId, state: cleanString(deployment.readyState, 30), target: cleanString(deployment.target, 30), url: cleanString(deployment.url, 200),
+        errorCode: cleanString(deployment.errorCode, 80), errorMessage: cleanString(deployment.errorMessage, 600),
+        commit: cleanString(meta.githubCommitSha, 60), branch: cleanString(meta.githubCommitRef, 100), commitMessage: cleanString(meta.githubCommitMessage, 200),
+      } };
     }
     if (name === "vercel_list_projects") {
       const connection = context.ephemeralTokens?.vercel ? { accessToken: context.ephemeralTokens.vercel } : await getVercelConnection(userId, { signal: context.signal });
@@ -1044,7 +1114,7 @@ export async function runGuardedNativeTool(name: string, rawArgs: unknown, valid
   const startedAt = Date.now();
   const definition = context.definitions.get(name);
   let normalizedArgs: unknown = rawArgs;
-  if (name.startsWith("github_mcp_") && isRecord(rawArgs) && typeof rawArgs.input_json === "string" && Object.keys(rawArgs).length === 1) {
+  if ((name.startsWith("github_mcp_") || remoteMcpToolName(name)) && isRecord(rawArgs) && typeof rawArgs.input_json === "string" && Object.keys(rawArgs).length === 1) {
     try {
       const parsed = JSON.parse(rawArgs.input_json) as unknown;
       normalizedArgs = isRecord(parsed) ? parsed : null;
