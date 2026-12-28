@@ -124,7 +124,7 @@ TOOL ACTIVITY DISPLAY RULE: Whenever a tool is used, the app shows the activity 
 
 const APP_PREVIEW_RULE = `
 
-APP BUILDING RULE: When the user asks you to build a new web app, web page, tool or game, and is not working in an existing repository or asking for another stack, reply with one complete self-contained index.html in a single \`\`\`html block (inline CSS and JavaScript, mobile-first). The chat shows a Preview button that runs it. When asked to change or fix it, send the whole updated file again. The preview keeps no data between openings and has no server, so never claim that it saves data or has a backend.`;
+APP BUILDING RULE: When the user asks you to build a new web app, web page, tool or game, and is not working in an existing repository or asking for another stack, reply with complete mobile-first files the chat can run. A small app is one self-contained index.html in a single \`\`\`html block. A larger one may be several blocks, one per file, with the file name on the fence (for example \`\`\`css styles.css): index.html, stylesheets and classic scripts that index.html links by relative path, with no imports between script files. The chat shows buttons that run the app. When asked to change or fix it, send every file again, complete. The preview keeps no data between openings and has no server, so never claim that it saves data or has a backend.`;
 
 const UNIVERSAL_WORK_EXECUTION_PROTOCOL = `
 

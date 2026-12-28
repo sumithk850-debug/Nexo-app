@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ComponentProps, useCallback } from "react";
+import { useEffect, useRef, useState, type ComponentProps, useCallback, createContext, useContext, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
@@ -56,6 +56,11 @@ import { WikipediaSourcesDrawer } from "./WikipediaSourcesDrawer";
 import { codeFileName, isFileCard } from "@/lib/codeCard";
 import { isPreviewableApp } from "@/lib/appPreview";
 import { AppPreview } from "./AppPreview";
+import { ProjectCard } from "./ProjectCard";
+import { extractProjectFiles, isProject } from "@/lib/appProject";
+
+/** True inside a reply shown as a project: its pages run from the project card, with their other files. */
+const InProject = createContext(false);
 import { ArtifactCard } from "./ArtifactCard";
 import { MediaParagraph, SearchImage } from "./SearchMedia";
 import { PresentationArtifactCard } from "./PresentationArtifactCard";
@@ -75,6 +80,7 @@ function CodeBlock({
   const [open, setOpen] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const closePreview = useCallback(() => setPreviewing(false), []);
+  const inProject = useContext(InProject);
   const code = String(children ?? "").replace(/\n$/, "");
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
@@ -129,7 +135,7 @@ function CodeBlock({
           </div>
         )}
         <div className="flex shrink-0 items-center gap-1">
-          {isPreviewableApp(lang, code) && (
+          {!inProject && isPreviewableApp(lang, code) && (
             <button
               type="button"
               onClick={() => setPreviewing(true)}
@@ -296,6 +302,8 @@ export function MessageBubble({
   onSuggestionSelect?: (suggestion: string) => void;
 }) {
   const isUser = message.role === "user";
+  const projectFiles = useMemo(() => (isUser || isStreaming ? [] : extractProjectFiles(message.content)), [isUser, isStreaming, message.content]);
+  const project = isProject(projectFiles);
   const model = message.modelId ? getPublicModel(message.modelId) : undefined;
   const attachments = message.imageAttachments ?? (message.imageAttachment ? [message.imageAttachment] : []);
   const [copied, setCopied] = useState(false);
@@ -531,6 +539,7 @@ export function MessageBubble({
             <span className="font-medium">Searching Wikipedia…</span>
           </div>
         )}
+        <InProject.Provider value={project}>
         {coderMode ? (
           <div className="space-y-2">
             {supabaseReadCards.map((card) => <SupabaseReadCard key={card.id} card={card} />)}
@@ -638,6 +647,8 @@ export function MessageBubble({
             ))}
           </div>
         )}
+        {project && <ProjectCard files={projectFiles} />}
+        </InProject.Provider>
 
         {message.artifact && (message.artifact.type === "presentation" ? <PresentationArtifactCard artifact={message.artifact} /> : <ArtifactCard artifact={message.artifact} />)}
 

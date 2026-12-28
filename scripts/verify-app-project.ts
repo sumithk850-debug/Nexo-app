@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync, rmSync } from "node:fs";
+import { buildProjectPage, extractProjectFiles, isProject, zipFiles } from "../lib/appProject";
+
+const reply = [
+  "```html index.html", '<!doctype html><html><head><link rel="stylesheet" href="./css/a.css"><script src="app.js" defer></script><script src="https://cdn.example/x.js"></script></head><body></body></html>', "```",
+  "```css css/a.css", "body{color:red}", "```",
+  "```javascript", "// app.js", 'document.body.textContent = "</script>";', "```",
+  "```css ../evil.css", "x", "```",
+  "```bash", "npm i", "```",
+].join("\n");
+const files = extractProjectFiles(reply);
+assert.deepEqual(files.map((f) => f.path), ["index.html", "css/a.css", "app.js"]);
+assert.equal(isProject(files), true);
+assert.equal(isProject(files.slice(0, 1)), false);
+const page = buildProjectPage(files);
+assert.ok(page.includes("<style>\nbody{color:red}"));
+assert.ok(page.includes('<script src="https://cdn.example/x.js"></script>'), "remote scripts stay as they are");
+assert.ok(page.includes('textContent = "<\\/script>"'));
+assert.ok(page.indexOf("textContent") > page.indexOf("<body>"), "deferred script runs after the body");
+
+const zip = "/tmp/kyvorix-verify.zip";
+writeFileSync(zip, zipFiles(files));
+try {
+  // Checked by an independent ZIP reader (names and CRCs), where one is installed.
+  const out = execFileSync("python3", ["-I", "-c", "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(','.join(z.namelist()))", zip]).toString().trim();
+  assert.equal(out, "index.html,css/a.css,app.js");
+} catch (error) {
+  if ((error as { code?: string }).code !== "ENOENT") throw error;
+}
+rmSync(zip);
+console.log("app project checks passed");
