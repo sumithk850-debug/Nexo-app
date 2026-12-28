@@ -6,7 +6,7 @@ import { Loader2, MessageSquare, Play, Trash2, X } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { buildProjectPage, type ProjectFile } from "@/lib/appProject";
 import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
-import { OPEN_PROJECTS_EVENT } from "@/lib/studioProject";
+import { EXPORT_PROJECT_EVENT, OPEN_PROJECTS_EVENT } from "@/lib/studioProject";
 import { AppPreview } from "./AppPreview";
 
 type Project = { id: string; name: string; version: number; created_at: string };
@@ -34,8 +34,14 @@ export function ProjectsPanel() {
 
   useEffect(() => {
     const onOpen = () => { setOpen(true); setProjects(null); void load(); };
+    // Exporting continues in the chat, so this screen gets out of the way.
+    const onExport = () => { setOpen(false); setRunning(null); };
     window.addEventListener(OPEN_PROJECTS_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_PROJECTS_EVENT, onOpen);
+    window.addEventListener(EXPORT_PROJECT_EVENT, onExport);
+    return () => {
+      window.removeEventListener(OPEN_PROJECTS_EVENT, onOpen);
+      window.removeEventListener(EXPORT_PROJECT_EVENT, onExport);
+    };
   }, [load]);
 
   const files = async (project: Project): Promise<ProjectFile[] | null> => {

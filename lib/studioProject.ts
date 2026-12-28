@@ -4,6 +4,7 @@
 import { safeProjectPath, type ProjectFile } from "./appProject";
 
 export const OPEN_PROJECTS_EVENT = "kyvorix:open-projects";
+export const EXPORT_PROJECT_EVENT = "kyvorix:export-project";
 export const MAX_PROJECT_BYTES = 400_000;
 /** Saved names per user and versions per name, so free storage cannot be filled by one account. */
 export const MAX_PROJECTS = 30;
@@ -28,4 +29,10 @@ export function cleanProjectFiles(value: unknown): ProjectFile[] | null {
 export function defaultProjectName(files: ProjectFile[]): string {
   const page = files.find((f) => /\.html?$/i.test(f.path));
   return cleanProjectName(/<title>([^<]*)<\/title>/i.exec(page?.content ?? "")?.[1]) || "My app";
+}
+
+/** Each app gets its own folder, so an export never overwrites the repository's own files. */
+export function projectFolder(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  return `apps/${slug || "my-app"}`;
 }

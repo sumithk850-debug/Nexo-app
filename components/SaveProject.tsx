@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Save } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import type { ProjectFile } from "@/lib/appProject";
-import { defaultProjectName } from "@/lib/studioProject";
+import { defaultProjectName, EXPORT_PROJECT_EVENT } from "@/lib/studioProject";
 
 /** Saves the files being previewed. Saving under an existing name adds a new version. */
-export function SaveProject({ files }: { files: ProjectFile[] }) {
+export function SaveProject({ files, onExport }: { files: ProjectFile[]; onExport: () => void }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(() => defaultProjectName(files));
   const [busy, setBusy] = useState(false);
@@ -34,6 +34,15 @@ export function SaveProject({ files }: { files: ProjectFile[] }) {
             <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-edge bg-void px-3 text-sm text-ink" />
           </label>
           <button type="submit" disabled={busy || !name.trim()} className="mt-2 h-10 w-full rounded-xl bg-cyan text-sm font-bold text-void disabled:opacity-50">{busy ? "Saving…" : "Save project"}</button>
+          <button
+            type="button"
+            disabled={!name.trim()}
+            onClick={() => { window.dispatchEvent(new CustomEvent(EXPORT_PROJECT_EVENT, { detail: { name, files } })); onExport(); }}
+            className="mt-2 h-10 w-full rounded-xl border border-edge text-sm font-semibold text-ink disabled:opacity-50"
+          >
+            Prepare GitHub pull request
+          </button>
+          <p className="mt-1 text-[11px] leading-4 text-ink-faint">Nothing is pushed until you approve it in the chat.</p>
           {message && <p role="status" className="mt-2 text-xs text-ink">{message}</p>}
         </form>
       )}

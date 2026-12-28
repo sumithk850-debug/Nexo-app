@@ -27,7 +27,11 @@ described as not for production. It can host one shared worker later. Check its 
 3. **Testing (done, in the browser):** Test button runs phone and desktop widths, taps buttons, collects errors and
    layout problems, shows console output, and sends them back with one tap. Screenshot and vision review through
    the runner is still to do.
-4. **Persistence and publishing:** saved projects, GitHub export, approved Vercel deploy, longer background jobs.
+4. **Persistence and publishing (done):** saved projects with versions (migration 028), and a GitHub pull request in
+   `apps/<name>/` through the existing chat approval. A repository that is linked to Vercel then deploys it.
+   Direct Vercel deployment without GitHub is not built: it needs a real Vercel account to verify.
+
+Still open: screenshot and vision review through the runner, and longer unattended build jobs.
 
 ## Safety
 

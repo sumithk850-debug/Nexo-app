@@ -70,6 +70,7 @@ import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/
 import { routeIntentOnClient } from "@/lib/intentClient";
 import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
 import { ProjectsPanel } from "@/components/ProjectsPanel";
+import { EXPORT_PROJECT_EVENT, projectFolder } from "@/lib/studioProject";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
 import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
@@ -1291,7 +1292,7 @@ export default function ChatPage() {
     setSecretModalOpen(false);
   }
 
-  async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string) {
+  async function prepareRepositoryProposal(messageId: string, actions: FileAction[], commitMessage: string, aiReviewed = true) {
     cancelledProposalPreparationRef.current.delete(messageId);
     if (pendingApproval?.proposalId && pendingApproval.status === "pending") {
       await authenticatedFetch("/api/github/proposals", {
@@ -1365,7 +1366,7 @@ export default function ChatPage() {
         `- Repository: ${selectedRepo}`,
         `- Files prepared: ${filesToCommit.length}`,
         `- Target: ${branchName} (isolated feature branch; main remains unchanged)`,
-        "- AI review: the required Correctness, Security, Regression, and Tests review was present.",
+        aiReviewed ? "- AI review: the required Correctness, Security, Regression, and Tests review was present." : "- AI review: none. These are the app files exactly as you previewed them.",
         "- Diff validation: existing-file patches were applied against current readable contents; repository file paths and base snapshot were checked server-side.",
         "- Server validation: repository access, write permission, file paths, and base commit snapshot verified.",
         "- Automated tests: not run against this unpushed snapshot; GitHub checks will run after the branch is pushed.",
@@ -1387,6 +1388,30 @@ export default function ChatPage() {
       if (chatId) await saveMessage(chatId, "assistant", report);
     }
   }
+
+  /** Turns a previewed app into the same approval-gated pull request as any other repository change. */
+  async function exportProject(project: { name: string; files: Array<{ path: string; content: string }> }) {
+    if (!user || !githubIntegrationEnabled || !selectedRepo) {
+      setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: "assistant", content: "To export this app, connect GitHub in Integrations and select one repository, then try again. Nothing was pushed." }]);
+      return;
+    }
+    const folder = projectFolder(project.name);
+    const actions: FileAction[] = [];
+    for (const file of project.files) {
+      const filePath = `${folder}/${file.path}`;
+      const found = await authenticatedFetch(`/api/github/file?userId=${encodeURIComponent(user.id)}&path=${encodeURIComponent(filePath)}`, { cache: "no-store" }).catch(() => null);
+      // An empty file cannot be pushed, so it is left out.
+      if (file.content.trim()) actions.push({ type: found?.ok ? "editing" : "creating", filePath, newContent: file.content });
+    }
+    await prepareRepositoryProposal(crypto.randomUUID(), actions, `Add ${project.name} app from KYVORIX AI Studio`, false);
+  }
+  const exportProjectRef = useRef(exportProject);
+  exportProjectRef.current = exportProject;
+  useEffect(() => {
+    const onExport = (event: Event) => void exportProjectRef.current((event as CustomEvent).detail);
+    window.addEventListener(EXPORT_PROJECT_EVENT, onExport);
+    return () => window.removeEventListener(EXPORT_PROJECT_EVENT, onExport);
+  }, []);
 
   async function handleChatApproval(userText: string, decision: "approve" | "refuse") {
     const pending = pendingApproval;

@@ -48,7 +48,7 @@ export function AppPreview({ code, fileName, files, onClose }: { code: string; f
       <header className="relative flex items-center gap-2 border-b border-edge bg-panel-raised px-2 py-1.5">
         <button type="button" onClick={onClose} aria-label="Close preview" className={button}><X className="h-5 w-5" /></button>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{fileName}</span>
-        <SaveProject files={files ?? [{ path: "index.html", content: code }]} />
+        <SaveProject files={files ?? [{ path: "index.html", content: code }]} onExport={onClose} />
         <button type="button" onClick={() => { setReports(null); setChecking(true); }} disabled={checking} className={`${button} px-2`}>
           {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />} Test
         </button>

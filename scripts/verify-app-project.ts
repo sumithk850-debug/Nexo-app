@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFileSync, rmSync } from "node:fs";
 import { buildProjectPage, extractProjectFiles, isProject, zipFiles } from "../lib/appProject";
-import { cleanProjectFiles, cleanProjectName, defaultProjectName, MAX_PROJECT_BYTES } from "../lib/studioProject";
+import { cleanProjectFiles, cleanProjectName, defaultProjectName, MAX_PROJECT_BYTES, projectFolder } from "../lib/studioProject";
 
 const reply = [
   "```html index.html", '<!doctype html><html><head><link rel="stylesheet" href="./css/a.css"><script src="app.js" defer></script><script src="https://cdn.example/x.js"></script></head><body></body></html>', "```",
@@ -36,4 +36,6 @@ assert.equal(cleanProjectFiles([{ path: "a.js", content: "x".repeat(MAX_PROJECT_
 assert.equal(cleanProjectFiles(files)?.length, 3);
 assert.equal(cleanProjectName("  a \n b "), "a b");
 assert.equal(defaultProjectName([{ path: "index.html", content: "<title>Todo</title>" }]), "Todo");
+assert.equal(projectFolder("My Todo App!"), "apps/my-todo-app");
+assert.equal(projectFolder("../.."), "apps/my-app");
 console.log("app project checks passed");
