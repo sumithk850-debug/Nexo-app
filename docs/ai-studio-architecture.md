@@ -23,8 +23,10 @@ described as not for production. It can host one shared worker later. Check its 
 ## Phases
 
 1. **Preview (done in this change):** Preview button on a full HTML page, restart, errors, one-tap fix.
-2. **Multi-file projects:** project panel, file tree, ZIP download, preview built from the files.
-3. **Testing:** the browser runner opens the preview build, screenshots and console logs go back to the model.
+2. **Multi-file projects (done):** files of one reply run together, listed on a card, ZIP download.
+3. **Testing (done, in the browser):** Test button runs phone and desktop widths, taps buttons, collects errors and
+   layout problems, shows console output, and sends them back with one tap. Screenshot and vision review through
+   the runner is still to do.
 4. **Persistence and publishing:** saved projects, GitHub export, approved Vercel deploy, longer background jobs.
 
 ## Safety

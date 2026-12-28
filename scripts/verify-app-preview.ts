@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { addPreviewError, buildPreviewDocument, isPreviewableApp, previewFixPrompt } from "../lib/appPreview";
+import { addPreviewError, buildPreviewDocument, isPreviewableApp, previewFixPrompt, summarizeChecks } from "../lib/appPreview";
 
 assert.equal(isPreviewableApp("html", "<!DOCTYPE html><p>x</p>"), true);
 assert.equal(isPreviewableApp("html", "<div>fragment</div>"), false);
@@ -15,4 +15,11 @@ for (let i = 0; i < 9; i += 1) errors = addPreviewError(addPreviewError(errors, 
 assert.deepEqual(errors, ["e0", "e1", "e2", "e3", "e4"]);
 assert.equal(addPreviewError([], { toString: () => "x" }).length, 0);
 assert.ok(previewFixPrompt("index.html", ["a"]).includes("- a"));
+assert.deepEqual(
+  summarizeChecks([
+    { width: 360, errors: ["boom"], problems: ["wide"], tapped: 1 },
+    { width: 1280, errors: ["boom"], problems: [], tapped: 1 },
+  ]),
+  ["boom", "wide (at 360px)"],
+);
 console.log("app preview checks passed");
