@@ -115,7 +115,8 @@ function happy(call: Call): Result {
   if (method === "GET" && url === `${API}/git/commits/base1`) return { status: 200, body: { tree: { sha: "tree1" } } };
   if (method === "GET" && url === `${API}/git/trees/tree1?recursive=1`) {
     return { status: 200, body: { truncated: false, tree: [{ path: "README.md", mode: "100644", type: "blob", sha: "b0" }] } };
-  }
+  } 
+  if (method === "GET" && url === `${API}/git/blobs/b0`) return { status: 200, body: { content: Buffer.from("# Original README\n").toString("base64"), encoding: "base64" } };
   if (method === "POST" && url === `${API}/git/blobs`) return { status: 201, body: { sha: "blob1" } };
   if (method === "POST" && url === `${API}/git/trees`) return { status: 201, body: { sha: "tree2" } };
   if (method === "POST" && url === `${API}/git/commits`) return { status: 201, body: { sha: "commit2" } };
