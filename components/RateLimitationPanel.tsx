@@ -151,7 +151,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
             <div>
               <h3 className="text-xs font-semibold text-white">Plan & Feature Access</h3>
               <p className="mt-1 text-[11px] text-slate-400">Current plan: <span className="font-semibold uppercase text-amber-200">{plan}</span></p>
-              <p className="mt-1 text-[10px] text-slate-500">{["pro", "ultra"].includes(plan) ? "Low, Medium and Max modes are enabled." : "Low and Medium are available. Max requires Pro or Ultra."}</p>
+              <p className="mt-1 text-[10px] text-slate-500">{["pro", "ultra"].includes(plan) ? "Low, Medium, Light and Max modes are enabled." : "Low, Medium and Light are available. Max requires Pro or Ultra."}</p>
             </div>
             <span className={`rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider ${["pro", "ultra"].includes(plan) ? "border-amber-300/30 bg-amber-300/10 text-amber-200" : "border-white/10 bg-white/5 text-slate-300"}`}>{["pro", "ultra"].includes(plan) ? "MAX UNLOCKED" : "FREE ACCESS"}</span>
           </section>

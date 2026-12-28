@@ -56,6 +56,7 @@ export function estimateTokens(text: string): number {
 export const MODEL_COST_MULTIPLIER: Partial<Record<NexoModelId, number>> = {
   "nexio-1.1": 1,
   "spadec-3.5": 1.5,
+  "velox-2.0": 2,
   "galex-4.0": 2,
   "brainex-10.8": 3,
   "craft-v3": 5,
@@ -127,6 +128,7 @@ function getTokensColumn(modelId: NexoModelId): string | null {
   switch (modelId) {
     case "nexio-1.1": return "nexio_tokens";
     case "spadec-3.5": return "spadec_tokens";
+    case "velox-2.0": return "spadec_tokens";
     case "galex-4.0": return "galex_tokens";
     case "brainex-10.8": return "brainex_tokens";
     case "craft-v3": return "craft_tokens";

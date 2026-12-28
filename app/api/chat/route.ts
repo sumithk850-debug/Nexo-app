@@ -11,6 +11,8 @@ import {
   providerForCandidate,
   hasConfiguredProviderKey,
   CRAFT_V5_PROVIDER_CONFIG,
+  VAAYA_API_ENDPOINT,
+  type ProviderId,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
 import { buildGithubContext } from "@/lib/githubContext.server";
@@ -22,7 +24,7 @@ import { resolveChatRouting } from "@/lib/chatRouting";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
-import { CODER_DAILY_TOKEN_LIMIT, getMaxDailyTokenLimit, tokensToCredits } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, FREE_MODE_CREDIT_MULTIPLIERS, getMaxDailyTokenLimit, maxRawTokensForFreeBudget, scaleFreeModeTokens, tokensToCredits } from "@/lib/intelligenceQuota";
 import { MAX_AUTOMATIC_RESPONSE_CONTINUATIONS, RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import {
   BACKGROUND_RESUME_HEADER,
@@ -298,6 +300,7 @@ REPOSITORY ACTION PROTOCOL (MANDATORY FOR EVERY KYVORIX MODEL):
 const MODEL_TOKEN_LIMITS: Partial<Record<NexoModelId, number>> = {
   "nexio-1.1": 16384,
   "spadec-3.5": 16384,
+  "velox-2.0": 8192,
   "galex-4.0": 32768,
   "brainex-10.8": 8192,
   "craft-v3": 3000,
@@ -892,6 +895,8 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       );
     }
 
+    const isLightMode = !isCoderMode && modelId === "velox-2.0";
+    const vaayaApiKey = process.env.VAAYA_API_KEY;
     const geminiApiKey = process.env.GEMINI_API_KEY;
     const groqApiKey = process.env.GROQ_API_KEY;
     const openRouterApiKey =
@@ -901,13 +906,15 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       openrouter: Boolean(openRouterApiKey),
       gemini: Boolean(geminiApiKey),
       groq: Boolean(groqApiKey),
+      vaaya: Boolean(vaayaApiKey),
     });
 
     if (!hasProviderKey) {
       return new Response(
         JSON.stringify({
-          error:
-            "The KYVORIX intelligence service is temporarily unavailable. Please try again shortly.",
+          error: isLightMode
+            ? "Light mode is temporarily unavailable right now. Please try Low or Medium mode, or check back shortly."
+            : "The KYVORIX intelligence service is temporarily unavailable. Please try again shortly.",
         }),
         {
           status: 503,
@@ -1313,7 +1320,8 @@ Structure your review with clear sections and use code examples where helpful.`;
     // preflight runs here, and each real tool call appears as its own step.
     const requestIntelligenceMode: IntelligenceMode =
       modelId === "nexio-1.1" ? "low" :
-      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+      modelId === "spadec-3.5" || modelId === "velox-2.0" || modelId === "galex-4.0" ? "medium" : "max";
+    const scaleCharge = (rawTokens: number) => isLightMode ? scaleFreeModeTokens(rawTokens, "light") : rawTokens;
 
     // A single parent reservation covers native tool rounds and the final
     // provider response for both Intelligence and Coder/Craft V5.
@@ -1382,7 +1390,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           ? "Your daily Max allowance has been reached. A checkpoint has been saved — press Continue after it resets."
           : freeQuotaPending
             ? "The remaining Free Credits are temporarily reserved by another active request. Please retry shortly. The five-hour cooldown starts only if completed usage exhausts the allowance."
-            : "Your shared Low and Medium allowance of 500 Free Credits has been exhausted. A five-hour cooldown has started; press Continue after it resets.";
+            : "Your shared Low, Medium, and Light allowance of 500 Free Credits has been exhausted. A five-hour cooldown has started; press Continue after it resets.";
       if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
         cleanupBackgroundMonitor();
         const savedText = accumulatedPrefix.trim()
@@ -1540,21 +1548,24 @@ Structure your review with clear sections and use code examples where helpful.`;
       model: config.model,
       capabilityModelId: isCoderMode ? activeCoderModel : modelId,
       fallbackModels: config.fallbackModels,
+      vaayaFallbackModels: config.vaayaFallbackModels,
       geminiFallbackModels: config.geminiFallbackModels,
       groqFallbackModels: config.groqFallbackModels,
       usageMode: undefined,
       usageReservationManagedExternally: true,
-      maxUsageTokens: Math.max(1, Math.floor(requestTokenBudget * 0.5)),
+      usageMultiplier: isLightMode ? FREE_MODE_CREDIT_MULTIPLIERS.light : 1,
+      maxUsageTokens: Math.max(1, Math.floor((isLightMode ? maxRawTokensForFreeBudget(requestTokenBudget, "light") : requestTokenBudget) * 0.5)),
       onProviderUsage: (tokens) => { nativeToolActualTokens += tokens; },
       sessionId,
       reasoningEffort: isCoderMode ? "high" : answerNow || requestIntelligenceMode === "low" ? "low" : requestIntelligenceMode === "medium" ? "medium" : "high",
-      maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor(requestTokenBudget / 8))),
+      maxCompletionTokens: isCoderMode ? 1200 : Math.max(1, Math.min(isLightMode ? 2048 : requestIntelligenceMode === "low" ? 600 : requestIntelligenceMode === "medium" ? 1200 : 2000, Math.floor((isLightMode ? maxRawTokensForFreeBudget(requestTokenBudget, "light") : requestTokenBudget) / 8))),
       // Rules about how to word and lay out the reply are not sent to the tool round, whose text is never shown.
       systemPrompt: [REPOSITORY_ACTION_PROTOCOL, CLARIFICATION_BOARD_PROTOCOL, STRUCTURED_RESPONSE_PROTOCOL, COMPANION_CONVERSATION_PROTOCOL, CREATOR_CREDITS_PROTOCOL]
         .reduce((prompt, block) => prompt.replace(block, ""), systemPrompt),
       messages,
       userId,
       githubEnabled,
+      vaayaApiKey,
       openRouterApiKey,
       geminiApiKey,
       groqApiKey,
@@ -1614,16 +1625,21 @@ Structure your review with clear sections and use code examples where helpful.`;
           )
         : modelId === "nexio-1.1"
           ? 2048
-          : modelId === "spadec-3.5" || modelId === "galex-4.0"
-            ? 4096
-            : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
+          : modelId === "velox-2.0"
+            ? 8192
+            : modelId === "spadec-3.5" || modelId === "galex-4.0"
+              ? 4096
+              : MODEL_TOKEN_LIMITS[modelId] ?? 8192;
 
     const hasToolContext = Boolean(nativeToolResult.contextBlock);
     const intelligenceMode = requestIntelligenceMode;
     let requestOutputTokenLimit = outputTokenLimit;
     // Keep native-tool usage inside the same reservation and cap the final
     // provider response to whatever remains from this request's daily budget.
-    requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, requestTokenBudget - nativeToolActualTokens));
+    const remainingRawForFinal = isLightMode
+      ? maxRawTokensForFreeBudget(Math.max(0, requestTokenBudget - scaleCharge(nativeToolActualTokens)), "light")
+      : Math.max(0, requestTokenBudget - nativeToolActualTokens);
+    requestOutputTokenLimit = Math.min(outputTokenLimit, Math.max(1, remainingRawForFinal));
     const MAX_RETRIES_PER_MODEL = 0;
     if (
       activeCheckpointCycle < MAX_CHECKPOINT_RESUME_CYCLES &&
@@ -1648,7 +1664,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         checkpoint,
       });
       if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
+        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch(() => {});
         intelligenceReservationId = null;
       }
       if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
@@ -1731,39 +1747,42 @@ Structure your review with clear sections and use code examples where helpful.`;
     let lastProviderError: unknown = null;
     progress.start("connect");
 
-    let activeProvider:
-      | "openrouter"
-      | "gemini"
-      | "groq" = "openrouter";
+    let activeProvider: ProviderId = "openrouter";
 
     const candidateModels = candidateModelsFor(config);
 
     providerAttempt:
     for (const candidateModel of candidateModels) {
       const candidateProvider = providerForCandidate(config, candidateModel);
+      const useVaaya = candidateProvider === "vaaya";
       const useGroq = candidateProvider === "groq";
       const useGemini = candidateProvider === "gemini";
+      const maxRetries = useVaaya ? 1 : MAX_RETRIES_PER_MODEL;
 
-      const candidateApiKey = useGroq
-        ? groqApiKey
-        : useGemini
-          ? geminiApiKey
-          : openRouterApiKey;
+      const candidateApiKey = useVaaya
+        ? vaayaApiKey
+        : useGroq
+          ? groqApiKey
+          : useGemini
+            ? geminiApiKey
+            : openRouterApiKey;
 
       if (!candidateApiKey) continue;
 
       for (
         let attempt = 0;
-        attempt <= MAX_RETRIES_PER_MODEL;
+        attempt <= maxRetries;
         attempt++
       ) {
         try {
           upstreamRes = await fetch(
             useGemini
               ? `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(candidateApiKey)}`
-              : useGroq
-                ? GROQ_API_BASE
-                : OPENROUTER_ENDPOINT,
+              : useVaaya
+                ? VAAYA_API_ENDPOINT
+                : useGroq
+                  ? GROQ_API_BASE
+                  : OPENROUTER_ENDPOINT,
             {
               method: "POST",
               headers: useGemini
@@ -1775,7 +1794,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                     "Content-Type":
                       "application/json",
                     Authorization: `Bearer ${candidateApiKey}`,
-                    ...(useGroq
+                    ...(useGroq || useVaaya
                       ? {}
                       : {
                           "HTTP-Referer":
@@ -1906,11 +1925,13 @@ Structure your review with clear sections and use code examples where helpful.`;
         }
 
         if (upstreamRes?.ok && upstreamRes.body) {
-          activeProvider = useGroq
-            ? "groq"
-            : useGemini
-              ? "gemini"
-              : "openrouter";
+          activeProvider = useVaaya
+            ? "vaaya"
+            : useGroq
+              ? "groq"
+              : useGemini
+                ? "gemini"
+                : "openrouter";
 
           break providerAttempt;
         }
@@ -1926,9 +1947,12 @@ Structure your review with clear sections and use code examples where helpful.`;
 
         if (
           isTransient &&
-          attempt < MAX_RETRIES_PER_MODEL
+          attempt < maxRetries
         ) {
-          const delay = 1_000;
+          const retryAfter = upstreamRes?.headers.get("retry-after");
+          const retrySeconds = retryAfter ? Number(retryAfter) : NaN;
+          const retryDateDelay = retryAfter && !Number.isFinite(retrySeconds) ? Date.parse(retryAfter) - Date.now() : NaN;
+          const delay = Math.max(250, Math.min(2_000, Number.isFinite(retrySeconds) ? retrySeconds * 1_000 : Number.isFinite(retryDateDelay) ? retryDateDelay : 1_000));
 
           console.warn(
             `[chat] Upstream unavailable (${status || "timeout"}), retrying in ${delay}ms`
@@ -1953,7 +1977,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       !upstreamRes.body
     ) {
       if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch((error) => {
+        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch((error) => {
           console.error("[usage] Failed to release reservation after provider failure:", error instanceof Error ? error.message : "unknown");
         });
         intelligenceReservationId = null;
@@ -1970,8 +1994,9 @@ Structure your review with clear sections and use code examples where helpful.`;
         "Something went wrong reaching KYVORIX. Please try again.";
 
       if (status === 429) {
-        errMsg =
-          "Kyvorix is briefly busy. Please wait a moment and try again.";
+        errMsg = isLightMode
+          ? "Light mode has reached its temporary usage or rate limit. Please wait a moment and try again, or switch to Low or Medium mode."
+          : "Kyvorix is briefly busy. Please wait a moment and try again.";
       } else if (
         status === 502 ||
         status === 503
@@ -2104,7 +2129,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
           return;
         }
-        await finalizeIntelligenceTokens(intelligenceReservationId, providerActualTokens + nativeToolActualTokens);
+        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(providerActualTokens + nativeToolActualTokens));
         intelligenceReservationId = null;
       }
       usageRecorded = true;
@@ -2357,7 +2382,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           });
           const canResume = canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash);
           if (intelligenceReservationId && providerActualTokens === null) {
-            await finalizeIntelligenceTokens(intelligenceReservationId, nativeToolActualTokens, nativeToolActualTokens === 0).catch(() => {});
+            await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch(() => {});
             intelligenceReservationId = null;
           } else {
             await persistTokenUsage();

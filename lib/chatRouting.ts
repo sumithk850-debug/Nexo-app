@@ -1,5 +1,5 @@
 // KYVORIX AI — strict separation between regular chat and Coder Agent routing.
-export type PublicChatModelId = "nexio-1.1" | "spadec-3.5" | "galex-4.0" | "brainex-10.8" | "craft-v3";
+export type PublicChatModelId = "nexio-1.1" | "spadec-3.5" | "velox-2.0" | "galex-4.0" | "brainex-10.8" | "craft-v3";
 export type PublicCoderModelId = "craft-v3-lite" | "craft-v5" | "craft-v3" | "craft-v4";
 export interface ChatRoutingInput { modelId: PublicChatModelId; isCoderMode: unknown; coderModel?: unknown; }
 export interface ChatRoutingDecision {

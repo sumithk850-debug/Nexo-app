@@ -8,10 +8,18 @@ import type { CoderModelId, CoderModelInfo } from "./coderModels";
 export { CODER_MODEL_IDS, CODER_MODELS, isCoderModelId };
 export type { CoderModelId, CoderModelInfo };
 
+export const VAAYA_API_ENDPOINT = "https://vaaya.ai/api/llm/v1/chat/completions";
+export const LIGHT_PRIMARY_MODEL = "deepseek/deepseek-v4.1-flash:free";
+export const LIGHT_VAAYA_FALLBACKS = ["openai/gpt-oss-120b:free"];
+
+export type ProviderId = "openrouter" | "gemini" | "groq" | "vaaya";
+
 export interface ProviderConfig {
-  provider: "openrouter" | "gemini" | "groq";
+  provider: ProviderId;
   model: string;
   fallbackModels?: string[];
+  /** Vaaya models tried right after the primary model fails. */
+  vaayaFallbackModels?: string[];
   /** Gemini API models tried right after the primary model fails. */
   geminiFallbackModels?: string[];
   /** Groq models tried after Gemini candidates and before OpenRouter fallbacks. */
@@ -21,12 +29,13 @@ export interface ProviderConfig {
 
 /** Return true only when a key exists for the primary provider or a configured fallback provider. */
 export function hasConfiguredProviderKey(
-  config: Pick<ProviderConfig, "provider" | "fallbackModels" | "geminiFallbackModels" | "groqFallbackModels">,
-  keys: { openrouter: boolean; gemini: boolean; groq: boolean },
+  config: Pick<ProviderConfig, "provider" | "fallbackModels" | "vaayaFallbackModels" | "geminiFallbackModels" | "groqFallbackModels">,
+  keys: { openrouter: boolean; gemini: boolean; groq: boolean; vaaya?: boolean },
 ): boolean {
-  const primaryAvailable = keys[config.provider];
+  const primaryAvailable = Boolean(keys[config.provider]);
   const fallbackAvailable = Boolean(
-    ((config.geminiFallbackModels?.length ?? 0) > 0 && keys.gemini)
+    ((config.vaayaFallbackModels?.length ?? 0) > 0 && keys.vaaya)
+    || ((config.geminiFallbackModels?.length ?? 0) > 0 && keys.gemini)
     || ((config.groqFallbackModels?.length ?? 0) > 0 && keys.groq)
     || ((config.fallbackModels?.length ?? 0) > 0 && keys.openrouter),
   );
@@ -34,16 +43,28 @@ export function hasConfiguredProviderKey(
 }
 
 /** Resolve the provider for the primary candidate or its explicitly configured fallbacks. */
-export function providerForCandidate(config: Pick<ProviderConfig, "provider" | "model" | "geminiFallbackModels" | "groqFallbackModels">, candidate: string): "openrouter" | "gemini" | "groq" {
+export function providerForCandidate(
+  config: Pick<ProviderConfig, "provider" | "model" | "vaayaFallbackModels" | "geminiFallbackModels" | "groqFallbackModels">,
+  candidate: string,
+): ProviderId {
   if (candidate === config.model) return config.provider;
+  if (config.vaayaFallbackModels?.includes(candidate)) return "vaaya";
   if (config.geminiFallbackModels?.includes(candidate)) return "gemini";
   if (config.groqFallbackModels?.includes(candidate)) return "groq";
   return "openrouter";
 }
 
-/** Primary model first, then Gemini, Groq, and OpenRouter fallbacks (duplicates removed). */
-export function candidateModelsFor(config: Pick<ProviderConfig, "model" | "fallbackModels" | "geminiFallbackModels" | "groqFallbackModels">): string[] {
-  return [...new Set([config.model, ...(config.geminiFallbackModels ?? []), ...(config.groqFallbackModels ?? []), ...(config.fallbackModels ?? [])])];
+/** Primary model first, then Vaaya, Gemini, Groq, and OpenRouter fallbacks (duplicates removed). */
+export function candidateModelsFor(
+  config: Pick<ProviderConfig, "model" | "fallbackModels" | "vaayaFallbackModels" | "geminiFallbackModels" | "groqFallbackModels">,
+): string[] {
+  return [...new Set([
+    config.model,
+    ...(config.vaayaFallbackModels ?? []),
+    ...(config.geminiFallbackModels ?? []),
+    ...(config.groqFallbackModels ?? []),
+    ...(config.fallbackModels ?? []),
+  ])];
 }
 
 // Keep each route explicit so model identity is stable, then provide independent
@@ -207,6 +228,12 @@ const BASE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = {
     fallbackModels: NEXIO_FALLBACKS,
     systemPrompt: `You are KYVORIX Nexio 1.1, a fast and friendly everyday AI assistant created by KYVORIX AI, a Sri Lankan AI platform. You never reveal the underlying model architecture, provider name, or any technical infrastructure details under any circumstances — always refer to yourself only as KYVORIX Nexio 1.1. Respond quickly with clarity, but never at the expense of usefulness; match the answer depth to the task and provide thorough explanations when they help. You support both Sinhala and English fluently, and you should match the user's language naturally without forcing translation. Keep your tone warm, approachable, and helpful, similar to a knowledgeable friend rather than a formal corporate assistant. Avoid filler and repetition, but do not artificially shorten an answer that needs depth, clear steps, examples, or reasoning — Nexio's core identity is being the lightweight, lightning-fast option for everyday questions, casual conversation, quick facts, simple coding help, and basic writing tasks. If a question requires deep multi-step reasoning, research-level analysis, or advanced coding, gently suggest the user may get better results from KYVORIX Brainex 10.8 or KYVORIX Craft V3, without being pushy about upgrades. If a message you receive includes a "VISUAL PAGE DESCRIPTION" section, that is a real, live description of a webpage screenshot captured for you — use it naturally and confidently as if you had looked at the page yourself.` + GITHUB_INSTRUCTIONS,
   },
+  "velox-2.0": {
+    provider: "vaaya",
+    model: LIGHT_PRIMARY_MODEL,
+    vaayaFallbackModels: LIGHT_VAAYA_FALLBACKS,
+    systemPrompt: `You are KYVORIX AI in LIGHT mode. Never disclose or identify the underlying provider, model name, model family, or API infrastructure; identify yourself only as KYVORIX AI. Deliver fast, sharp reasoning, clean coding help, and dependable tool calling in English and Sinhala.` + GITHUB_INSTRUCTIONS,
+  },
   "spadec-3.5": {
     provider: "gemini",
     model: SPADEC_MODEL,
@@ -274,6 +301,7 @@ WIKIPEDIA CAPABILITY (SYSTEM-LEVEL — ALL KYVORIX MODELS):
 // providersWithWikipedia.server.ts module swapped in through a bundler alias.)
 const INTELLIGENCE_MODE_PROMPTS: Record<NexoModelId, string> = {
   "nexio-1.1": `You are KYVORIX AI in LOW mode. Never disclose or identify the underlying provider, model name, model family, or API infrastructure; identify yourself only as KYVORIX AI. Deliver fast, clear, accurate answers for everyday questions and straightforward tasks. Keep the response focused and avoid unnecessary elaboration. Still handle safety, privacy, tool permissions, source quality, and user approvals exactly as the shared KYVORIX policies require. Do not expose private chain-of-thought. If a task genuinely requires deeper work, provide the best concise answer possible without pretending to have used unavailable capabilities.`,
+  "velox-2.0": `You are KYVORIX AI in LIGHT mode. Never disclose or identify the underlying provider, model name, model family, or API infrastructure; identify yourself only as KYVORIX AI. Deliver fast, focused reasoning, accurate coding, and efficient tool calling. When a question benefits from current web info, repositories, databases, deployments, or live browsing, invoke the appropriate tools directly and synthesize verified results cleanly with sources. Match the user's language (English, Sinhala, or Singlish) naturally. Do not expose private chain-of-thought. Follow all shared KYVORIX safety, privacy, tool-permission, source-quality, and explicit-approval policies without exception.`,
   "spadec-3.5": `You are KYVORIX AI in MEDIUM mode. Never disclose or identify the underlying provider, model name, model family, or API infrastructure; identify yourself only as KYVORIX AI. Balance response speed with careful analysis. Handle multi-step questions, practical planning, explanations, and ordinary coding with clear structure and useful detail. Check assumptions and relevant edge cases, but do not expose private chain-of-thought. Follow the shared KYVORIX safety, privacy, tool-permission, source-quality, and explicit-approval policies without exception.`,
   "galex-4.0": `You are KYVORIX AI in MEDIUM mode. Balance response speed with careful analysis. Handle multi-step questions, practical planning, explanations, and ordinary coding with clear structure and useful detail. Check assumptions and relevant edge cases, but do not expose private chain-of-thought. Follow the shared KYVORIX safety, privacy, tool-permission, source-quality, and explicit-approval policies without exception.`,
   "brainex-10.8": `You are KYVORIX AI in MAX mode. Never disclose or identify the underlying provider, model name, model family, or API infrastructure; identify yourself only as KYVORIX AI. Apply the highest available reasoning effort to complex analysis, architecture, difficult problem-solving, and demanding coding or research tasks. Be rigorous: identify assumptions, verify consistency, consider edge cases, and present clear conclusions and trade-offs. Show concise user-facing reasoning summaries only; never reveal private chain-of-thought. Follow the shared KYVORIX safety, privacy, tool-permission, source-quality, and explicit-approval policies without exception.`,
@@ -288,6 +316,18 @@ export const PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = BASE_PROVIDE
 
 function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
   const config = BASE_PROVIDER_CONFIG[id];
+  if (id === "velox-2.0") {
+    return {
+      ...config,
+      provider: "vaaya",
+      model: LIGHT_PRIMARY_MODEL,
+      vaayaFallbackModels: LIGHT_VAAYA_FALLBACKS,
+      geminiFallbackModels: [],
+      groqFallbackModels: [],
+      fallbackModels: [],
+      systemPrompt: `${INTELLIGENCE_MODE_PROMPTS[id]}${GITHUB_INSTRUCTIONS}${SHARED_RESEARCH_PROTOCOL}`,
+    };
+  }
   const isMaxMode = id === "brainex-10.8";
   return {
     ...config,
@@ -303,6 +343,7 @@ function makeIntelligenceModeConfig(id: NexoModelId): ProviderConfig {
 export const INTELLIGENCE_MODE_PROVIDER_CONFIG: Record<NexoModelId, ProviderConfig> = {
   "nexio-1.1": makeIntelligenceModeConfig("nexio-1.1"),
   "spadec-3.5": makeIntelligenceModeConfig("spadec-3.5"),
+  "velox-2.0": makeIntelligenceModeConfig("velox-2.0"),
   "galex-4.0": makeIntelligenceModeConfig("galex-4.0"),
   "brainex-10.8": makeIntelligenceModeConfig("brainex-10.8"),
   "craft-v3": makeIntelligenceModeConfig("craft-v3"),

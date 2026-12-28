@@ -24,3 +24,24 @@ export function getMaxDailyTokenLimit(plan: string | null | undefined): number {
     ? MAX_DAILY_TOKEN_LIMITS[normalized as PaidIntelligencePlan]
     : 0;
 }
+
+/** Relative Free Credit weights for Free-tier chat modes. Light uses more credits than Low and Medium. */
+export const FREE_MODE_CREDIT_MULTIPLIERS = {
+  low: 1,
+  medium: 1,
+  light: 1.5,
+} as const;
+
+export type FreeCreditMode = keyof typeof FREE_MODE_CREDIT_MULTIPLIERS;
+
+/** Scale provider-reported token usage into Free Credit tokens for the active Free-tier mode. */
+export function scaleFreeModeTokens(tokens: number, mode: FreeCreditMode): number {
+  if (!Number.isFinite(tokens) || tokens <= 0) return 0;
+  return Math.max(0, Math.ceil(tokens * FREE_MODE_CREDIT_MULTIPLIERS[mode]));
+}
+
+/** Max raw tokens that can fit inside a remaining Free Credit budget for the active Free-tier mode. */
+export function maxRawTokensForFreeBudget(remainingFreeTokens: number, mode: FreeCreditMode): number {
+  if (!Number.isFinite(remainingFreeTokens) || remainingFreeTokens <= 0) return 0;
+  return Math.max(0, Math.floor(remainingFreeTokens / FREE_MODE_CREDIT_MULTIPLIERS[mode]));
+}

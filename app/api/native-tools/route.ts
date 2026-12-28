@@ -29,10 +29,11 @@ export async function POST(request: NextRequest) {
     if (verified.response) return verified.response;
 
     const isCoderMode = body.isCoderMode === true;
+    const isLightMode = !isCoderMode && modelId === "velox-2.0";
     const verifiedPlan = String(verified.user.app_metadata?.plan ?? verified.user.app_metadata?.subscription_tier ?? "").toLowerCase();
     const intelligenceMode: IntelligenceMode =
       modelId === "nexio-1.1" ? "low" :
-      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
+      modelId === "spadec-3.5" || modelId === "velox-2.0" || modelId === "galex-4.0" ? "medium" : "max";
     if (!isCoderMode && intelligenceMode === "max" && !["pro", "ultra"].includes(verifiedPlan)) {
       return Response.json({ error: "max_mode_locked", message: "Max mode is available on Pro and Ultra plans." }, { status: 403 });
     }
@@ -89,17 +90,20 @@ export async function POST(request: NextRequest) {
             model: config.model,
             capabilityModelId,
             fallbackModels: config.fallbackModels,
+            vaayaFallbackModels: config.vaayaFallbackModels,
             geminiFallbackModels: config.geminiFallbackModels,
-             groqFallbackModels: config.groqFallbackModels,
+            groqFallbackModels: config.groqFallbackModels,
             systemPrompt: config.systemPrompt + ephemeralTokenPrompt(ephemeralKinds(ephemeralTokens)),
             messages,
             userId: verified.user.id,
             githubEnabled: Boolean(body.githubEnabled),
             usageMode: isCoderMode ? undefined : intelligenceMode,
+            usageMultiplier: isLightMode ? 1.5 : 1,
             sessionId,
             dailyTokenLimit: intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
             reasoningEffort: isCoderMode ? "high" : intelligenceMode === "low" ? "low" : intelligenceMode === "medium" ? "medium" : "high",
-            maxCompletionTokens: isCoderMode ? 1200 : intelligenceMode === "low" ? 600 : intelligenceMode === "medium" ? 1200 : 2000,
+            maxCompletionTokens: isCoderMode ? 1200 : isLightMode ? 2048 : intelligenceMode === "low" ? 600 : intelligenceMode === "medium" ? 1200 : 2000,
+            vaayaApiKey: process.env.VAAYA_API_KEY,
             openRouterApiKey: process.env.OPENROUTER_API_KEY,
             geminiApiKey: process.env.GEMINI_API_KEY,
             groqApiKey: process.env.GROQ_API_KEY,

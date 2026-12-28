@@ -1,9 +1,9 @@
 "use client";
 
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
-import { Lock, Check, Zap, Brain, Sparkles } from "lucide-react";
+import { Lock, Check, Gauge, Zap, Brain, Sparkles } from "lucide-react";
 
-const ICONS = { "nexio-1.1": Zap, "spadec-3.5": Brain, "brainex-10.8": Sparkles } as const;
+const ICONS = { "nexio-1.1": Zap, "spadec-3.5": Brain, "velox-2.0": Gauge, "brainex-10.8": Sparkles } as const;
 
 export function ModelPicker({
   selected,
@@ -33,7 +33,14 @@ export function ModelPicker({
             <span className="flex min-w-0 items-center gap-2.5">
               <Icon className={`h-4 w-4 flex-shrink-0 ${active ? "text-cyan" : "text-ink-muted"}`} />
               <span className="min-w-0">
-                <span className={`block truncate text-sm font-semibold ${active ? "text-cyan" : "text-ink"}`}>{mode.name}</span>
+                <span className={`flex items-center gap-1.5 truncate text-sm font-semibold ${active ? "text-cyan" : "text-ink"}`}>
+                  <span className="truncate">{mode.name}</span>
+                  {mode.isNew && (
+                    <span className="flex-shrink-0 rounded-full border border-cyan/35 bg-cyan/15 px-1.5 py-0.5 font-mono text-[8px] font-bold leading-none tracking-wider text-cyan">
+                      NEW
+                    </span>
+                  )}
+                </span>
                 <span className="block truncate text-xs text-ink-muted">{mode.tagline}</span>
               </span>
             </span>

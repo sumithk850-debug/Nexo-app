@@ -34,6 +34,7 @@ import { normalizeProviderUsage } from "@/lib/tokenAccounting";
 
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const VAAYA_ENDPOINT = "https://vaaya.ai/api/llm/v1/chat/completions";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export interface ParallelOrchestrationInput {
@@ -94,6 +95,7 @@ async function callFastPlanner(input: {
   timeoutMs: number;
   signal?: AbortSignal;
 }): Promise<{ tasks: SubAgentTask[]; tokensUsed: number }> {
+  const vaayaKey = process.env.VAAYA_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
@@ -138,8 +140,9 @@ async function callFastPlanner(input: {
   for (const candidateModel of candidates) {
     if (input.signal?.aborted) break;
     const provider = providerForCandidate(config, candidateModel);
-    const apiKey = provider === "groq" ? groqKey : provider === "gemini" ? geminiKey : openRouterKey;
+    const apiKey = provider === "vaaya" ? vaayaKey : provider === "groq" ? groqKey : provider === "gemini" ? geminiKey : openRouterKey;
     if (!apiKey) continue;
+    const useVaaya = provider === "vaaya";
     const useGemini = provider === "gemini";
     const useGroq = provider === "groq";
 
@@ -147,9 +150,11 @@ async function callFastPlanner(input: {
       const response = await fetch(
         useGemini
           ? `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
-          : useGroq
-            ? GROQ_ENDPOINT
-            : OPENROUTER_ENDPOINT,
+          : useVaaya
+            ? VAAYA_ENDPOINT
+            : useGroq
+              ? GROQ_ENDPOINT
+              : OPENROUTER_ENDPOINT,
         {
           method: "POST",
           headers: useGemini
@@ -157,7 +162,7 @@ async function callFastPlanner(input: {
             : {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${apiKey}`,
-                ...(useGroq ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI Planner" }),
+                ...(useGroq || useVaaya ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI Planner" }),
               },
           body: JSON.stringify(
             useGemini

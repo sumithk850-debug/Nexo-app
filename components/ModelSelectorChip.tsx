@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { NEXO_MODELS, type NexoModelId } from "@/lib/models";
-import { Check, ChevronDown, Lock, Zap, Brain, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Gauge, Lock, Zap, Brain, Sparkles } from "lucide-react";
 
 const MODE_ICONS: Partial<Record<NexoModelId, typeof Zap>> = {
   "nexio-1.1": Zap,
   "spadec-3.5": Brain,
+  "velox-2.0": Gauge,
   "brainex-10.8": Sparkles,
 };
 
@@ -62,6 +63,11 @@ export function ModelSelectorChip({
         >
           <ModeIcon id={activeMode.id} className="h-3 w-3 flex-shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">{activeMode.name}</span>
+          {activeMode.isNew && (
+            <span className="flex-shrink-0 rounded-full border border-cyan/35 bg-cyan/15 px-1 py-0.5 font-mono text-[8px] font-bold leading-none tracking-wider text-cyan">
+              NEW
+            </span>
+          )}
           <ChevronDown className={`h-3 w-3 flex-shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
         {open && (
@@ -82,7 +88,14 @@ export function ModelSelectorChip({
                   <span className="flex min-w-0 items-center gap-2">
                     <ModeIcon id={mode.id} />
                     <span className="min-w-0">
-                      <span className="block text-xs font-semibold">{mode.name}</span>
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span>{mode.name}</span>
+                        {mode.isNew && (
+                          <span className="rounded-full border border-cyan/35 bg-cyan/15 px-1.5 py-0.5 font-mono text-[8px] font-bold leading-none tracking-wider text-cyan">
+                            NEW
+                          </span>
+                        )}
+                      </span>
                       <span className="block truncate text-[10px] text-ink-muted">{mode.tagline}</span>
                     </span>
                   </span>
@@ -110,7 +123,12 @@ export function ModelSelectorChip({
               className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60 ${selectedMode ? "bg-cyan/10 text-cyan shadow-[inset_0_0_0_1px_rgba(0,229,255,0.18)]" : "text-ink-muted hover:bg-void/60 hover:text-ink"} ${locked ? "opacity-55" : ""}`}
             >
               <ModeIcon id={mode.id} className="h-3 w-3" />
-              {mode.name}
+              <span>{mode.name}</span>
+              {mode.isNew && (
+                <span className="rounded-full border border-cyan/35 bg-cyan/15 px-1.5 py-0.5 font-mono text-[8px] font-bold leading-none tracking-wider text-cyan">
+                  NEW
+                </span>
+              )}
               {locked && <Lock className="h-3 w-3" />}
             </button>
           );

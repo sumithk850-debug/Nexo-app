@@ -1,5 +1,5 @@
 /** Provider-reported usage normalization. No estimated usage is returned. */
-export type TokenProvider = "openrouter" | "groq" | "gemini";
+export type TokenProvider = "openrouter" | "groq" | "gemini" | "vaaya";
 
 export interface NormalizedTokenUsage {
   promptTokens: number;

@@ -32,6 +32,7 @@ const SHARED_CHAT_CAPABILITY: Omit<ModelToolCapability, "modelId" | "displayName
 const CAPABILITIES: Record<string, ModelToolCapability> = {
   "nexio-1.1": { ...SHARED_CHAT_CAPABILITY, modelId: "nexio-1.1", displayName: "Low" },
   "spadec-3.5": { ...SHARED_CHAT_CAPABILITY, modelId: "spadec-3.5", displayName: "Medium" },
+  "velox-2.0": { ...SHARED_CHAT_CAPABILITY, modelId: "velox-2.0", displayName: "Light" },
   "galex-4.0": { ...SHARED_CHAT_CAPABILITY, modelId: "galex-4.0", displayName: "Medium" },
   "brainex-10.8": { ...SHARED_CHAT_CAPABILITY, modelId: "brainex-10.8", displayName: "Max" },
   "craft-v3": { ...DEFAULT_CAPABILITY, modelId: "craft-v3", displayName: "Craft V3", maxRounds: 3, maxCalls: 6 },

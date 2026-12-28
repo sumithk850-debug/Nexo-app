@@ -4,6 +4,7 @@ import type { NexoModelId } from "./models";
 const CHAT_MODEL_NAMES: Record<NexoModelId, string> = {
   "nexio-1.1": "Low",
   "spadec-3.5": "Medium",
+  "velox-2.0": "Light",
   "galex-4.0": "Medium",
   "brainex-10.8": "Max",
   "craft-v3": "Max",

@@ -15,14 +15,14 @@ export function ModelsSection() {
             The lineup
           </span>
           <h2 className="mt-3 font-display text-3xl font-bold text-ink md:text-4xl">
-            One intelligence, three modes
+            One intelligence, four modes
           </h2>
           <p className="mt-4 text-ink-muted">
-            Choose the response depth that fits your task. All three modes share KYVORIX&apos;s intelligence engine, with different reasoning levels and access.
+            Choose the response depth that fits your task. All four modes share KYVORIX&apos;s intelligence engine, with different reasoning levels and access.
           </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {NEXO_MODELS.map((model) => (
             <div
               key={model.id}
@@ -51,12 +51,12 @@ export function ModelsSection() {
           ))}
 
           {/* Closing card */}
-          <div className="flex flex-col justify-center rounded-2xl border border-dashed border-edge p-6">
+          <div className="flex flex-col justify-center rounded-2xl border border-dashed border-edge p-6 md:col-span-2 lg:col-span-4">
             <p className="font-display text-lg font-semibold text-ink">
               One seamless experience
             </p>
             <p className="mt-2 text-sm text-ink-muted">
-              Switch between Low, Medium, and Max without changing conversations. Max is available with Pro and Ultra.
+              Switch between Low, Medium, Light, and Max without changing conversations. Max is available with Pro and Ultra.
             </p>
           </div>
         </div>

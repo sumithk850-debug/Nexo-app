@@ -125,7 +125,7 @@ import { mapWithConcurrency } from "@/lib/agentIntelligence";
 import { requireProviderUsage } from "@/lib/tokenAccounting";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
-export type NativeToolProvider = "openrouter" | "gemini" | "groq";
+export type NativeToolProvider = "openrouter" | "gemini" | "groq" | "vaaya";
 export type { NativeToolDefinition };
 export { toOpenRouterTools };
 export interface NativeToolMessage { role: "user" | "assistant"; content: string; }
@@ -139,6 +139,8 @@ export interface NativeToolLoopInput {
   fallbackModels?: string[];
   /** Gemini API models tried after the primary model. */
   geminiFallbackModels?: string[];
+  /** Vaaya models tried after the primary model (OpenAI-compatible). */
+  vaayaFallbackModels?: string[];
   /** Groq models tried after Gemini fallbacks and before OpenRouter fallbacks. */
   groqFallbackModels?: string[];
   systemPrompt: string;
@@ -146,8 +148,11 @@ export interface NativeToolLoopInput {
   userId?: string;
   githubEnabled: boolean;
   openRouterApiKey?: string;
+  vaayaApiKey?: string;
   geminiApiKey?: string;
   groqApiKey?: string;
+  /** Optional Free Credit multiplier applied when this loop manages its own reservation. */
+  usageMultiplier?: number;
   maxRounds?: number;
   reasoningEffort?: "low" | "medium" | "high";
   maxCompletionTokens?: number;
@@ -197,6 +202,7 @@ const COMMAND_TOOL_NAMES = new Set(["kyvorix_run_development_tasks", "kyvorix_ge
 const WEB_BROWSE_GUIDANCE = "\n\nWEB BROWSING GUIDE: To find someone's repository on the web, call github_search_repositories (use \"user:NAME\" for one person's repositories), then call github_public_repo with owner/name to see the overview and README, and call it again with a folder or file path to go deeper. For any other public site, call web_fetch_url, then open one of the returned links with another call. Prefer a few well-chosen calls over many. To visit, navigate, or operate a website live in the timeline, call kyvorix_run_development_tasks with tasks: [\"browse\"], browse_url, and browse_goal (call kyvorix_load_tools with groups: [\"command\"] first if it is not loaded yet). Tool activity is shown to the user automatically inside the timeline, so NEVER write tool-call syntax, JSON arguments like {\"task\":\"browse\",...}, function names with parentheses, or XML tags like <wikipedia_search> in your own text.";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const VAAYA_ENDPOINT = "https://vaaya.ai/api/llm/v1/chat/completions";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const MAX_TOOL_ROUNDS = 4;
 const MAX_TOOL_CALLS = 8;
@@ -1298,9 +1304,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let timedOutNearBudget = false;
   for (const candidate of candidates) {
     const candidateProvider = nativeToolProviderForCandidate(input, candidate);
+    const useVaaya = candidateProvider === "vaaya";
     const useGroq = candidateProvider === "groq";
     const useGemini = candidateProvider === "gemini";
-    const apiKey = useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
+    const apiKey = useVaaya ? input.vaayaApiKey : useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
     if (!apiKey) continue;
     const openMessages: any[] = [{ role: "system", content: toolSystemPrompt }, ...history.map((message) => ({ role: message.role, content: message.content }))];
     const geminiContents: any[] = history.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
@@ -1324,10 +1331,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       if (!useGemini) openMessages[0] = { role: "system", content: roundPrompt };
       const providerUrl = useGemini
         ? GEMINI_API_BASE + "/" + encodeURIComponent(candidate) + ":generateContent?key=" + encodeURIComponent(apiKey)
-        : useGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT;
+        : useVaaya ? VAAYA_ENDPOINT : useGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT;
       const providerInit: RequestInit = {
         method: "POST",
-        headers: useGemini ? { "Content-Type": "application/json" } : { "Content-Type": "application/json", Authorization: "Bearer " + apiKey, ...(useGroq ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI" }) },
+        headers: useGemini ? { "Content-Type": "application/json" } : { "Content-Type": "application/json", Authorization: "Bearer " + apiKey, ...(useGroq || useVaaya ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI" }) },
         body: JSON.stringify(useGemini ? {
           system_instruction: { parts: [{ text: roundPrompt }] },
           contents: geminiContents,
@@ -1348,7 +1355,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           userId: input.userId ?? null,
           sessionId: input.sessionId,
           mode: input.usageMode,
-          reservedTokens: input.maxCompletionTokens ?? 1200,
+          reservedTokens: Math.max(1, Math.ceil((input.maxCompletionTokens ?? 1200) * Math.max(1, input.usageMultiplier ?? 1))),
           ...(input.usageMode === "max" && input.dailyTokenLimit ? { dailyLimit: input.dailyTokenLimit } : {}),
         });
         if (!reservation.allowed || !reservation.reservation) {
@@ -1376,15 +1383,16 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
         break;
       }
-      logToolRound({ model: candidate, provider: useGemini ? "gemini" : useGroq ? "groq" : "openrouter", round, forced, payload, useGemini, startedAt: turnStartedAt });
+      const providerName: NativeToolProvider = useGemini ? "gemini" : useVaaya ? "vaaya" : useGroq ? "groq" : "openrouter";
+      logToolRound({ model: candidate, provider: providerName, round, forced, payload, useGemini, startedAt: turnStartedAt });
       if (input.usageReservationManagedExternally || usageReservationId) {
-        const providerName = useGemini ? "gemini" : useGroq ? "groq" : "openrouter";
         const usage = requireProviderUsage(payload, providerName);
         if (input.usageReservationManagedExternally) {
           accumulatedProviderTokens += usage.totalTokens;
           input.onProviderUsage?.(usage.totalTokens);
         } else if (usageReservationId) {
-          await finalizeIntelligenceTokens(usageReservationId, usage.totalTokens);
+          const multiplier = Math.max(1, input.usageMultiplier ?? 1);
+          await finalizeIntelligenceTokens(usageReservationId, Math.max(1, Math.ceil(usage.totalTokens * multiplier)));
         }
       }
 
