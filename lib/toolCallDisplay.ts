@@ -80,7 +80,7 @@ export function trimActionEvents(events: readonly ActionEvent[], max: number): A
   const latestBrowserByJob = new Map<string, string>();
   const latestBrowserDoneByJob = new Map<string, string>();
   for (const event of latest) {
-    const jobId = event.details?.jobId;
+    const jobId = event.details?.jobId ? String(event.details.jobId) : "";
     if (!jobId) continue;
     if (event.details?.browser) latestBrowserByJob.set(jobId, event.actionId);
     if (event.details?.browserDone) latestBrowserDoneByJob.set(jobId, event.actionId);
