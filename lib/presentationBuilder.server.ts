@@ -1,37 +1,12 @@
 import pptxgen from "pptxgenjs";
-import type { PresentationDescriptor, PresentationLayout, PresentationSlide } from "./presentationTypes";
+import type { PresentationDescriptor, PresentationSlide } from "./presentationTypes";
+import { planPresentationDeck } from "./artifactPlanner.server";
 
 const MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const MAX_SLIDES = 12;
 const ACCENTS = ["06B6D4", "8B5CF6", "22C55E", "F59E0B", "EC4899"];
 
 function clean(value: string, max = 240): string {
   return value.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
-}
-
-function titleFromPrompt(prompt: string): string {
-  const cleaned = clean(prompt, 80);
-  const match = cleaned.match(/(?:about|on|for|ගැන|සඳහා)\s+(.+)/i);
-  return clean(match?.[1] ?? cleaned, 80) || "KYVORIX Presentation";
-}
-
-function makeSlides(prompt: string): PresentationSlide[] {
-  const title = titleFromPrompt(prompt);
-  const requested = Number(prompt.match(/\b(\d{1,2})\s*(?:slides?|pages?|ස්ලයිඩ්)/i)?.[1] ?? 0);
-  const count = Math.min(MAX_SLIDES, Math.max(5, requested || 8));
-  const outline: Array<{ title: string; body: string[]; layout: PresentationLayout }> = [
-    { title, body: ["A concise, decision-ready presentation created from your brief."], layout: "title" },
-    { title: "Executive summary", body: ["The core opportunity", "The main challenge to solve", "The outcome this plan is designed to achieve"], layout: "two-column" },
-    { title: "Current landscape", body: ["What is changing now", "Who is affected", "The signal that makes this timely"], layout: "kpi" },
-    { title: "Key opportunities", body: ["Opportunity one", "Opportunity two", "Opportunity three"], layout: "two-column" },
-    { title: "Recommended approach", body: ["Start with a focused pilot", "Measure the leading indicators", "Scale only after validation"], layout: "timeline" },
-    { title: "Success metrics", body: ["Adoption", "Efficiency", "Quality and customer impact"], layout: "kpi" },
-    { title: "Risks and mitigations", body: ["Make assumptions explicit", "Protect sensitive data", "Keep a rollback path"], layout: "two-column" },
-    { title: "Next steps", body: ["Confirm scope", "Assign owners", "Set the first review checkpoint"], layout: "closing" },
-  ];
-  const slides = outline.slice(0, count).map((item, index) => ({ id: `slide-${index + 1}`, ...item, accent: ACCENTS[index % ACCENTS.length] }));
-  while (slides.length < count) slides.splice(slides.length - 1, 0, { id: `slide-${slides.length}`, title: `Deep dive ${slides.length - 1}`, body: ["Supporting detail", "Evidence to collect", "Decision to make"], layout: "two-column", accent: ACCENTS[slides.length % ACCENTS.length] });
-  return slides;
 }
 
 function addHeader(slide: pptxgen.Slide, title: string, accent: string, page: number) {
@@ -82,9 +57,16 @@ function renderSlide(pptx: pptxgen, item: PresentationSlide, index: number) {
   }
 }
 
-export async function buildPresentationArtifact(prompt: string): Promise<PresentationDescriptor> {
-  const slides = makeSlides(prompt);
-  const title = titleFromPrompt(prompt);
+export async function buildPresentationArtifact(prompt: string, options?: { signal?: AbortSignal }): Promise<PresentationDescriptor> {
+  const plan = await planPresentationDeck(prompt, options?.signal);
+  const title = clean(plan.title, 80) || "KYVORIX Presentation";
+  const slides: PresentationSlide[] = plan.slides.map((item, index) => ({
+    id: `slide-${index + 1}`,
+    title: clean(item.title, 90),
+    body: item.body.map((line) => clean(line, 140)),
+    layout: item.layout,
+    accent: ACCENTS[index % ACCENTS.length],
+  }));
   const pptx = new pptxgen();
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "KYVORIX AI";

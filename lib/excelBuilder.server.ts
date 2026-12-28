@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
-import type { ArtifactDescriptor, ArtifactPreviewRow } from "./artifactTypes";
+import type { ArtifactDescriptor } from "./artifactTypes";
+import { planExcelWorkbook } from "./artifactPlanner.server";
 
 const MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -8,41 +9,18 @@ function safeCellText(value: string): string {
   return /^[=+\-@]/.test(trimmed) ? `'${trimmed}` : trimmed;
 }
 
-function extractTitle(prompt: string): string {
-  const lower = prompt.toLowerCase();
-  if (lower.includes("budget") || /බජට්/.test(prompt)) return "Business Budget";
-  if (lower.includes("expense") || /වියදම්/.test(prompt)) return "Expense Tracker";
-  if (lower.includes("invoice") || /ඉන්වොයිස්/.test(prompt)) return "Invoice Workbook";
-  return "KYVORIX Workbook";
-}
+export async function buildExcelArtifact(prompt: string, options?: { signal?: AbortSignal }): Promise<ArtifactDescriptor> {
+  const plan = await planExcelWorkbook(prompt, options?.signal);
+  const title = safeCellText(plan.title);
+  const currency = /^[A-Z]{3}$/.test(plan.currency) ? plan.currency : "LKR";
+  const amountNumFmt = `"${currency}" #,##0.00`;
+  const rows = plan.rows;
 
-function buildRows(prompt: string): ArtifactPreviewRow[] {
-  const lower = prompt.toLowerCase();
-  if (lower.includes("budget") || /බජට්/.test(prompt)) {
-    return [
-      ["January", "Income", "Sales", 125000],
-      ["January", "Expense", "Rent", 45000],
-      ["February", "Income", "Sales", 140000],
-      ["February", "Expense", "Marketing", 18000],
-      ["March", "Income", "Sales", 152000],
-      ["March", "Expense", "Operations", 32000],
-    ];
-  }
-  return [
-    ["2026-01-01", "Operations", "Example expense", 0],
-    ["2026-01-02", "Marketing", "Example expense", 0],
-  ];
-}
-
-export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescriptor> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "KYVORIX AI";
   workbook.created = new Date();
   workbook.modified = new Date();
   workbook.properties.date1904 = false;
-
-  const title = extractTitle(prompt);
-  const rows = buildRows(prompt);
   const readme = workbook.addWorksheet("Read Me");
   readme.columns = [{ width: 24 }, { width: 90 }];
   readme.addRows([
@@ -62,14 +40,14 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
     { header: "Month", key: "month", width: 16 },
     { header: "Type", key: "type", width: 16 },
     { header: "Category", key: "category", width: 24 },
-    { header: "Amount (LKR)", key: "amount", width: 18 },
+    { header: `Amount (${currency})`, key: "amount", width: 18 },
   ];
   input.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   input.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } };
   rows.forEach((row) => input.addRow(row.map((cell) => typeof cell === "string" ? safeCellText(cell) : cell)));
   input.eachRow((row, rowNumber) => {
     if (rowNumber > 1) {
-      row.getCell(4).numFmt = '"LKR" #,##0.00';
+      row.getCell(4).numFmt = amountNumFmt;
       row.getCell(4).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFBEB" } };
     }
   });
@@ -104,7 +82,7 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
   ]);
   calc.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   calc.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
-  calc.getColumn(3).eachCell((cell, rowNumber) => { if (rowNumber > 1) cell.numFmt = '"LKR" #,##0.00'; });
+  calc.getColumn(3).eachCell((cell, rowNumber) => { if (rowNumber > 1) cell.numFmt = amountNumFmt; });
   calc.views = [{ state: "frozen", ySplit: 1 }];
 
   const summary = workbook.addWorksheet("Summary");
@@ -118,11 +96,11 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
   ]);
   summary.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   summary.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF7C3AED" } };
-  summary.getColumn(2).eachCell((cell, rowNumber) => { if (rowNumber > 1 && rowNumber < 5) cell.numFmt = '"LKR" #,##0.00'; });
+  summary.getColumn(2).eachCell((cell, rowNumber) => { if (rowNumber > 1 && rowNumber < 5) cell.numFmt = amountNumFmt; });
 
   const monthly = workbook.addWorksheet("Monthly Summary");
   monthly.columns = [{ width: 18 }, { width: 20 }, { width: 20 }, { width: 20 }];
-  monthly.addRow(["Month", "Income (LKR)", "Expenses (LKR)", "Net (LKR)"]);
+  monthly.addRow(["Month", `Income (${currency})`, `Expenses (${currency})`, `Net (${currency})`]);
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   months.forEach((month) => {
     const row = monthly.addRow([month, null, null, null]);
@@ -133,7 +111,7 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
   });
   monthly.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   monthly.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0891B2" } };
-  monthly.eachRow((row, rowNumber) => { if (rowNumber > 1) row.eachCell((cell, columnNumber) => { if (columnNumber > 1) cell.numFmt = '"LKR" #,##0.00'; }); });
+  monthly.eachRow((row, rowNumber) => { if (rowNumber > 1) row.eachCell((cell, columnNumber) => { if (columnNumber > 1) cell.numFmt = amountNumFmt; }); });
   monthly.addConditionalFormatting({
     ref: "D2:D13",
     rules: [{ type: "colorScale", priority: 3, cfvo: [{ type: "min" }, { type: "percentile", value: 50 }, { type: "max" }], color: [{ argb: "FFFECACA" }, { argb: "FFFEF3C7" }, { argb: "FFBBF7D0" }] }],
@@ -154,7 +132,7 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
   dashboard.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF111827" } };
   dashboard.getRow(2).font = { bold: true, color: { argb: "FFFFFFFF" } };
   dashboard.getRow(2).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0891B2" } };
-  dashboard.getColumn(2).eachCell((cell, rowNumber) => { if (rowNumber > 2) cell.numFmt = '"LKR" #,##0.00'; });
+  dashboard.getColumn(2).eachCell((cell, rowNumber) => { if (rowNumber > 2) cell.numFmt = amountNumFmt; });
   dashboard.addConditionalFormatting({
     ref: "B3:B5",
     rules: [{ type: "dataBar", priority: 4, gradient: true, showValue: true, cfvo: [{ type: "min" }, { type: "max" }] }],
@@ -180,7 +158,7 @@ export async function buildExcelArtifact(prompt: string): Promise<ArtifactDescri
     createdAt: new Date().toISOString(),
     sheets: ["Read Me", "Input Data", "Calculations", "Summary", "Monthly Summary", "Dashboard"],
     highlights: ["Real formulas added", "Dropdown data validation", "Conditional formatting", "Monthly summary formulas", "KPI data bars", "Dashboard-ready chart data"],
-    preview: { columns: ["Month", "Type", "Category", "Amount (LKR)"], rows },
+    preview: { columns: ["Month", "Type", "Category", `Amount (${currency})`], rows },
     fileBase64: bytes.toString("base64"),
   };
 }

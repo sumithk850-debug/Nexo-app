@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (!prompt || prompt.length > 4000) return Response.json({ error: "Please provide a presentation brief under 4,000 characters." }, { status: 400 });
 
   try {
-    const artifact = await buildPresentationArtifact(prompt);
+    const artifact = await buildPresentationArtifact(prompt, { signal: req.signal });
     return Response.json({ artifact }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Presentation artifact generation failed", error);
