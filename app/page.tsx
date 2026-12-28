@@ -68,6 +68,7 @@ import { authenticatedFetch } from "@/lib/authFetch";
 import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib/auth";
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
 import { routeIntentOnClient } from "@/lib/intentClient";
+import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
 import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
 import { getActiveModelDisplayName, getModelDisplayName } from "@/lib/modelDisplay";
@@ -258,6 +259,7 @@ export default function ChatPage() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [reopenChatId, setReopenChatId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [attachmentPreparation, setAttachmentPreparation] = useState<AttachmentPreparation | null>(null);
@@ -971,11 +973,27 @@ export default function ChatPage() {
     try {
       const res = await fetch("/api/chats", { headers: { "x-session-id": sid } });
       const data = await res.json();
-      if (data.chats) setChats(data.chats);
+      if (data.chats) {
+        setChats(data.chats);
+        // Come back to the chat that was still being answered when the page was closed.
+        const openChatId = readOpenTurnChatId();
+        if (openChatId && !streamingLockRef.current && data.chats.some((c: { id: string }) => c.id === openChatId)) {
+          clearOpenTurn();
+          setActiveChatId(openChatId);
+          setReopenChatId(openChatId);
+        }
+      }
     } catch {
       // history is a nice-to-have, not critical path
     }
   }
+
+  useEffect(() => {
+    if (!reopenChatId || !sessionId) return;
+    setReopenChatId(null);
+    void loadMessages(reopenChatId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reopenChatId, sessionId]);
 
   async function loadSelectedRepo(userId: string) {
     try {
@@ -1636,6 +1654,11 @@ export default function ChatPage() {
         // the error message is not labelled as a half-finished task.
         updateProgress(assistantId, (previous) => withoutLocalSendStep(previous));
         const errData = await res.json().catch(() => null);
+
+        if (res.status === 409 && errData?.error === "turn_taken_over" && chatId && durableMessageId) {
+          await pollBackgroundReply(chatId, durableMessageId, assistantId, persistedModelId, controller.signal);
+          return;
+        }
 
         if (isRecoverableResponseStatus(res.status) && await recoverInterruptedResponse()) {
           return;
@@ -2658,6 +2681,55 @@ export default function ChatPage() {
     }
   }
 
+  /** Stores a new message and its reply placeholder on the server before any slow step. */
+  function startGuardedTurn(input: { userMessageId: string; assistantId: string; persistedText: string; promptText: string; query: string; imagesOmitted?: boolean }): TurnHandle | null {
+    if (!sessionId) return null;
+    const persistedModelId = isCoderMode ? (coderModel || "craft-v3") : selectedModel;
+    const words = input.persistedText.split(/\s+/).filter(Boolean);
+    return beginTurn({
+      sessionId,
+      userId: user?.id,
+      chatId: activeChatId ?? crypto.randomUUID(),
+      newChat: !activeChatId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantId,
+      userContent: input.persistedText,
+      title: words.slice(0, 5).join(" ") + (words.length > 5 ? "..." : ""),
+      query: input.query,
+      lang: detectProgressLanguage(input.persistedText),
+      persistedModelId,
+      imagesOmitted: Boolean(input.imagesOmitted),
+      history: [...messages.map((m) => ({ role: m.role, content: m.content.slice(0, 6_000) })), { role: "user" as const, content: input.promptText }],
+      chat: {
+        modelId: isCoderMode ? "craft-v3" : selectedModel,
+        persistedModelId,
+        isCoderMode,
+        coderModel: isCoderMode ? coderModel : undefined,
+        userName: user?.fullName,
+        githubEnabled: githubIntegrationEnabled,
+        persona: activePersona,
+        supabaseProjectId: window.localStorage.getItem("kyvorix:supabaseProjectId"),
+        ...(parallelAgentsEnabled ? { parallelAgentsEnabled: true } : {}),
+      },
+    }, heldEphemeralTokenHeaders());
+  }
+
+  /** Waits for the stored turn; if that failed, the caller saves the message the ordinary way. */
+  async function settleTurn(turn: TurnHandle | null, chatId: string | null): Promise<{ chatId: string | null; saved: boolean }> {
+    if (!turn) return { chatId, saved: false };
+    if (!(await turn.saved)) {
+      turn.stopBeating();
+      clearOpenTurn();
+      return { chatId: turn.newChat ? await ensureChat() : chatId, saved: false };
+    }
+    if (turn.newChat) {
+      const now = new Date().toISOString();
+      setActiveChatId(turn.chatId);
+      setChats((prev) => [{ id: turn.chatId, session_id: sessionId, title: "New chat", model_id: selectedModel, created_at: now, updated_at: now }, ...prev.filter((c) => c.id !== turn.chatId)]);
+    }
+    return { chatId: turn.chatId, saved: true };
+  }
+
   async function handleSend() {
     const text = input.trim();
     shouldAutoScrollRef.current = true;
@@ -2675,6 +2747,12 @@ export default function ChatPage() {
         return;
       }
     }
+    // Store the message before anything slow, so closing the page right after sending cannot lose it.
+    // With attachments this has to wait until the files are prepared.
+    const userMessageId = crypto.randomUUID();
+    const assistantId = crypto.randomUUID();
+    let turn = text && attachedFiles.length === 0 ? startGuardedTurn({ userMessageId, assistantId, persistedText: text, promptText: text, query: text }) : null;
+
     // The model decides what this message is (picture, spreadsheet, browser action, large task, or ordinary
     // chat). No word of the message is matched here.
     let routed = { ...DEFAULT_INTENT_DECISION };
@@ -2691,6 +2769,11 @@ export default function ChatPage() {
       }
     }
     routedParallelRef.current = routed.parallel;
+    if (turn && (routed.route === "browser_read" || routed.route === "browser_connect" || routed.route === "artifact")) {
+      // These become cards with their own saving, so the placeholder turn is removed.
+      await turn.cancel();
+      turn = null;
+    }
     if (text && attachedFiles.length === 0 && (routed.route === "browser_read" || routed.route === "browser_connect")) {
       showBrowserCard(routed.route === "browser_read" ? "read" : "connect");
       setInput("");
@@ -2707,7 +2790,7 @@ export default function ChatPage() {
       setAttachmentPreparation({ names: attachmentNames, state: "preparing" });
     }
 
-    const chatId = await ensureChat();
+    let chatId = turn ? turn.chatId : await ensureChat();
 
     let prepared;
     try {
@@ -2734,12 +2817,17 @@ export default function ChatPage() {
     const messageText = text || `Uploaded files: ${prepared.sourceNames.join(", ")}`;
 
     const userMsg: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: userMessageId,
       role: "user",
       content: messageText,
       ...(prepared.images.length > 0 ? { imageAttachments: prepared.images } : {}),
     };
-    const assistantId = crypto.randomUUID();
+
+    const persistedMessageText = `${messageText}${hasAttachments ? `\n\n[Files uploaded & prepared: ${prepared.sourceNames.join(", ")}]` : ""}`;
+    if (!turn && chatId && activeChatId) turn = startGuardedTurn({ userMessageId, assistantId, persistedText: persistedMessageText, promptText: enrichedPrompt, query: text, imagesOmitted: prepared.imagePayloads.length > 0 });
+    const settled = await settleTurn(turn, chatId);
+    chatId = settled.chatId;
+    const turnSaved = settled.saved;
 
     const nextMessages = [...messages, userMsg];
     const conversationForApi = [...messages, { ...userMsg, content: enrichedPrompt }];
@@ -2765,10 +2853,8 @@ export default function ChatPage() {
     const controller = startStreamingTurn(assistantId);
     setWebResearchProgress(null);
 
-    if (chatId) {
-      const persistedMessageText = `${messageText}${hasAttachments ? `\n\n[Files uploaded & prepared: ${prepared.sourceNames.join(", ")}]` : ""}`;
-      saveMessage(chatId, "user", persistedMessageText);
-    }
+    if (chatId && !turnSaved) saveMessage(chatId, "user", persistedMessageText);
+    if (turnSaved) activeDurableMessageIdRef.current = assistantId;
 
     if (chatId && messages.length === 0) {
       const words = (messageText || prepared.sourceNames[0] || "New chat").split(/\s+/).filter(Boolean);
@@ -2794,7 +2880,12 @@ export default function ChatPage() {
     const nativeToolToken = text && !shouldUseParallelNow && needsTools
       ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken))
       : null;
-    await streamResponse(chatId, conversationForApi, assistantId, undefined, prepared.imagePayloads, controller, initialAssistantContent, 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
+    try {
+      await streamResponse(chatId, conversationForApi, assistantId, undefined, prepared.imagePayloads, controller, initialAssistantContent, 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined, 0, turnSaved ? assistantId : undefined);
+    } finally {
+      turn?.stopBeating();
+      clearOpenTurn();
+    }
   }
 
   async function runNativeTools(
@@ -2942,11 +3033,14 @@ export default function ChatPage() {
     if (isStreaming || streamingLockRef.current || !suggestion.trim()) return;
     // Send the suggestion directly — same logic as handleSend but with the
     // suggestion text as the message content (no need to rely on input state).
-    const chatId = await ensureChat();
     const text = suggestion.trim();
-
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: text };
+    const userMessageId = crypto.randomUUID();
     const assistantId = crypto.randomUUID();
+    const turn = startGuardedTurn({ userMessageId, assistantId, persistedText: text, promptText: text, query: text });
+    const settled = await settleTurn(turn, turn ? turn.chatId : await ensureChat());
+    const chatId = settled.chatId;
+
+    const userMsg: ChatMessage = { id: userMessageId, role: "user", content: text };
 
     const nextMessages = [...messages, userMsg];
     setPendingApproval(null);
@@ -2957,7 +3051,8 @@ export default function ChatPage() {
     const controller = startStreamingTurn(assistantId);
     setWebResearchProgress(null);
 
-    if (chatId) saveMessage(chatId, "user", text);
+    if (chatId && !settled.saved) saveMessage(chatId, "user", text);
+    if (settled.saved) activeDurableMessageIdRef.current = assistantId;
 
     if (chatId && messages.length === 0) {
       const words = text.split(/\s+/).filter(Boolean);
@@ -2980,7 +3075,12 @@ export default function ChatPage() {
     const nativeToolToken = shouldUseParallelNow || !routedSuggestion.tools
       ? null
       : await runNativeTools(text, nextMessages, assistantId, controller.signal, Boolean(webResearchToken));
-    await streamResponse(chatId, nextMessages, assistantId, undefined, undefined, controller, "", 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined);
+    try {
+      await streamResponse(chatId, nextMessages, assistantId, undefined, undefined, controller, "", 0, 0, webResearchToken ?? undefined, nativeToolToken ?? undefined, 0, settled.saved ? assistantId : undefined);
+    } finally {
+      turn?.stopBeating();
+      clearOpenTurn();
+    }
   }
 
   async function handleSelectChat(chatId: string) {

@@ -64,7 +64,7 @@ assert.match(defsBlock, /if \(!githubReady && ephemeral\.github\) definitions\.p
 assert.ok(!/ephemeral[^\n]*getGitHubMcpToolDefinitions|ephemeral[^\n]*COMMAND_EXECUTION_TOOL/.test(defsBlock));
 // An unconnected GitHub token must name one exact repository.
 assert.match(native, /Give the exact owner\/repository/);
-assert.equal(page.split("heldEphemeralTokenHeaders()").length - 1, 3, "all three request sites must send the held-token header");
+assert.equal(page.split("heldEphemeralTokenHeaders()").length - 1, 4, "every request site, including the turn guard, must send the held-token header");
 assert.match(page, /releaseHeldEphemeralTokens\(\)/);
 assert.match(page, /revokeReminder\(usedTokenKinds/);
 assert.match(composer, /detectSecretTokens/);

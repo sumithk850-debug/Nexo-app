@@ -33,6 +33,8 @@ import {
   isValidUuid,
   verifyBackgroundResumeToken,
 } from "@/lib/backgroundChat.server";
+import { claimTurnForChat } from "@/lib/turnGuard.server";
+import { TURN_RUN_HEADER } from "@/lib/turnGuard";
 import {
   CHECKPOINT_SOFT_DEADLINE_MS,
   MAX_CHECKPOINT_RESUME_CYCLES,
@@ -709,6 +711,12 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
         })
       : null;
     const isBackgroundDurable = Boolean(durableChatId && verifiedDurableMessageId);
+    const turnRunId = req.headers.get(TURN_RUN_HEADER);
+    // Nobody reads the response of a turn the server is finishing for a closed browser.
+    const serverRun = isBackgroundDurable && Boolean(turnRunId);
+    if (isBackgroundDurable && !(await claimTurnForChat(durableChatId, verifiedDurableMessageId!, turnRunId, body.progressLanguage === "si" ? "si" : "en"))) {
+      return Response.json({ error: "turn_taken_over" }, { status: 409 });
+    }
     if (isBackgroundDurable) {
       const backgroundLifecyclePromise = new Promise<void>((resolve) => {
         resolveBackgroundLifecycle = resolve;
@@ -1644,7 +1652,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           progressHash: checkpoint.progressHash,
           fallbackToken: saved.fallbackToken,
         };
-        if (isBackgroundDurable && durableChatId && verifiedDurableMessageId && req.signal.aborted) {
+        if (isBackgroundDurable && durableChatId && verifiedDurableMessageId && (req.signal.aborted || serverRun)) {
           after(async () => {
             cleanupBackgroundMonitor();
             await flushBackgroundAssistantMessage({
@@ -2046,7 +2054,7 @@ Structure your review with clear sections and use code examples where helpful.`;
 
     // Secret per-response nonce: only markers carrying it are trusted by the client.
     const toolMarkerNonce = crypto.randomUUID();
-    let browserDetached = false;
+    let browserDetached = serverRun;
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
     const emitToBrowser = (chunk: string) => {
       if (browserDetached || !streamController || !chunk) return;
@@ -2057,7 +2065,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       }
     };
     const closeBrowserStream = () => {
-      if (browserDetached || !streamController) return;
+      if (!streamController) return;
       try {
         streamController.close();
       } catch {
