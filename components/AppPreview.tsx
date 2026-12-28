@@ -5,9 +5,11 @@ import { createPortal } from "react-dom";
 import { FlaskConical, Loader2, RotateCw, Wrench, X } from "lucide-react";
 import { addPreviewError, addPreviewLog, buildPreviewDocument, FIX_PREVIEW_EVENT, PREVIEW_MESSAGE_SOURCE, previewFixPrompt, summarizeChecks, type CheckReport } from "@/lib/appPreview";
 import { AppCheck } from "./AppCheck";
+import { SaveProject } from "./SaveProject";
+import type { ProjectFile } from "@/lib/appProject";
 
 /** Full-screen live preview of an app from a reply. */
-export function AppPreview({ code, fileName, onClose }: { code: string; fileName: string; onClose: () => void }) {
+export function AppPreview({ code, fileName, files, onClose }: { code: string; fileName: string; files?: ProjectFile[]; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [run, setRun] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
@@ -43,9 +45,10 @@ export function AppPreview({ code, fileName, onClose }: { code: string; fileName
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`Preview of ${fileName}`} className="fixed inset-0 z-[200] flex flex-col bg-void">
-      <header className="flex items-center gap-2 border-b border-edge bg-panel-raised px-2 py-1.5">
+      <header className="relative flex items-center gap-2 border-b border-edge bg-panel-raised px-2 py-1.5">
         <button type="button" onClick={onClose} aria-label="Close preview" className={button}><X className="h-5 w-5" /></button>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{fileName}</span>
+        <SaveProject files={files ?? [{ path: "index.html", content: code }]} />
         <button type="button" onClick={() => { setReports(null); setChecking(true); }} disabled={checking} className={`${button} px-2`}>
           {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />} Test
         </button>

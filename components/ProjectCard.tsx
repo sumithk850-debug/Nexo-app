@@ -37,7 +37,7 @@ export function ProjectCard({ files }: { files: ProjectFile[] }) {
         <button type="button" onClick={() => setPreviewing(true)} className={`${button} bg-cyan text-void`}><Play className="h-4 w-4" /> Run project</button>
         <button type="button" onClick={download} className={`${button} border border-edge text-ink`}><Download className="h-4 w-4" /> ZIP</button>
       </div>
-      {previewing && <AppPreview code={buildProjectPage(files)} fileName="project" onClose={close} />}
+      {previewing && <AppPreview code={buildProjectPage(files)} fileName="project" files={files} onClose={close} />}
     </section>
   );
 }

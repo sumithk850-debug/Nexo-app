@@ -69,6 +69,7 @@ import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
 import { routeIntentOnClient } from "@/lib/intentClient";
 import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
+import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
 import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
@@ -3179,6 +3180,7 @@ export default function ChatPage() {
 
   return (
     <div className={`flex h-[100dvh] bg-void transition-all duration-300 ${isCoderMode ? 'ring-1 ring-inset ring-cyan/30' : ''}`}>
+      <ProjectsPanel />
       <ChatSidebar
         chats={chats}
         sessionId={sessionId}

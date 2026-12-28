@@ -1,0 +1,31 @@
+// KYVORIX AI — rules for saved AI Studio projects.
+// Pure (no server or browser imports) so scripts/verify-app-project.ts runs the exact production code.
+
+import { safeProjectPath, type ProjectFile } from "./appProject";
+
+export const OPEN_PROJECTS_EVENT = "kyvorix:open-projects";
+export const MAX_PROJECT_BYTES = 400_000;
+/** Saved names per user and versions per name, so free storage cannot be filled by one account. */
+export const MAX_PROJECTS = 30;
+export const MAX_VERSIONS = 10;
+
+export function cleanProjectName(value: unknown): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+}
+
+export function cleanProjectFiles(value: unknown): ProjectFile[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 40) return null;
+  const files = new Map<string, string>();
+  for (const item of value) {
+    const path = typeof item?.path === "string" && item.path.length <= 120 ? safeProjectPath(item.path) : null;
+    if (!path || typeof item.content !== "string") return null;
+    files.set(path, item.content);
+  }
+  const list = [...files].map(([path, content]) => ({ path, content }));
+  return new TextEncoder().encode(JSON.stringify(list)).length <= MAX_PROJECT_BYTES ? list : null;
+}
+
+export function defaultProjectName(files: ProjectFile[]): string {
+  const page = files.find((f) => /\.html?$/i.test(f.path));
+  return cleanProjectName(/<title>([^<]*)<\/title>/i.exec(page?.content ?? "")?.[1]) || "My app";
+}
