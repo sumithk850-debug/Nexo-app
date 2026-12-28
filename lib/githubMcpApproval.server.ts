@@ -7,6 +7,7 @@ import { classifyApprovalReply } from "@/lib/commandApproval";
 import { getGitHubMcpToolDefinitions, callGitHubMcpTool } from "@/lib/githubMcp.server";
 import { isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "@/lib/githubMcpSchema";
 import { validateToolCall } from "@/lib/toolCallGuard";
+import { detectTruncationMarkers, validateFileSyntax } from "@/lib/fileEditEngine";
 
 export interface PendingGitHubMcpWriteApproval {
   id: string;
@@ -135,6 +136,28 @@ export async function createGitHubMcpWriteApproval(userId: string, toolName: str
   if (connectionError || !connection?.selected_repo) throw new Error("No selected GitHub repository is connected.");
   const defaultBranch = requiresFeatureBranch(toolName) ? await getDefaultBranch(userId, connection.selected_repo) : "";
   const repo = validateWriteTarget(toolName, validation.args, connection.selected_repo, defaultBranch);
+  const originalTool = toolName.replace(/^github_mcp_/, "");
+  if (/^(create_or_update_file|create_file|update_file|push_files)$/i.test(originalTool)) {
+    const fileChecks: Array<{ path: string; content: string }> = [];
+    if (typeof validation.args.path === "string" && typeof validation.args.content === "string") {
+      fileChecks.push({ path: validation.args.path, content: validation.args.content });
+    }
+    if (Array.isArray(validation.args.files)) {
+      for (const entry of validation.args.files) {
+        if (isRecord(entry) && typeof entry.path === "string" && typeof entry.content === "string") {
+          fileChecks.push({ path: entry.path, content: entry.content });
+        }
+      }
+    }
+    for (const file of fileChecks) {
+      const syntax = validateFileSyntax(file.path, file.content);
+      const truncation = detectTruncationMarkers(file.content);
+      const blockers = [...syntax.issues.filter((i) => i.severity === "error"), ...truncation];
+      if (blockers.length > 0) {
+        throw new Error(`File validation failed for ${file.path}: ${blockers.map((b) => b.message).join(" | ")}`);
+      }
+    }
+  }
   if (Buffer.byteLength(stableJson(validation.args), "utf8") > 1_000_000) {
     throw new Error("This GitHub write proposal exceeds the 1 MB approval payload limit. Split it into smaller changes.");
   }
