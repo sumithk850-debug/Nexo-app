@@ -163,3 +163,26 @@ console.log("Activity timeline checks passed: merged rows, filters, command job 
   if (sanitizeEventDetails({ plan: "not json" })) throw new Error("Sanitiser must drop a malformed plan");
   if (buildActivityRows(undefined, events).length !== 0) throw new Error("Plan updates must not become timeline rows");
 }
+
+// Browser session pinning: trimming must keep both the browser start event and browserDone event per jobId.
+{
+  const jobId = "11111111-2222-3333-4444-555555555555";
+  const bStart = {
+    id: "b-start", actionId: "b-start", provider: "browser" as const, operation: "kyvorix_run_development_tasks",
+    phase: "running" as const, target: "wikipedia.org", summary: "Browsing", verification: "none" as const,
+    createdAt: 1, details: { jobId, browser: "1" as const },
+  };
+  const bDone = {
+    id: "b-done", actionId: "b-done", provider: "browser" as const, operation: "kyvorix_get_development_task_status",
+    phase: "succeeded" as const, target: "wikipedia.org", summary: "Done", verification: "result_checked" as const,
+    createdAt: 2, details: { jobId, browser: "1" as const, browserDone: "1" as const },
+  };
+  const filler = Array.from({ length: 20 }, (_, i) => ({
+    ...bDone, id: `f-${i}`, actionId: `f-${i}`, operation: "web_fetch_url",
+    createdAt: 10 + i, details: undefined,
+  }));
+  const trimmed = trimActionEvents([bStart, bDone, ...filler], 12);
+  if (!trimmed.some((e) => e.details?.browser === "1" && e.details?.jobId === jobId)) throw new Error("Trimming must keep browser start event");
+  if (!trimmed.some((e) => e.details?.browserDone === "1" && e.details?.jobId === jobId)) throw new Error("Trimming must keep browserDone event");
+  if (trimmed.length !== 12) throw new Error(`Trimming should still cap at 12, got ${trimmed.length}`);
+}

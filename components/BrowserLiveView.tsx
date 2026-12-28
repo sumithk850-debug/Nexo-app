@@ -25,7 +25,7 @@ function host(url: string | null): string {
 }
 
 /** The browser run inside the reply's timeline: its steps, then one box whose picture keeps changing. */
-export function BrowserLiveView({ jobId, lang, answered }: { jobId: string; lang: "en" | "si"; answered: boolean }) {
+export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { jobId: string; lang: "en" | "si"; answered: boolean; onStatusChange?: (jobId: string, status: string) => void }) {
   const ui = TEXT[lang];
   const [session, setSession] = useState<Session | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
@@ -34,6 +34,8 @@ export function BrowserLiveView({ jobId, lang, answered }: { jobId: string; lang
   const [error, setError] = useState("");
   const shown = useRef(0);
   const url = useRef<string | null>(null);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
 
   useEffect(() => {
     let stopped = false;
@@ -49,6 +51,7 @@ export function BrowserLiveView({ jobId, lang, answered }: { jobId: string; lang
           if (stopped) return;
           misses = 0;
           setSession(next);
+          onStatusChangeRef.current?.(jobId, next.status);
           if (next.frameSeq > shown.current) {
             const image = await authenticatedFetch(`/api/browser-agent?id=${jobId}&frame=1`, { cache: "no-store" });
             if (image.ok) {
@@ -86,11 +89,20 @@ export function BrowserLiveView({ jobId, lang, answered }: { jobId: string; lang
     setSending(false);
   }
 
-  if (!session) return null;
+  if (!session) {
+    return (
+      <div className="mt-2 min-w-0 rounded-2xl border border-edge/80 bg-panel/50 px-3 py-2.5 text-xs text-ink-muted" data-browser-run="loading">
+        <span className="inline-flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 text-cyan motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span>{ui.waiting}</span>
+        </span>
+      </div>
+    );
+  }
   const live = !FINISHED.includes(session.status);
 
   return (
-    <div className="mt-2 min-w-0 pl-7" data-browser-run={session.status}>
+    <div className="mt-2 min-w-0" data-browser-run={session.status}>
       <ul className="space-y-1.5">
         {session.steps.map((step, index) => (
           <li key={`${index}-${step.label}`} className="flex min-w-0 items-start gap-2 text-sm leading-5" data-step-state={step.state}>

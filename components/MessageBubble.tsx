@@ -15,6 +15,7 @@ import { parseVercelReadBlocks, stripVercelReadBlocks } from "@/lib/vercelReadPa
 import { stripVercelReadToolBlocks } from "@/lib/vercelToolParser";
 import { parseClarificationBlocks, stripClarificationBlocks } from "@/lib/clarificationParser";
 import { hasWikipediaSearchMarker, parseWikipediaSources, stripWikipediaChatMarkers } from "@/lib/wikipediaChatParser";
+import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { CraftStatusCard } from "./CraftStatusCard";
 import { SupabaseTaskCard } from "./SupabaseTaskCard";
 import { SupabaseReadCard } from "./SupabaseReadCard";
@@ -332,7 +333,7 @@ export function MessageBubble({
   const clarificationCards = isUser ? [] : parseClarificationBlocks(message.content);
   const wikipediaSearching = !isUser && isStreaming && hasWikipediaSearchMarker(message.content);
   const wikipediaSources = isUser ? [] : parseWikipediaSources(message.content);
-  const displayContent = stripUnverifiedReadLines(stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content)))))));
+  const displayContent = stripRawToolCallText(stripUnverifiedReadLines(stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content))))))), { streaming: isStreaming });
 
   useEffect(() => {
     return () => {

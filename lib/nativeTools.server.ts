@@ -118,6 +118,7 @@ import { normalizeCommandTasks } from "@/lib/commandExecutionPolicy";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
 import { TASK_PLAN_MAX_CALLS, TASK_PLAN_MAX_REMINDERS, TASK_PLAN_MAX_ROUNDS, TASK_PLAN_MAX_UPDATES, TASK_PLAN_TOOL_NAME, encodeTaskPlan, normalizeTaskPlan, planReminder, unfinishedPlanItems, unfinishedPlanNotice, type TaskPlanItem } from "@/lib/taskPlan";
+import { containsLeakedToolCallText } from "@/lib/toolTextGuard";
 import { runCapabilityGuide } from "@/lib/capabilityGuide.server";
 import { getTodayNewsContext } from "@/lib/news.server";
 import { mapWithConcurrency } from "@/lib/agentIntelligence";
@@ -193,7 +194,7 @@ export interface NativeToolLoopResult {
 /** Tools that start or inspect isolated development-task runs. */
 const COMMAND_TOOL_NAMES = new Set(["kyvorix_run_development_tasks", "kyvorix_get_development_task_status", "kyvorix_view_screenshot"]);
 
-const WEB_BROWSE_GUIDANCE = "\n\nWEB BROWSING GUIDE: To find someone's repository on the web, call github_search_repositories (use \"user:NAME\" for one person's repositories), then call github_public_repo with owner/name to see the overview and README, and call it again with a folder or file path to go deeper. For any other public site, call web_fetch_url, then open one of the returned links with another call. Prefer a few well-chosen calls over many. Tool activity is shown to the user automatically as a card, so NEVER write tool-call syntax, JSON arguments, function names with parentheses, or XML tags in your own text.";
+const WEB_BROWSE_GUIDANCE = "\n\nWEB BROWSING GUIDE: To find someone's repository on the web, call github_search_repositories (use \"user:NAME\" for one person's repositories), then call github_public_repo with owner/name to see the overview and README, and call it again with a folder or file path to go deeper. For any other public site, call web_fetch_url, then open one of the returned links with another call. Prefer a few well-chosen calls over many. To visit, navigate, or operate a website live in the timeline, call kyvorix_run_development_tasks with tasks: [\"browse\"], browse_url, and browse_goal (call kyvorix_load_tools with groups: [\"command\"] first if it is not loaded yet). Tool activity is shown to the user automatically inside the timeline, so NEVER write tool-call syntax, JSON arguments like {\"task\":\"browse\",...}, function names with parentheses, or XML tags like <wikipedia_search> in your own text.";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -1288,6 +1289,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let narrationsSent = 0;
   let markerRetried = false;
   let markerRetryPending = false;
+  let toolTextRetried = false;
   const MAX_NARRATIONS = 10;
 
   const loopDeadlineAt = typeof input.softDeadlineAt === "number" && Number.isFinite(input.softDeadlineAt)
@@ -1415,6 +1417,19 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           const retry = "You wrote a read marker as text, so nothing was read. Call the file reading tool now for those files.";
           if (useGemini) {
             geminiContents.push(payload.candidates[0].content);
+            geminiContents.push({ role: "user", parts: [{ text: retry }] });
+          } else {
+            openMessages.push({ role: "assistant", content: typed });
+            openMessages.push({ role: "user", content: retry });
+          }
+          continue;
+        }
+        if (!toolTextRetried && containsLeakedToolCallText(typed)) {
+          toolTextRetried = true;
+          markerRetryPending = true;
+          const retry = "You printed a tool call or browse JSON payload as plain text, so nothing actually executed. Do NOT write XML tags like <wikipedia_search> or JSON payloads like {\"task\":\"browse\"}. Call the real function tool now (if the tool you need is not loaded yet, call kyvorix_load_tools with groups: [\"command\"] first, then invoke kyvorix_run_development_tasks).";
+          if (useGemini) {
+            if (payload?.candidates?.[0]?.content) geminiContents.push(payload.candidates[0].content);
             geminiContents.push({ role: "user", parts: [{ text: retry }] });
           } else {
             openMessages.push({ role: "assistant", content: typed });
@@ -1560,7 +1575,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
             developmentTaskWaiting = true;
           }
         } else if (item.call.name === "kyvorix_get_development_task_status") {
-          developmentTaskWaiting = result.finished !== true;
+          developmentTaskWaiting = result.ok !== false && result.finished !== true;
         }
         if (!useGemini) openMessages.push({ role: "tool", tool_call_id: item.call.id, name: item.call.name, content: JSON.stringify(item.result) });
         else geminiParts.push({ functionResponse: { name: item.call.name, response: { result: item.result } } });

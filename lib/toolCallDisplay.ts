@@ -29,6 +29,9 @@ const TOOL_LABELS: Record<string, string> = {
   vercel_list_domains: "Vercel list domains",
   vercel_list_env_names: "Vercel variable names",
   vercel_mcp_status: "Vercel MCP check",
+  kyvorix_run_development_tasks: "Live runner / browser task",
+  kyvorix_get_development_task_status: "Check task status",
+  kyvorix_view_screenshot: "View screenshot",
   sub_agent_worker: "Sub-agent worker",
 };
 
@@ -66,12 +69,30 @@ export function latestActionEvents(events: readonly ActionEvent[]): ActionEvent[
   return [...latest.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Keeps the newest events, without ever dropping the reply's latest checklist. */
+/** Keeps the newest events, without ever dropping the reply's latest checklist or live browser session events. */
 export function trimActionEvents(events: readonly ActionEvent[], max: number): ActionEvent[] {
   const latest = latestActionEvents(events);
-  const tail = latest.slice(-max);
+  if (latest.length <= max) return latest;
+  const pinnedIds = new Set<string>();
   const plan = [...latest].reverse().find((event) => event.details?.plan);
-  return !plan || tail.includes(plan) ? tail : [plan, ...tail.slice(1)];
+  if (plan) pinnedIds.add(plan.actionId);
+  // Preserve latest browser start and completion event for every browser jobId so BrowserLiveView never vanishes.
+  const latestBrowserByJob = new Map<string, string>();
+  const latestBrowserDoneByJob = new Map<string, string>();
+  for (const event of latest) {
+    const jobId = event.details?.jobId;
+    if (!jobId) continue;
+    if (event.details?.browser) latestBrowserByJob.set(jobId, event.actionId);
+    if (event.details?.browserDone) latestBrowserDoneByJob.set(jobId, event.actionId);
+  }
+  for (const actionId of latestBrowserByJob.values()) pinnedIds.add(actionId);
+  for (const actionId of latestBrowserDoneByJob.values()) pinnedIds.add(actionId);
+
+  const pinned = latest.filter((event) => pinnedIds.has(event.actionId));
+  const restBudget = Math.max(0, max - pinned.length);
+  const rest = latest.filter((event) => !pinnedIds.has(event.actionId));
+  const keepSet = new Set<string>([...pinned, ...rest.slice(rest.length - restBudget)].map((event) => event.actionId));
+  return latest.filter((event) => keepSet.has(event.actionId));
 }
 
 const PROVIDERS = new Set(["github", "supabase", "vercel", "browser", "research", "wikipedia", "custom"]);

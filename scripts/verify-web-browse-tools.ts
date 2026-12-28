@@ -9,7 +9,7 @@ import {
   parsePublicRepoReference,
   type FetchLike,
 } from "../lib/githubPublic.server";
-import { KNOWN_TOOL_NAMES, stripRawToolCallText } from "../lib/toolTextGuard";
+import { KNOWN_TOOL_NAMES, containsLeakedToolCallText, stripRawToolCallText } from "../lib/toolTextGuard";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
@@ -202,6 +202,30 @@ async function main() {
   assert.equal(clean("Text <b", true), "Text <b", "An ordinary tag fragment is not hidden");
   assert.equal(clean("```\n<tool_call>still in code", true), "```\n<tool_call>still in code", "An unfinished code fence is code");
 
+  // Screenshot 1 regression: fenced and bare live-browser JSON payloads are removed, normal JSON stays.
+  const browseFence = '```json\n{\n  "task": "browse",\n  "browse_goal": "Navigate to Google AI Studio",\n  "browse_url": "https://aistudio.google.com/"\n}\n```';
+  assert.equal(clean(browseFence), "", "Fenced browse task payload must be removed");
+  assert.equal(clean('```\n{"task":"browse","browse_url":"https://wikipedia.org"}\n```\nDone.'), "Done.", "Untagged fenced browse payload must be removed");
+  assert.equal(clean('Before {"task":"buy milk"} and {"task":"browse","browse_goal":"hi"} after'), 'Before {"task":"buy milk"} and  after', "Harmless task JSON stays while leaked browse JSON is removed");
+  assert.equal(clean('```json\n{"name":"my-app","version":"1.0.0"}\n```'), '```json\n{"name":"my-app","version":"1.0.0"}\n```', "Ordinary JSON code block must stay");
+  assert.equal(clean('```json\n{"task":"buy milk"}\n```'), '```json\n{"task":"buy milk"}\n```', "Ordinary task JSON code block must stay");
+  assert.equal(containsLeakedToolCallText(browseFence), true);
+  assert.equal(containsLeakedToolCallText('{"name":"my-app"}'), false);
+  for (let length = 0; length <= browseFence.length; length++) {
+    const shown = clean(browseFence.slice(0, length), true);
+    assert.ok(!/browse_goal|browse_url|"task"\s*:\s*"browse"/.test(shown), `Browse JSON leaked at prefix ${length}: ${JSON.stringify(shown)}`);
+  }
+
+  // Screenshot 2 regression: direct tool-name XML tags (e.g. <wikipedia_search>) are removed completely and while streaming.
+  const wikiLeak = "<wikipedia_search>Sri Lanka</wikipedia_search>\nHere are verified facts about Sri Lanka.";
+  assert.equal(clean(wikiLeak), "Here are verified facts about Sri Lanka.", "Direct tool-name XML tag must be removed");
+  assert.equal(clean("<wikipedia_search query=\"Sri Lanka\"/>\nAnswer"), "Answer", "Self-closing tool-name tag must be removed");
+  assert.equal(containsLeakedToolCallText(wikiLeak), true);
+  for (let length = 0; length <= wikiLeak.length; length++) {
+    const shown = clean(wikiLeak.slice(0, length), true);
+    assert.ok(!/<wikipedia_search|<wikiped/.test(shown), `Direct tool tag leaked at prefix ${length}: ${JSON.stringify(shown)}`);
+  }
+
   // -------------------------------------------------------------------------
   // 7. Wiring: the tools exist, are documented, verified and shown as cards.
   // -------------------------------------------------------------------------
@@ -238,6 +262,8 @@ async function main() {
   assert.match(page, /stripRawToolCallText\(normalizeRepositoryReadClaims\(accumulated, verifiedReadPaths\)\)/, "The saved reply is cleaned");
   assert.match(route, /TOOL ACTIVITY DISPLAY RULE/);
   assert.match(route, /systemPrompt \+= NO_RAW_TOOL_SYNTAX_RULE;/, "Every model is told not to write tool syntax");
+  assert.match(route, /stripRawToolCallText\(/, "Server DB persistence must also strip raw tool syntax");
+  assert.match(read("components/MessageBubble.tsx"), /stripRawToolCallText\(/, "Rendered chat messages must strip raw tool syntax");
 
   // The public GitHub tools never touch credentials or the user's connected repository.
   const publicModule = read("lib/githubPublic.server.ts");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, ChevronDown, Clock3, Layers, Loader2, Send, SkipForward, SlidersHorizontal } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import type { ActionEvent } from "@/lib/actionEngine";
@@ -49,7 +49,7 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
           {rows.map((row) => (
             <li key={row.id} className="flex min-w-0 items-start gap-2 py-1" data-status={row.status}>
               <span className="min-w-0 flex-1">
-                {row.target && <code className="block break-words font-mono text-[12px] leading-4 text-ink">{row.target}</code>}
+                {row.target && <span className="block break-words text-[12.5px] font-medium leading-4 text-ink">{row.target}</span>}
                 {(row.result || !row.target) && <span className={`mt-0.5 block break-words text-xs leading-5 ${row.status === "failed" ? "text-rose-200" : "text-ink-muted"}`}>{row.result ?? row.title}</span>}
               </span>
               <span className="mt-0.5"><StatusMark status={row.status} streaming={streaming} /></span>
@@ -84,32 +84,60 @@ export function InlineActivity({
   const [steerDraft, setSteerDraft] = useState("");
   const [steerBusyId, setSteerBusyId] = useState<string | null>(null);
   const [laneNotes, setLaneNotes] = useState<Record<string, { skipped?: boolean; label?: string }>>({});
+  const [browserStatuses, setBrowserStatuses] = useState<Record<string, string>>({});
+  const handleBrowserStatus = useCallback((jobId: string, status: string) => {
+    setBrowserStatuses((prev) => (prev[jobId] === status ? prev : { ...prev, [jobId]: status }));
+  }, []);
+
+  const browserJobIds = useMemo(
+    () => [...new Set(actionEvents.filter((event) => event.details?.browser && event.details.jobId).map((event) => String(event.details!.jobId)))],
+    [actionEvents],
+  );
+  const browserDoneIds = useMemo(
+    () => new Set(actionEvents.filter((event) => event.details?.browserDone && event.details.jobId).map((event) => String(event.details!.jobId))),
+    [actionEvents],
+  );
+  const browserFinishedStatuses = new Set(["completed", "failed", "cancelled", "timed_out"]);
+  const hasLiveBrowser = browserJobIds.some((id) => {
+    const liveStatus = browserStatuses[id];
+    if (liveStatus) return !browserFinishedStatuses.has(liveStatus);
+    return !browserDoneIds.has(id);
+  });
+  const hasFailedBrowser = browserJobIds.some((id) => {
+    const liveStatus = browserStatuses[id];
+    return liveStatus === "failed" || liveStatus === "timed_out";
+  });
+  const hasCancelledBrowser = browserJobIds.some((id) => browserStatuses[id] === "cancelled");
+  const isActive = streaming || hasLiveBrowser;
 
   useEffect(() => {
-    if (!streaming) return;
+    if (!isActive) return;
     setClock(Date.now());
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [streaming]);
+  }, [isActive]);
 
   const rows = useMemo(() => buildActivityRows(progress, actionEvents, { thinking: ui.thought }), [progress, actionEvents, ui.thought]);
   const items = useMemo(() => groupActivityRows(rows), [rows]);
   // The "Working / Worked for" block is always shown once a reply has any progress, and for the whole time it
   // is streaming. It is never filtered by step wording, so it cannot vanish and reappear mid-reply.
   const plan = latestPlanFromEvents(actionEvents);
-  if (!streaming && rows.length === 0 && plan.length === 0) return null;
+  if (!isActive && rows.length === 0 && plan.length === 0 && browserJobIds.length === 0) return null;
 
   const doneItems = plan.filter((item) => item.status === "done").length;
-  let outcome = timelineOutcome(rows, streaming);
-  // Never claim "completed" while the checklist still has open or skipped items.
-  if (outcome === "completed" && unfinishedPlanItems(plan).length > 0) outcome = "stopped";
+  let outcome = timelineOutcome(rows, isActive);
+  // Never claim "completed" while a live browser run or checklist item is still unfinished.
+  if (hasLiveBrowser) outcome = "working";
+  else if (hasFailedBrowser) outcome = "issues";
+  else if (outcome === "completed" && hasCancelledBrowser) outcome = "stopped";
+  else if (outcome === "completed" && unfinishedPlanItems(plan).length > 0) outcome = "stopped";
   else if (outcome === "completed" && plan.some((item) => item.status === "skipped")) outcome = "issues";
-  const current = streaming ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
+  const current = isActive ? [...rows].reverse().find((row) => row.status === "running" && row.kind !== "thinking" && row.kind !== "note") : undefined;
   // The assistant's latest progress sentence stays visible while it works, even with the details closed.
-  const said = streaming ? [...rows].reverse().find((row) => row.kind === "note") : undefined;
-  // Match a chat-first activity feed: keep details collapsed by default while the assistant narrates progress.
-  const open = override ?? outcome === "issues";
-  const elapsed = formatTimelineDuration(timelineElapsedMs(rows, streaming, clock));
+  const said = isActive ? [...rows].reverse().find((row) => row.kind === "note") : undefined;
+  // Keep details collapsed by default for normal replies, but open automatically when a browser run is live or needs attention.
+  const open = override ?? (outcome === "issues" || hasLiveBrowser);
+  const elapsed = formatTimelineDuration(timelineElapsedMs(rows, isActive, clock));
   const subagentRows = rows.filter((row) => row.kind === "subagent");
   const subAgentRunId = progress?.subAgentRunId;
 
@@ -160,15 +188,15 @@ export function InlineActivity({
         type="button"
         onClick={() => setOverride(!open)}
         aria-expanded={open}
-        aria-label={`${streaming ? ui.working : ui.workedFor} ${elapsed} — ${open ? ui.hideActivity : ui.showActivity}`}
+        aria-label={`${isActive ? ui.working : ui.workedFor} ${elapsed} — ${open ? ui.hideActivity : ui.showActivity}`}
         className="flex min-h-9 w-full items-start gap-2.5 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan"
       >
         <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-cyan">
-          {streaming ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
+          {isActive ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <span className="min-w-0 break-words text-[14px] font-semibold leading-5 text-ink sm:text-[15px]">{streaming ? ui.working : ui.workedFor} {elapsed}{plan.length > 0 ? ` · ${doneItems}/${plan.length} ✓` : ""}</span>
+            <span className="min-w-0 break-words text-[14px] font-semibold leading-5 text-ink sm:text-[15px]">{isActive ? ui.working : ui.workedFor} {elapsed}{plan.length > 0 ? ` · ${doneItems}/${plan.length} ✓` : ""}</span>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium text-cyan sm:text-xs">{open ? ui.hideActivity : ui.showActivity}<ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none sm:h-4 sm:w-4 ${open ? "rotate-180" : ""}`} aria-hidden="true" /></span>
           </span>
           {current && (
@@ -207,9 +235,22 @@ export function InlineActivity({
         </ul>
       )}
 
-      {[...new Set(actionEvents.filter((event) => event.details?.browser && event.details.jobId).map((event) => String(event.details!.jobId)))].map((jobId) => (
-        <BrowserLiveView key={jobId} jobId={jobId} lang={lang} answered={actionEvents.some((event) => event.details?.browserDone && event.details.jobId === jobId)} />
-      ))}
+      {browserJobIds.length > 0 && (open || hasLiveBrowser) && (
+        <div className="relative mt-2 space-y-3 pl-8" data-timeline-browser-section={browserJobIds.length}>
+          <span aria-hidden="true" className="absolute bottom-2 left-[15px] top-1 w-px bg-edge/80" />
+          {browserJobIds.map((jobId) => (
+            <div key={jobId} className="relative min-w-0">
+              <span aria-hidden="true" className={`absolute -left-[22px] top-3 h-3 w-3 rounded-full border-2 border-void ${browserFinishedStatuses.has(browserStatuses[jobId] ?? "") || browserDoneIds.has(jobId) ? (browserStatuses[jobId] === "failed" || browserStatuses[jobId] === "timed_out" ? "bg-rose-400" : "bg-emerald-400") : "bg-cyan shadow-[0_0_10px_rgba(34,211,238,0.9)] motion-safe:animate-pulse"}`} />
+              <BrowserLiveView
+                jobId={jobId}
+                lang={lang}
+                answered={browserDoneIds.has(jobId)}
+                onStatusChange={handleBrowserStatus}
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
       {subagentRows.length > 0 && (
         <div

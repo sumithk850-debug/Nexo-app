@@ -60,6 +60,7 @@ import { buildSkillPromptContext } from "@/lib/skillManifest.server";
 import { EPHEMERAL_TOKEN_REQUEST_HEADER, EPHEMERAL_TOKEN_USED_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
 import { requireCraftV5Access } from "@/lib/craftV5Trial.server";
 import { createToolCallStreamMarker, encodeHeaderJson, getToolDisplayLabel } from "@/lib/toolCallDisplay";
+import { stripRawToolCallText } from "@/lib/toolTextGuard";
 import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@/lib/progressStream.server";
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
@@ -119,7 +120,7 @@ KYVORIX PROJECT CREDITS:
 
 const NO_RAW_TOOL_SYNTAX_RULE = `
 
-TOOL ACTIVITY DISPLAY RULE: Whenever a tool is used, the app shows the activity to the user automatically as a card. Never write tool-call syntax in your reply: no XML or special-token wrappers such as <tool_call> or <function_calls>, no JSON call objects or arguments, no "functions.name(...)" or "call-tool" lines, and no announcements such as "calling the tool". Use the verified tool results you are given to answer in plain language, or say honestly that no result was available.`;
+TOOL ACTIVITY DISPLAY RULE: Whenever a tool is used, the app shows the activity to the user automatically as a card. Never write tool-call syntax in your reply: no XML or tool-name tags such as <tool_call>, <function_calls>, or <wikipedia_search>, no JSON call objects or task payloads such as {"task":"browse",...}, no "functions.name(...)" or "call-tool" lines, and no announcements such as "calling the tool". Use the verified tool results you are given to answer in plain language, or say honestly that no result was available.`;
 
 const UNIVERSAL_WORK_EXECUTION_PROTOCOL = `
 
@@ -2086,7 +2087,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         .replace(/<kyvorix-thought>[\s\S]*?<\/kyvorix-thought>/gi, "")
         .replace(/<kyvorix-summary>[\s\S]*?<\/kyvorix-summary>/gi, "")
         .replaceAll(RESPONSE_CONTINUATION_MARKER, "");
-      return (accumulatedPrefix + cleanDelta).trimStart();
+      return stripRawToolCallText((accumulatedPrefix + cleanDelta).trimStart());
     };
     let responseText = "";
     let providerActualTokens: number | null = null;

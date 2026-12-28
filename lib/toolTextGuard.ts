@@ -1,14 +1,15 @@
-// KYVORIX AI — keeps raw tool-call syntax out of the visible reply.
+// KYVORIX AI — keeps raw tool-call text out of assistant replies.
 //
-// While a tool runs, the chat shows a card. Models sometimes also write the
-// call itself as text (XML-style wrappers, special tokens, JSON arguments,
-// "functions.name(...)"). That text is noise and must never appear in the
-// reply. This guard removes it from streamed and final text, leaves fenced code
-// blocks untouched, and hides a half-written call until it is complete.
-//
-// Pure and dependency-free so it can be verified directly.
+// Some models occasionally write a tool call as plain text (an XML wrapper, a
+// direct tool tag like <wikipedia_search>...</wikipedia_search>, a special
+// token, a JSON payload like {"task":"browse",...}, or a line like
+// "functions.github_read_file(...)") instead of using the provider's native
+// tool-calling channel. Every tool action is already shown as a card/timeline
+// row in the app, so those raw fragments are removed here — both while
+// streaming (so a half-written call never flashes on screen) and when final
+// text is stored and rendered.
 
-/** Tool names the assistant can call. Kept in sync with lib/nativeTools.server.ts by a verification script. */
+/** Tools the assistant can call. Kept in sync with lib/nativeTools.server.ts by a verification script. */
 export const KNOWN_TOOL_NAMES = [
   "kyvorix_capability_guide",
   "kyvorix_daily_news",
@@ -68,10 +69,22 @@ const SPECIAL_TOKEN_BLOCKS: Array<[string, string]> = [
 
 const OPENERS: string[] = [
   ...WRAPPER_TAGS.map((tag) => `<${tag}`),
+  ...KNOWN_TOOL_NAMES.map((tag) => `<${tag}`),
   ...SPECIAL_TOKEN_BLOCKS.map(([open]) => open),
   "<function=",
   "<|python_tag|>",
 ];
+
+const MAX_OPENER_LENGTH = OPENERS.reduce((max, opener) => Math.max(max, opener.length), 24);
+const KNOWN_TOOL_SET = new Set<string>(KNOWN_TOOL_NAMES);
+const BROWSE_PAYLOAD_KEYS = new Set(["task", "tasks", "browse_goal", "browse_url", "repository", "ref", "title"]);
+const CALL_KEY_RE = new RegExp(`\\{\\s*"(?:name|tool|tool_name|function|recipient_name)"\\s*:\\s*"(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})"`, "g");
+const BROWSE_KEY_RE = /\{\s*"(?:task|tasks)"\s*:\s*(?:"browse"|\[[^\]]*"browse")/g;
+const STREAMING_TOOL_JSON_START_RE = new RegExp(
+  `^\\{\\s*(?:"(?:name|tool|tool_name|function|recipient_name)"\\s*:\\s*"(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})"|"(?:task|tasks)"\\s*:\\s*(?:"browse"|\\[[^\\]]*"browse"))`,
+  "i",
+);
+const DIRECT_TOOL_TAG_RE = new RegExp(`<\\/?(?:${TOOL_NAME_ALTERNATION})(?:\\s|>|\\/)`, "i");
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -100,6 +113,87 @@ function matchingBrace(text: string, start: number): number {
   return -1;
 }
 
+/** True when a parsed JSON object is a leaked tool call or live-browser task payload. */
+function isToolPayloadObject(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  for (const key of ["name", "tool", "tool_name", "function", "recipient_name"]) {
+    const rawName = record[key];
+    if (typeof rawName === "string") {
+      const normalized = rawName.replace(/^functions\./i, "").trim();
+      if (KNOWN_TOOL_SET.has(normalized)) return true;
+    }
+  }
+  const hasBrowseTask =
+    record.task === "browse" ||
+    (Array.isArray(record.tasks) && record.tasks.some((item) => item === "browse"));
+  if (hasBrowseTask) {
+    const hasBrowseArg =
+      typeof record.browse_goal === "string" ||
+      typeof record.browse_url === "string";
+    const keys = Object.keys(record);
+    if (hasBrowseArg || (keys.length > 0 && keys.every((key) => BROWSE_PAYLOAD_KEYS.has(key)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True when a fenced code block (```json or untagged ```) contains only a leaked tool payload. */
+function shouldDropFence(fence: string, streaming: boolean): boolean {
+  const match = fence.match(/^(```|~~~)([^\n]*)\n([\s\S]*?)(?:\n(```|~~~)[ \t]*)?$/);
+  if (!match) return false;
+  const marker = match[1];
+  const lang = (match[2] ?? "").trim().toLowerCase();
+  const body = (match[3] ?? "").trim();
+  const closed = Boolean(match[4]);
+  // Only inspect json / untagged triple-backtick fences; preserve xml/js/~~~ documentation examples.
+  if (marker !== "```" || (lang !== "" && lang !== "json")) return false;
+  if (!body.startsWith("{")) return false;
+  if (closed) {
+    try {
+      return isToolPayloadObject(JSON.parse(body));
+    } catch {
+      return false;
+    }
+  }
+  // Unclosed fence while streaming: hide it once it unmistakably starts a tool call / browse payload.
+  if (streaming && STREAMING_TOOL_JSON_START_RE.test(body)) return true;
+  return false;
+}
+
+function stripJsonObjectsMatching(text: string, pattern: RegExp, streaming: boolean, verify?: (slice: string) => boolean): string {
+  let cursor = 0;
+  for (let guard = 0; guard < 50; guard++) {
+    pattern.lastIndex = cursor;
+    const match = pattern.exec(text);
+    if (!match) break;
+    const end = matchingBrace(text, match.index);
+    if (end < 0) {
+      if (streaming) {
+        // Still being written: hide it until it is complete.
+        text = text.slice(0, match.index);
+        break;
+      }
+      if (!verify) {
+        text = text.slice(0, match.index) + text.slice(match.index + match[0].length);
+        cursor = match.index;
+        continue;
+      }
+      cursor = match.index + match[0].length;
+      continue;
+    }
+    const slice = text.slice(match.index, end + 1);
+    if (verify && !verify(slice)) {
+      cursor = end + 1;
+      continue;
+    }
+    text = text.slice(0, match.index) + text.slice(end + 1);
+    cursor = match.index;
+  }
+  return text;
+}
+
 function stripSegment(segment: string, streaming: boolean): string {
   let text = segment;
 
@@ -107,6 +201,15 @@ function stripSegment(segment: string, streaming: boolean): string {
   for (const tag of WRAPPER_TAGS) {
     const name = escapeRegExp(tag);
     text = text.replace(new RegExp(`<${name}(?:\\s[^>]*)?>[\\s\\S]*?</${name}>`, "gi"), "");
+  }
+  // 1b. Direct tool-name XML tags written directly by a model, e.g. <wikipedia_search>Sri Lanka</wikipedia_search>.
+  for (const tag of KNOWN_TOOL_NAMES) {
+    const name = escapeRegExp(tag);
+    text = text.replace(new RegExp(`<${name}(?:\\s[^>]*)?>[\\s\\S]*?</${name}>`, "gi"), "");
+    text = text.replace(new RegExp(`<${name}(?:\\s[^>]*)?/>`, "gi"), "");
+    if (!streaming) {
+      text = text.replace(new RegExp(`</?${name}(?:\\s[^>]*)?>`, "gi"), "");
+    }
   }
   for (const [open, close] of SPECIAL_TOKEN_BLOCKS) {
     text = text.replace(new RegExp(`${escapeRegExp(open)}[\\s\\S]*?${escapeRegExp(close)}`, "g"), "");
@@ -120,25 +223,16 @@ function stripSegment(segment: string, streaming: boolean): string {
   text = text.replace(new RegExp(`^[ \\t]*(?:calling\\s+(?:the\\s+)?tool\\s*:?\\s*)?(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})\\s*\\([^\\n]*\\)[ \\t]*\\n?`, "gim"), "");
   text = text.replace(new RegExp(`^[ \\t]*(?:calling\\s+(?:the\\s+)?tool|using\\s+(?:the\\s+)?tool)\\s*:?\\s*\`?(?:${TOOL_NAME_ALTERNATION})\`?[^\\n]*\\n?`, "gim"), "");
 
-  // 3. JSON call objects that name a known tool, e.g. {"name":"github_read_file","arguments":{...}}.
-  const jsonStart = new RegExp(`\\{\\s*"(?:name|tool|tool_name|function|recipient_name)"\\s*:\\s*"(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})"`, "g");
-  for (let guard = 0; guard < 50; guard++) {
-    jsonStart.lastIndex = 0;
-    const match = jsonStart.exec(text);
-    if (!match) break;
-    const end = matchingBrace(text, match.index);
-    if (end < 0) {
-      if (streaming) {
-        // Still being written: hide it until it is complete.
-        text = text.slice(0, match.index);
-        break;
-      }
-      text = text.slice(0, match.index) + text.slice(match.index + match[0].length);
-      continue;
+  // 3. JSON call objects that name a known tool, e.g. {"name":"github_read_file","arguments":{...}},
+  //    and bare browse payloads like {"task":"browse","browse_goal":...,"browse_url":...}.
+  text = stripJsonObjectsMatching(text, CALL_KEY_RE, streaming);
+  text = stripJsonObjectsMatching(text, BROWSE_KEY_RE, streaming, (slice) => {
+    try {
+      return isToolPayloadObject(JSON.parse(slice));
+    } catch {
+      return false;
     }
-    // Also drop an enclosing array bracket / trailing comma left behind.
-    text = text.slice(0, match.index) + text.slice(end + 1);
-  }
+  });
 
   // 4. A call that is still being written (opening marker without its end) is hidden while streaming.
   if (streaming) {
@@ -148,10 +242,10 @@ function stripSegment(segment: string, streaming: boolean): string {
       if (index >= 0 && (cut < 0 || index < cut)) cut = index;
     }
     if (cut >= 0) text = text.slice(0, cut);
-    // A trailing fragment that might become an opener ("<tool_c") is held back too.
-    const tail = text.slice(Math.max(0, text.length - 24));
+    // A trailing fragment that might become an opener ("<tool_c", "<wikiped") is held back too.
+    const tail = text.slice(Math.max(0, text.length - MAX_OPENER_LENGTH));
     const lower = tail.toLowerCase();
-    for (let length = Math.min(lower.length, 23); length > 0; length--) {
+    for (let length = Math.min(lower.length, MAX_OPENER_LENGTH - 1); length > 0; length--) {
       const fragment = lower.slice(lower.length - length);
       if (fragment.startsWith("<") && OPENERS.some((opener) => opener.toLowerCase().startsWith(fragment) && fragment.length < opener.length)) {
         text = text.slice(0, text.length - length);
@@ -162,20 +256,35 @@ function stripSegment(segment: string, streaming: boolean): string {
   return text;
 }
 
+const FAST_TOOL_SYNTAX_RE = new RegExp(
+  `<(?:tool|function|invoke|antml|\\|)|<｜|<\\|python_tag|\\[TOOL_CALLS\\]|call-tool|tool[ _-]?call|calling\\s+(?:the\\s+)?tool|using\\s+(?:the\\s+)?tool|functions\\.|"(?:name|tool|tool_name|function|recipient_name|task|tasks)"\\s*:|<\\/?(?:${TOOL_NAME_ALTERNATION})\\b`,
+  "i",
+);
+
 /**
- * Removes raw tool-call text from assistant output. Fenced code blocks are
- * never modified (so a reply that legitimately shows such syntax in a code block
- * is preserved). Pass `streaming: true` while the reply is still arriving.
+ * True when assistant text appears to contain raw tool-call syntax or a leaked
+ * browse JSON payload (used by the tool loop to retry instead of leaking text).
+ */
+export function containsLeakedToolCallText(input: string): boolean {
+  if (!input) return false;
+  if (DIRECT_TOOL_TAG_RE.test(input)) return true;
+  return stripRawToolCallText(input, { streaming: false }) !== input;
+}
+
+/**
+ * Removes raw tool-call text from assistant output. Documentation code blocks
+ * (such as ```xml or ```js examples and ~~~ fences) are preserved; only fenced
+ * ```json / untagged ``` blocks whose entire body is a tool-call or live-browser
+ * argument payload are removed. Pass `streaming: true` while the reply is arriving.
  */
 export function stripRawToolCallText(input: string, options: { streaming?: boolean } = {}): string {
   const streaming = options.streaming === true;
   if (!input) return input;
   // Cheap early exit for the overwhelming majority of text, which has nothing to remove.
-  const mayContainToolSyntax = /<(?:tool|function|invoke|antml|\|)|<｜|<\|python_tag|\[TOOL_CALLS\]|call-tool|tool[ _-]?call|calling\s+(?:the\s+)?tool|using\s+(?:the\s+)?tool|functions\.|"(?:name|tool|tool_name|function|recipient_name)"\s*:/i;
-  const endsWithPossibleOpener = streaming && /<[A-Za-z_|｜=▁]{0,24}$/.test(input);
-  if (!mayContainToolSyntax.test(input) && !endsWithPossibleOpener) return input;
+  const endsWithPossibleOpener = streaming && /<[A-Za-z_|｜=▁0-9-]{0,40}$/.test(input);
+  if (!FAST_TOOL_SYNTAX_RE.test(input) && !endsWithPossibleOpener) return input;
 
-  // Split into prose and fenced code; only prose is cleaned.
+  // Split into prose and fenced code; clean prose and drop fenced tool-argument JSON payloads.
   const pieces = input.split(/(^|\n)((?:```|~~~)[^\n]*\n[\s\S]*?(?:\n(?:```|~~~)[ \t]*(?=\n|$)|$))/g);
   // Re-assemble: split with two capture groups yields [prose, nl, fence, prose, nl, fence, ...].
   let output = "";
@@ -183,7 +292,12 @@ export function stripRawToolCallText(input: string, options: { streaming?: boole
     const prose = pieces[index] ?? "";
     const newline = pieces[index + 1] ?? "";
     const fence = pieces[index + 2] ?? "";
-    output += stripSegment(prose, streaming) + newline + fence;
+    const cleanedProse = stripSegment(prose, streaming);
+    if (fence && shouldDropFence(fence, streaming)) {
+      output += cleanedProse;
+    } else {
+      output += cleanedProse + newline + fence;
+    }
   }
   if (output === input) return input;
   // Tidy the gaps left behind without touching the rest of the text.
