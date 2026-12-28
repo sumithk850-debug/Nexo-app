@@ -68,6 +68,7 @@ import { authenticatedFetch } from "@/lib/authFetch";
 import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib/auth";
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
 import { routeIntentOnClient } from "@/lib/intentClient";
+import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
 import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
@@ -3082,6 +3083,15 @@ export default function ChatPage() {
       clearOpenTurn();
     }
   }
+
+  // "Fix these errors" in the app preview sends the errors as the next message, only when the user taps it.
+  const sendPreviewFixRef = useRef(handleSuggestionSelect);
+  sendPreviewFixRef.current = handleSuggestionSelect;
+  useEffect(() => {
+    const onFix = (event: Event) => void sendPreviewFixRef.current(String((event as CustomEvent).detail ?? ""));
+    window.addEventListener(FIX_PREVIEW_EVENT, onFix);
+    return () => window.removeEventListener(FIX_PREVIEW_EVENT, onFix);
+  }, []);
 
   async function handleSelectChat(chatId: string) {
     if (activeChatId === chatId) return;

@@ -122,6 +122,10 @@ const NO_RAW_TOOL_SYNTAX_RULE = `
 
 TOOL ACTIVITY DISPLAY RULE: Whenever a tool is used, the app shows the activity to the user automatically as a card. Never write tool-call syntax in your reply: no XML or tool-name tags such as <tool_call>, <function_calls>, or <wikipedia_search>, no JSON call objects or task payloads such as {"task":"browse",...}, no "functions.name(...)" or "call-tool" lines, and no announcements such as "calling the tool". Use the verified tool results you are given to answer in plain language, or say honestly that no result was available.`;
 
+const APP_PREVIEW_RULE = `
+
+APP BUILDING RULE: When the user asks you to build a new web app, web page, tool or game, and is not working in an existing repository or asking for another stack, reply with one complete self-contained index.html in a single \`\`\`html block (inline CSS and JavaScript, mobile-first). The chat shows a Preview button that runs it. When asked to change or fix it, send the whole updated file again. The preview keeps no data between openings and has no server, so never claim that it saves data or has a backend.`;
+
 const UNIVERSAL_WORK_EXECUTION_PROTOCOL = `
 
 UNIVERSAL WORK EXECUTION STANDARD (MANDATORY FOR EVERY KYVORIX MODEL AND MODE):
@@ -1593,6 +1597,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     systemPrompt += buildSkillPromptContext();
 
     systemPrompt += NO_RAW_TOOL_SYNTAX_RULE;
+    systemPrompt += APP_PREVIEW_RULE;
     if (answerNow) systemPrompt += "\n\nANSWER NOW: Write the final answer to the user directly, in plain text, using the verified material above. Do not spend time deliberating and do not call any tool.";
 
     const responseTemperature = 1.0;

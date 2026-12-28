@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
@@ -54,6 +54,8 @@ import { ClarificationCard } from "./ClarificationCard";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { WikipediaSourcesDrawer } from "./WikipediaSourcesDrawer";
 import { codeFileName, isFileCard } from "@/lib/codeCard";
+import { isPreviewableApp } from "@/lib/appPreview";
+import { AppPreview } from "./AppPreview";
 import { ArtifactCard } from "./ArtifactCard";
 import { MediaParagraph, SearchImage } from "./SearchMedia";
 import { PresentationArtifactCard } from "./PresentationArtifactCard";
@@ -71,6 +73,8 @@ function CodeBlock({
   children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const closePreview = useCallback(() => setPreviewing(false), []);
   const code = String(children ?? "").replace(/\n$/, "");
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
@@ -125,6 +129,15 @@ function CodeBlock({
           </div>
         )}
         <div className="flex shrink-0 items-center gap-1">
+          {isPreviewableApp(lang, code) && (
+            <button
+              type="button"
+              onClick={() => setPreviewing(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md bg-cyan/15 px-2 py-0.5 text-[11px] font-semibold text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/60"
+            >
+              <Play className="h-3 w-3" /> Preview
+            </button>
+          )}
           {asFile && (
             <button
               type="button"
@@ -181,6 +194,7 @@ function CodeBlock({
           <code dangerouslySetInnerHTML={{ __html: highlighted }} className="!bg-transparent !p-0 text-ink" />
         </pre>
       )}
+      {previewing && <AppPreview code={code} fileName={fileName || "index.html"} onClose={closePreview} />}
     </div>
   );
 }
