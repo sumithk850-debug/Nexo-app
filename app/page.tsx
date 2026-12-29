@@ -42,7 +42,7 @@ import type { CoderModelId } from "@/lib/coderModels";
 import { SecretDetectedModal } from "@/components/SecretDetectedModal";
 import { containsSecretToken, detectSecretTokens, revokeReminder, type EphemeralTokenKind } from "@/lib/ephemeralTokens";
 import { clearHeldEphemeralTokens, heldEphemeralTokenHeaders, holdEphemeralToken, releaseHeldEphemeralTokens } from "@/lib/ephemeralTokenStore";
-import { parseCraftResponse, parseCraftSegments, applyDiff, type FileAction } from "@/lib/craftParser";
+import { parseCraftResponse, parseCraftSegments, type FileAction } from "@/lib/craftParser";
 import { canAutomaticallyContinue, canRecoverInterruptedResponse, consumeResponseContinuationMarker, isRecoverableResponseStatus, isRecoverableStreamError } from "@/lib/responseContinuation";
 import {
   CHECKPOINT_RESUME_COOLDOWN_MS,
@@ -1342,7 +1342,7 @@ export default function ChatPage() {
     const branchName = `kyvorix/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
     setPendingApproval({ messageId, actions, commitMessage, branchName, status: "pending" });
     try {
-      const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting" }[] = [];
+      const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting"; rawDiff?: string }[] = [];
       const seen = new Set<string>();
       for (const action of actions.filter((item) => item.type !== "reading")) {
         if (!action.filePath || seen.has(action.filePath)) throw new Error(`Duplicate or invalid file path: ${action.filePath || "(empty)"}`);
@@ -1351,19 +1351,14 @@ export default function ChatPage() {
           filesToCommit.push({ filePath: action.filePath, content: "", type: "deleting" });
           continue;
         }
-        if (action.diffHunk) {
-          const response = await authenticatedFetch(
-            `/api/github/file?userId=${encodeURIComponent(user.id)}&path=${encodeURIComponent(action.filePath)}`,
-            { headers: { "Cache-Control": "no-store" } }
-          );
-          if (!response.ok) throw new Error(`Could not verify the current source file: ${action.filePath}. The push was stopped.`);
-          if (cancelledProposalPreparationRef.current.has(messageId)) return;
-          const data = await response.json();
-          if (typeof data.content !== "string" || !data.content.length) throw new Error(`The original file is unavailable for diff validation: ${action.filePath}`);
-          const content = applyDiff(data.content, action.diffHunk);
-          if (!content.trim()) throw new Error(`The proposed patch would leave ${action.filePath} empty. The push was stopped.`);
-          filesToCommit.push({ filePath: action.filePath, content, type: "editing" });
+        if (action.diffRaw) {
+          // Keep patches intact and reconstruct them server-side against the
+          // exact repository base snapshot inside the shared validation engine.
+          filesToCommit.push({ filePath: action.filePath, content: "", rawDiff: action.diffRaw, type: "editing" });
           continue;
+        }
+        if (action.diffHunk) {
+          throw new Error(`The patch for ${action.filePath} is incomplete: a complete unified diff is required. The push was stopped.`);
         }
         const content = action.newContent ?? "";
         if (!content.trim()) throw new Error(`No complete file content was provided for ${action.filePath}. Empty files are not pushed.`);
@@ -1401,7 +1396,7 @@ export default function ChatPage() {
         `- Files prepared: ${filesToCommit.length}`,
         `- Target: ${branchName} (isolated feature branch; main remains unchanged)`,
         aiReviewed ? "- AI review: the required Correctness, Security, Regression, and Tests review was present." : "- AI review: none. These are the app files exactly as you previewed them.",
-        "- Diff validation: existing-file patches were applied against current readable contents; repository file paths and base snapshot were checked server-side.",
+        "- Diff validation: complete-file replacements and unified patches use the same server-side reconstruction, syntax, integrity, and round-trip validation pipeline against the verified repository snapshot.",
         "- Server validation: repository access, write permission, file paths, and base commit snapshot verified.",
         "- Automated tests: not run against this unpushed snapshot; GitHub checks will run after the branch is pushed.",
         "",
