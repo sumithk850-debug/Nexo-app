@@ -65,7 +65,7 @@ assert.equal(tokensToCredits(120_000), 120);
 assert.equal(tokensToCredits(-10), 0);
 
 const unifiedUsage = readFileSync("lib/unifiedUsage.server.ts", "utf8");
-assert.match(unifiedUsage, /"low" \| "medium" \| "max" \| "coder"/);
+assert.match(unifiedUsage, /"low" \| "medium" \| "light" \| "max" \| "coder"/);
 assert.match(unifiedUsage, /input\.mode === "coder" \? CODER_DAILY_TOKEN_LIMIT/);
 assert.match(unifiedUsage, /coderRemaining:/);
 assert.match(unifiedUsage, /\.select\("mode,reserved_tokens"\)/);
@@ -144,7 +144,7 @@ assert.match(quotaRoute, /five-hour cooldown has started/);
 assert.match(chatPage, /freeQuotaPending/);
 assert.match(chatPage, /five-hour cooldown starts only if completed usage fully exhausts/);
 const unifiedUsageSource = readFileSync("lib/unifiedUsage.server.ts", "utf8");
-assert.match(unifiedUsageSource, /input\.mode === "low" \|\| input\.mode === "medium" \? "kyvorix_reserve_free_ai_tokens"/);
+assert.match(unifiedUsageSource, /input\.mode === "low" \|\| input\.mode === "medium" \|\| input\.mode === "light"\s*\? "kyvorix_reserve_free_ai_tokens"/);
 assert.match(unifiedUsageSource, /kyvorix_claim_guest_free_ai_quota/);
 assert.match(unifiedUsageSource, /freeState\?\.reset_at/);
 assert.match(unifiedUsageSource, /coderResetAt: dailyResetAt/);

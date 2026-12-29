@@ -24,7 +24,7 @@ import { resolveChatRouting } from "@/lib/chatRouting";
 import { isValidSessionId } from "@/lib/sessionValidation";
 import { getBearerToken, requireVerifiedUser } from "@/lib/requestAuth.server";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, getIntelligenceUsage, FREE_DAILY_TOKEN_LIMIT, type IntelligenceMode } from "@/lib/unifiedUsage.server";
-import { CODER_DAILY_TOKEN_LIMIT, FREE_MODE_CREDIT_MULTIPLIERS, getMaxDailyTokenLimit, maxRawTokensForFreeBudget, scaleFreeModeTokens, tokensToCredits } from "@/lib/intelligenceQuota";
+import { CODER_DAILY_TOKEN_LIMIT, FREE_MODE_CREDIT_MULTIPLIERS, boundedTurnReservation, getMaxDailyTokenLimit, maxRawTokensForFreeBudget, scaleFreeModeTokens, tokensToCredits } from "@/lib/intelligenceQuota";
 import { MAX_AUTOMATIC_RESPONSE_CONTINUATIONS, RESPONSE_CONTINUATION_MARKER } from "@/lib/responseContinuation";
 import {
   BACKGROUND_RESUME_HEADER,
@@ -54,6 +54,9 @@ import {
   summarizeExecutionCheckpoint,
 } from "@/lib/checkpointStore.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
+import { getLiveCapabilityStatus } from "@/lib/liveCapabilityStatus.server";
+import { CONNECTABLE_INTEGRATIONS, INTENT_ACTION_KINDS, type ConnectableIntegration, type IntentActionKind } from "@/lib/intentRouter";
+import { CONNECT_REQUEST_HEADER, type IntegrationConnectRequest } from "@/lib/integrationConnectBlock";
 import { searchWikipediaWithVerifiedArticles } from "@/lib/wikipedia.server";
 import { runNativeToolLoop } from "@/lib/nativeTools.server";
 import { getPendingApproval } from "@/lib/commandApprovalStore.server";
@@ -632,6 +635,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
   let resolveBackgroundLifecycle: () => void = () => {};
   let cleanupBackgroundMonitor: () => void = () => {};
   let streamStarted = false;
+  let finalizeReservationOnce: ((actualTotalRawTokens: number | null, forceRelease?: boolean) => Promise<void>) | null = null;
   try {
     const body = await req.json();
 
@@ -1162,6 +1166,82 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const routedDomains: string[] = !isCoderMode && !isAutomaticContinuation && Array.isArray(body.intentDomains)
       ? body.intentDomains.filter((value: unknown): value is string => typeof value === "string")
       : ["github", "supabase", "vercel"];
+    // Deep semantic intent produced solely by the AI router model (never keyword matching).
+    const requestedIntegrations: ConnectableIntegration[] =
+      !isAutomaticContinuation && Array.isArray(body.needsIntegrations)
+        ? CONNECTABLE_INTEGRATIONS.filter((item) => (body.needsIntegrations as unknown[]).includes(item))
+        : [];
+    const intentActionKind: IntentActionKind | null =
+      !isAutomaticContinuation && typeof body.intentActionKind === "string" && (INTENT_ACTION_KINDS as readonly string[]).includes(body.intentActionKind)
+        ? (body.intentActionKind as IntentActionKind)
+        : null;
+    const intentGoal =
+      !isAutomaticContinuation && typeof body.intentGoal === "string"
+        ? body.intentGoal.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 160)
+        : "";
+    if (intentGoal) {
+      systemPrompt += `\n\nUNDERSTOOD REQUEST GOAL (semantic summary): ${intentGoal}`;
+    }
+    const connectRequests: IntegrationConnectRequest[] = [];
+    if (requestedIntegrations.length > 0) {
+      try {
+        const capStatus = await getLiveCapabilityStatus(userId);
+        const integrationReasons: Record<ConnectableIntegration, { disconnected: string; disabled: string }> = {
+          github: {
+            disconnected: "Connect your GitHub account to check your repositories, pull requests, and code directly from chat.",
+            disabled: "GitHub access is currently turned off. Turn it back on to inspect your repository.",
+          },
+          vercel: {
+            disconnected: "Connect your Vercel account to check your projects, deployments, and build logs.",
+            disabled: "Vercel access is currently turned off.",
+          },
+          supabase: {
+            disconnected: "Connect your Supabase account to inspect your projects, tables, and database safely.",
+            disabled: "Supabase access is currently turned off.",
+          },
+          wikipedia: {
+            disconnected: "Turn on Wikipedia in Integrations to fetch verified encyclopedia summaries inside chat.",
+            disabled: "Wikipedia is currently turned off. Turn it on to look this up directly from Wikipedia.",
+          },
+          browser: {
+            disconnected: "Pair the KYVORIX Browser Extension once to read or inspect your open desktop browser tab from chat.",
+            disabled: "Browser Extension is currently turned off. Turn it back on to use your open browser tab.",
+          },
+        };
+        for (const integration of requestedIntegrations) {
+          let missingState: "disconnected" | "disabled" | null = null;
+          if (integration === "github" && capStatus.github.state === "disconnected") missingState = "disconnected";
+          if (integration === "vercel" && (capStatus.vercel.state === "disconnected" || capStatus.vercel.state === "expired")) missingState = "disconnected";
+          if (integration === "supabase" && (capStatus.supabase.state === "disconnected" || capStatus.supabase.state === "expired")) missingState = "disconnected";
+          if (integration === "wikipedia" && capStatus.wikipedia.enabled === false) missingState = "disabled";
+          if (integration === "browser") {
+            if (capStatus.browserAutomation.enabled === false) missingState = "disabled";
+            else if (capStatus.browserAutomation.connected === false) missingState = "disconnected";
+          }
+          if (missingState && connectRequests.length < 3) {
+            connectRequests.push({
+              integration,
+              state: missingState,
+              reason: integrationReasons[integration][missingState],
+            });
+          }
+        }
+      } catch {
+        // Non-fatal: continue normally if capability status lookup fails.
+      }
+    }
+    if (connectRequests.length > 0) {
+      const missingSummary = connectRequests
+        .map((reqItem) => `${reqItem.integration} (${reqItem.state})`)
+        .join(", ");
+      systemPrompt += `\n\nINTEGRATION CONNECTION NOTICE: The user's request involves these account integrations that are not ready yet: ${missingSummary}. A direct inline Connect Card for each one is ALREADY displayed in this chat reply. Do not pretend you accessed them and do not invent account data; reply briefly, warmly, and naturally in the user's language inviting them to click the Connect Card right above and send the request again.`;
+    }
+    const disconnectedDomains = new Set(
+      connectRequests
+        .filter((item) => item.integration === "github" || item.integration === "vercel" || item.integration === "supabase")
+        .filter((item) => !(item.integration === "github" && intentActionKind === "browse_live"))
+        .map((item) => item.integration)
+    );
     let githubGuideLoaded = false;
     let dataGuideLoaded = false;
     const loadIntegrationGuides = (domains: string[]) => {
@@ -1320,7 +1400,8 @@ Structure your review with clear sections and use code examples where helpful.`;
     // preflight runs here, and each real tool call appears as its own step.
     const requestIntelligenceMode: IntelligenceMode =
       modelId === "nexio-1.1" ? "low" :
-      modelId === "spadec-3.5" || modelId === "velox-2.0" || modelId === "galex-4.0" ? "medium" : "max";
+      modelId === "velox-2.0" ? "light" :
+      modelId === "spadec-3.5" || modelId === "galex-4.0" ? "medium" : "max";
     const scaleCharge = (rawTokens: number) => isLightMode ? scaleFreeModeTokens(rawTokens, "light") : rawTokens;
 
     // A single parent reservation covers native tool rounds and the final
@@ -1422,17 +1503,35 @@ Structure your review with clear sections and use code examples where helpful.`;
     if (requestTokenBudget < 1) {
       return await buildQuotaPausedResponse(requestTokenBudget, currentUsage?.resetAt);
     }
+    const reservedTurnTokens = boundedTurnReservation(quotaMode, requestTokenBudget);
     const requestReservation = await reserveIntelligenceTokens({
       userId: userId ?? null,
       sessionId,
       mode: quotaMode,
-      reservedTokens: requestTokenBudget,
+      reservedTokens: reservedTurnTokens,
       dailyLimit: dailyIntelligenceLimit,
     });
     if (!requestReservation.allowed || !requestReservation.reservation) {
       return await buildQuotaPausedResponse(requestReservation.remainingTokens, requestReservation.resetAt);
     }
     intelligenceReservationId = requestReservation.reservation.id;
+    let reservationSettled = false;
+    finalizeReservationOnce = async (actualTotalRawTokens: number | null, forceRelease = false) => {
+      if (reservationSettled || !intelligenceReservationId) return;
+      reservationSettled = true;
+      const reservationIdToSettle = intelligenceReservationId;
+      intelligenceReservationId = null;
+      const rawToCharge = forceRelease
+        ? 0
+        : actualTotalRawTokens === null
+          ? nativeToolActualTokens
+          : Math.max(0, actualTotalRawTokens);
+      const scaled = scaleCharge(rawToCharge);
+      const shouldRelease = forceRelease || scaled <= 0;
+      await finalizeIntelligenceTokens(reservationIdToSettle, shouldRelease ? 0 : scaled, shouldRelease).catch((error) => {
+        console.error("[usage] Failed to settle reservation:", error instanceof Error ? error.message : "unknown");
+      });
+    };
     if (isCoderMode) coderRemainingTokens = requestTokenBudget;
 
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
@@ -1447,9 +1546,17 @@ Structure your review with clear sections and use code examples where helpful.`;
       });
     // The model router may judge that no tool is needed (small talk, writing, general knowledge). Anything
     // unclear keeps the tool round, and so does a command waiting for the user's approval.
-    const toolsNeeded = body.toolsNeeded !== false
+    const onlyMissingPrivateIntegrations =
+      connectRequests.length > 0
+      && requestedIntegrations.length === connectRequests.length
+      && intentActionKind !== "browse_live"
+      && intentActionKind !== "research"
+      && !isAutomaticContinuation;
+    const toolsNeeded = !onlyMissingPrivateIntegrations && (
+      body.toolsNeeded !== false
       || isAutomaticContinuation
-      || (Boolean(userId) && Boolean(await getPendingApproval(userId as string).catch(() => true)));
+      || (Boolean(userId) && Boolean(await getPendingApproval(userId as string).catch(() => true)))
+    );
     // Hidden unless the preflight runs long enough to matter.
     if (!nativeToolVerified && toolsNeeded) progress.start("tools", { lazy: true });
     let parallelResult: Awaited<ReturnType<typeof runParallelSubAgents>> | null = null;
@@ -1571,7 +1678,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       groqApiKey,
       webResearchAlreadyDone: Boolean(webResearchContext),
       domains: Array.isArray(body.intentDomains) && !isCoderMode && !isAutomaticContinuation
-        ? [...routedDomains, ...(githubContextBlock ? ["github"] : [])]
+        ? [...routedDomains.filter((d) => !disconnectedDomains.has(d as ConnectableIntegration)), ...(githubContextBlock && !disconnectedDomains.has("github") ? ["github"] : [])]
         : undefined,
       onTaskSummary: progress.live && !isAutomaticContinuation
         ? (summary) => progress.setHeadline(summary)
@@ -1663,10 +1770,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         ownerScope: checkpointOwnerScope,
         checkpoint,
       });
-      if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch(() => {});
-        intelligenceReservationId = null;
-      }
+      await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
       if (canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash)) {
         const checkpointSignal = {
           checkpointId: checkpoint.checkpointId,
@@ -1735,6 +1839,7 @@ Structure your review with clear sections and use code examples where helpful.`;
             "Content-Type": "text/plain; charset=utf-8",
             "Cache-Control": "no-cache",
             ...(nativeToolResult.actionEvents?.length ? { "X-Kyvorix-Action-Events": encodeHeaderJson(nativeToolResult.actionEvents), "X-Kyvorix-Tool-Marker-Nonce": preNonce } : {}),
+            ...(connectRequests.length ? { [CONNECT_REQUEST_HEADER]: encodeHeaderJson(connectRequests, 1_500) } : {}),
           },
         });
       }
@@ -1976,12 +2081,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       !upstreamRes.ok ||
       !upstreamRes.body
     ) {
-      if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch((error) => {
-          console.error("[usage] Failed to release reservation after provider failure:", error instanceof Error ? error.message : "unknown");
-        });
-        intelligenceReservationId = null;
-      }
+      await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
       const status =
         upstreamRes?.status ?? 0;
 
@@ -2017,12 +2117,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           "Kyvorix could not complete this request. Please check your connection and try again.";
       }
 
-      if (intelligenceReservationId) {
-        await finalizeIntelligenceTokens(intelligenceReservationId, 0, true).catch((error) => {
-          console.error("[chat] Failed to release token reservation:", error);
-        });
-        intelligenceReservationId = null;
-      }
+      await finalizeReservationOnce(0, true);
 
       console.error(
         "[chat] Upstream provider error after retries:",
@@ -2124,15 +2219,14 @@ Structure your review with clear sections and use code examples where helpful.`;
     let usageRecorded = false;
     const persistTokenUsage = async () => {
       if (usageRecorded || !sessionId) return;
-      if (intelligenceReservationId) {
-        if (providerActualTokens === null) {
-          console.error("[usage] Provider completed without authoritative usage metadata; keeping reservation for expiry/reconciliation.");
-          return;
-        }
-        await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(providerActualTokens + nativeToolActualTokens));
-        intelligenceReservationId = null;
-      }
       usageRecorded = true;
+      if (providerActualTokens === null) {
+        // Never leave a reservation hanging for 15 minutes when the provider omits usage metadata.
+        console.warn("[usage] Provider completed without usage metadata; settling verified tool usage or releasing reservation.");
+        await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
+        return;
+      }
+      await finalizeReservationOnce(providerActualTokens + nativeToolActualTokens, false);
     };
 
     const runUpstreamAndPersist = async () => {
@@ -2381,9 +2475,8 @@ Structure your review with clear sections and use code examples where helpful.`;
             checkpoint,
           });
           const canResume = canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash);
-          if (intelligenceReservationId && providerActualTokens === null) {
-            await finalizeIntelligenceTokens(intelligenceReservationId, scaleCharge(nativeToolActualTokens), nativeToolActualTokens === 0).catch(() => {});
-            intelligenceReservationId = null;
+          if (providerActualTokens === null) {
+            await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
           } else {
             await persistTokenUsage();
           }
@@ -2473,6 +2566,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24), 4_500),
         "X-Kyvorix-Marker-Nonce": toolMarkerNonce,
         "X-Kyvorix-Token-Requests": encodeHeaderJson(nativeToolResult.tokenRequests ?? [], 1_500),
+        ...(connectRequests.length ? { [CONNECT_REQUEST_HEADER]: encodeHeaderJson(connectRequests, 1_500) } : {}),
         ...(usedEphemeralKinds.length ? { [EPHEMERAL_TOKEN_USED_HEADER]: usedEphemeralKinds.join(",") } : {}),
       },
     });
@@ -2488,6 +2582,9 @@ Structure your review with clear sections and use code examples where helpful.`;
     );
   } finally {
     if (!streamStarted) {
+      if (finalizeReservationOnce) {
+        await finalizeReservationOnce(null, false);
+      }
       cleanupBackgroundMonitor();
       resolveBackgroundLifecycle();
     }

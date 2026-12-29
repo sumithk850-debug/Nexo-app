@@ -24,6 +24,8 @@ import { GitHubActionCard } from "./GitHubActionCard";
 import { parseGitHubActionBlocks, stripGitHubActionBlocks } from "@/lib/githubActionParser";
 import { parseTokenRequestBlocks, stripTokenRequestBlocks } from "@/lib/tokenRequestBlock";
 import { SecretTokenCard } from "./SecretTokenCard";
+import { parseConnectRequestBlocks, stripConnectRequestBlocks } from "@/lib/integrationConnectBlock";
+import { IntegrationConnectCard } from "./IntegrationConnectCard";
 import { SummaryCard } from "./SummaryCard";
 import { InlineActivity } from "@/components/InlineActivity";
 import { WebSearchCard } from "@/components/WebSearchCard";
@@ -286,6 +288,7 @@ export function MessageBubble({
   userId,
   onSupabaseApprove,
   onSuggestionSelect,
+  onOpenIntegrations,
 }: {
   message: ChatMessage;
   onEdit?: (messageId: string, newContent: string) => void;
@@ -300,6 +303,7 @@ export function MessageBubble({
   userId?: string;
   onSupabaseApprove?: (task: SupabaseTask) => Promise<{ ok: boolean; message?: string }>;
   onSuggestionSelect?: (suggestion: string) => void;
+  onOpenIntegrations?: () => void;
 }) {
   const isUser = message.role === "user";
   const projectFiles = useMemo(() => (isUser || isStreaming ? [] : extractProjectFiles(message.content)), [isUser, isStreaming, message.content]);
@@ -335,6 +339,7 @@ export function MessageBubble({
   const vercelReadCards = parseVercelReadBlocks(message.content);
   const githubActionCards = parseGitHubActionBlocks(message.content);
   const tokenRequestCards = isUser ? [] : parseTokenRequestBlocks(message.content);
+  const connectRequestCards = isUser ? [] : parseConnectRequestBlocks(message.content);
   const unverifiedGithubReads = isUser ? [] : Array.from(
     message.content.matchAll(/Repository read not verified for `?([^.`\n]+)`?\. No file findings are shown for it\./gi)
   ).map((match, index) => ({
@@ -355,7 +360,7 @@ export function MessageBubble({
   const clarificationCards = isUser ? [] : parseClarificationBlocks(message.content);
   const wikipediaSearching = !isUser && isStreaming && hasWikipediaSearchMarker(message.content);
   const wikipediaSources = isUser ? [] : parseWikipediaSources(message.content);
-  const displayContent = stripRawToolCallText(stripUnverifiedReadLines(stripWikipediaChatMarkers(stripClarificationBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content))))))), { streaming: isStreaming });
+  const displayContent = stripRawToolCallText(stripUnverifiedReadLines(stripWikipediaChatMarkers(stripClarificationBlocks(stripConnectRequestBlocks(stripTokenRequestBlocks(stripGitHubActionBlocks(stripVercelReadBlocks(stripSupabaseReadBlocks(message.content)))))))), { streaming: isStreaming });
 
   useEffect(() => {
     return () => {
@@ -546,6 +551,14 @@ export function MessageBubble({
             {vercelReadCards.map((card) => <VercelReadCard key={card.id} card={card} />)}
             {visibleGithubActions.map((activity) => <GitHubActionCard key={activity.id} activity={activity} />)}
             {tokenRequestCards.map((request) => <SecretTokenCard key={request.repository} request={request} />)}
+            {connectRequestCards.map((request) => (
+              <IntegrationConnectCard
+                key={`${request.integration}-${request.state}`}
+                request={request}
+                userId={userId}
+                onOpenIntegrations={onOpenIntegrations}
+              />
+            ))}
             {clarificationCards.map((card) => (
               <ClarificationCard
                 key={card.id}
@@ -623,6 +636,14 @@ export function MessageBubble({
             {vercelReadCards.map((card) => <VercelReadCard key={card.id} card={card} />)}
             {visibleGithubActions.map((activity) => <GitHubActionCard key={activity.id} activity={activity} />)}
             {tokenRequestCards.map((request) => <SecretTokenCard key={request.repository} request={request} />)}
+            {connectRequestCards.map((request) => (
+              <IntegrationConnectCard
+                key={`${request.integration}-${request.state}`}
+                request={request}
+                userId={userId}
+                onOpenIntegrations={onOpenIntegrations}
+              />
+            ))}
             {clarificationCards.map((card) => (
               <ClarificationCard
                 key={card.id}

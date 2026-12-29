@@ -1386,13 +1386,25 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       const providerName: NativeToolProvider = useGemini ? "gemini" : useVaaya ? "vaaya" : useGroq ? "groq" : "openrouter";
       logToolRound({ model: candidate, provider: providerName, round, forced, payload, useGemini, startedAt: turnStartedAt });
       if (input.usageReservationManagedExternally || usageReservationId) {
-        const usage = requireProviderUsage(payload, providerName);
-        if (input.usageReservationManagedExternally) {
-          accumulatedProviderTokens += usage.totalTokens;
-          input.onProviderUsage?.(usage.totalTokens);
-        } else if (usageReservationId) {
-          const multiplier = Math.max(1, input.usageMultiplier ?? 1);
-          await finalizeIntelligenceTokens(usageReservationId, Math.max(1, Math.ceil(usage.totalTokens * multiplier)));
+        let usage: ReturnType<typeof requireProviderUsage> | null = null;
+        try {
+          usage = requireProviderUsage(payload, providerName);
+        } catch (usageError) {
+          if (usageReservationId) {
+            await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
+            usageReservationId = null;
+          }
+          console.warn("[tool-loop] provider omitted usage metadata:", usageError instanceof Error ? usageError.message : "unknown");
+        }
+        if (usage) {
+          if (input.usageReservationManagedExternally) {
+            accumulatedProviderTokens += usage.totalTokens;
+            input.onProviderUsage?.(usage.totalTokens);
+          } else if (usageReservationId) {
+            const multiplier = Math.max(1, input.usageMultiplier ?? 1);
+            await finalizeIntelligenceTokens(usageReservationId, Math.max(1, Math.ceil(usage.totalTokens * multiplier)));
+            usageReservationId = null;
+          }
         }
       }
 

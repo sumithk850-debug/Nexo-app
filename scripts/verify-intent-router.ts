@@ -11,10 +11,10 @@ import { normalizeTaskPlan, planReminder, unfinishedPlanItems, unfinishedPlanNot
 
 // The parser accepts only a valid decision; anything missing falls back to the careful side.
 const all = ["github", "supabase", "vercel"];
-assert.deepEqual(parseIntentDecision('{"route":"image","parallel":false,"tools":false,"domains":[]}'), { route: "chat", parallel: false, tools: true, domains: [] }, "legacy image route coerces to chat with tools enabled for web image search");
-assert.deepEqual(parseIntentDecision('{"route":"artifact","parallel":false,"tools":false,"domains":[]}'), { route: "artifact", parallel: false, tools: false, domains: [] });
-assert.deepEqual(parseIntentDecision('```json\n{"route":"chat","parallel":true}\n```'), { route: "chat", parallel: true, tools: true, domains: all }, "missing tools/domains keeps tools and every guide");
-assert.deepEqual(parseIntentDecision('{"route":"chat","tools":"no","domains":["supabase","nonsense"]}'), { route: "chat", parallel: false, tools: true, domains: ["supabase"] }, "only a real boolean false skips tools");
+assert.deepEqual(parseIntentDecision('{"route":"image","parallel":false,"tools":false,"domains":[]}'), { route: "chat", parallel: false, tools: true, domains: [], needsIntegrations: [], actionKind: "answer" }, "legacy image route coerces to chat with tools enabled for web image search");
+assert.deepEqual(parseIntentDecision('{"route":"artifact","parallel":false,"tools":false,"domains":[]}'), { route: "artifact", parallel: false, tools: false, domains: [], needsIntegrations: [], actionKind: "artifact" });
+assert.deepEqual(parseIntentDecision('```json\n{"route":"chat","parallel":true}\n```'), { route: "chat", parallel: true, tools: true, domains: all, needsIntegrations: [], actionKind: "answer" }, "missing tools/domains keeps tools and every guide");
+assert.deepEqual(parseIntentDecision('{"route":"chat","tools":"no","domains":["supabase","nonsense"]}'), { route: "chat", parallel: false, tools: true, domains: ["supabase"], needsIntegrations: [], actionKind: "answer" }, "only a real boolean false skips tools");
 assert.equal(parseIntentDecision('{"route":"deploy_everything","parallel":true}'), null);
 assert.equal(parseIntentDecision("not json"), null);
 assert.equal(parseIntentDecision(undefined), null);

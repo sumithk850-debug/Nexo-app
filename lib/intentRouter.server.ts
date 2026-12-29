@@ -13,7 +13,8 @@ import {
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const ROUTER_TIMEOUT_MS = 2_500;
+const VAAYA_ENDPOINT = "https://vaaya.ai/api/llm/v1/chat/completions";
+const ROUTER_TIMEOUT_MS = 3_500;
 const CACHE_TTL_MS = 120_000;
 const CACHE_MAX = 200;
 
@@ -28,7 +29,7 @@ async function askGemini(system: string, user: string, signal?: AbortSignal): Pr
     body: JSON.stringify({
       system_instruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 200, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+      generationConfig: { temperature: 0, maxOutputTokens: 320, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
     }),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(ROUTER_TIMEOUT_MS)]) : AbortSignal.timeout(ROUTER_TIMEOUT_MS),
     cache: "no-store",
@@ -47,7 +48,7 @@ async function askOpenAiCompatible(endpoint: string, key: string | undefined, mo
     body: JSON.stringify({
       model,
       temperature: 0,
-      max_tokens: 200,
+      max_tokens: 320,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     }),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(ROUTER_TIMEOUT_MS)]) : AbortSignal.timeout(ROUTER_TIMEOUT_MS),
@@ -76,6 +77,7 @@ export async function decideIntent(input: { text: string; mode?: IntentMode; pre
     () => askGemini(INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),
     () => askOpenAiCompatible(GROQ_ENDPOINT, process.env.GROQ_API_KEY, "openai/gpt-oss-20b", INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),
     () => askOpenAiCompatible(OPENROUTER_ENDPOINT, process.env.OPENROUTER_API_KEY, "openrouter/free", INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),
+    () => askOpenAiCompatible(VAAYA_ENDPOINT, process.env.VAAYA_API_KEY, "deepseek/deepseek-v4.1-flash:free", INTENT_ROUTER_SYSTEM_PROMPT, user, input.signal),
   ];
   for (const attempt of attempts) {
     if (input.signal?.aborted) break;

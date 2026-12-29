@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { WikipediaIntegrationPanel } from "@/components/WikipediaIntegrationPanel";
+import { BrowserExtensionToggle } from "@/components/BrowserExtensionToggle";
 
 interface IntegrationStatus {
   github: {
@@ -661,6 +662,7 @@ export function IntegrationsPanel({
                 <a href="/browser-automation" className="mt-3 inline-flex items-center gap-2 rounded-lg border border-cyan/25 bg-cyan/5 px-3 py-2 text-xs font-semibold text-cyan transition hover:bg-cyan/10">
                   One-time setup and permissions <Link2 className="h-3.5 w-3.5" />
                 </a>
+                <BrowserExtensionToggle userId={userId} />
               </div>
             </div>
           </article>

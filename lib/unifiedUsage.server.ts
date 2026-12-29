@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 
 import { CODER_DAILY_TOKEN_LIMIT, FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
-export type IntelligenceMode = "low" | "medium" | "max" | "coder";
+export type IntelligenceMode = "low" | "medium" | "light" | "max" | "coder";
 export { FREE_DAILY_TOKEN_LIMIT } from "@/lib/intelligenceQuota";
 
 export interface UsageReservation {
@@ -52,7 +52,7 @@ export async function reserveIntelligenceTokens(input: {
   if (!dailyLimit || dailyLimit <= 0) throw new Error("A verified paid-plan token allowance is required for Max mode.");
   const reservedTokens = Math.max(1, Math.ceil(input.reservedTokens));
   const { data, error } = await supabase.rpc(
-    input.mode === "low" || input.mode === "medium" ? "kyvorix_reserve_free_ai_tokens" : "kyvorix_reserve_ai_tokens",
+    input.mode === "low" || input.mode === "medium" || input.mode === "light" ? "kyvorix_reserve_free_ai_tokens" : "kyvorix_reserve_ai_tokens",
     {
       p_owner_key: ownerKey,
       p_user_id: input.userId,
@@ -89,19 +89,20 @@ export async function finalizeIntelligenceTokens(
 ): Promise<void> {
   const supabase = getSupabaseAdmin();
   const normalizedActual = Math.max(0, Math.ceil(actualTokens));
-  if (!release) {
+  const shouldRelease = release || normalizedActual === 0;
+  if (!shouldRelease) {
     const { data: staged, error: stageError } = await supabase.rpc("kyvorix_stage_ai_token_usage", {
       p_reservation_id: reservationId,
       p_actual_tokens: normalizedActual,
     });
     if (stageError || staged !== true) {
-      throw new Error(`Unable to durably stage provider token usage: ${stageError?.message ?? "reservation was not stageable"}`);
+      console.warn("[usage] Skipping durable stage; proceeding directly to finalize:", stageError?.message ?? "not stageable");
     }
   }
   const { error } = await supabase.rpc("kyvorix_finalize_ai_tokens", {
     p_reservation_id: reservationId,
     p_actual_tokens: normalizedActual,
-    p_release: release,
+    p_release: shouldRelease,
   });
   if (error) throw new Error(`Unable to finalize daily AI token usage; staged usage will be recovered: ${error.message}`);
 }
@@ -147,7 +148,7 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
       .maybeSingle(),
     supabase
       .from("kyvorix_free_ai_quota_state")
-      .select("low_tokens,medium_tokens,reserved_low_tokens,reserved_medium_tokens,reset_at")
+      .select("low_tokens,medium_tokens,light_tokens,reserved_low_tokens,reserved_medium_tokens,reserved_light_tokens,reset_at")
       .eq("owner_key", ownerKey)
       .maybeSingle(),
     supabase
@@ -169,21 +170,25 @@ export async function getIntelligenceUsage(userId: string | null, sessionId: str
   )).toISOString();
   const low = Number(freeState?.low_tokens ?? 0);
   const medium = Number(freeState?.medium_tokens ?? 0);
+  const light = Number(freeState?.light_tokens ?? 0);
   const max = Number(data?.max_tokens ?? 0);
   const coder = Number(data?.coder_tokens ?? 0);
   const lowReserved = Number(freeState?.reserved_low_tokens ?? 0);
   const mediumReserved = Number(freeState?.reserved_medium_tokens ?? 0);
+  const lightReserved = Number(freeState?.reserved_light_tokens ?? 0);
   const maxReserved = (activeReservations ?? []).filter((row) => row.mode === "max").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
   const coderReserved = (activeReservations ?? []).filter((row) => row.mode === "coder").reduce((sum, row) => sum + Number(row.reserved_tokens ?? 0), 0);
-  const reserved = lowReserved + mediumReserved;
-  const used = low + medium;
+  const reserved = lowReserved + mediumReserved + lightReserved;
+  const used = low + medium + light;
   return {
     date: today,
     low,
     medium,
+    light,
     max,
     lowReserved,
     mediumReserved,
+    lightReserved,
     maxReserved,
     coder,
     coderReserved,

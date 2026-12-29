@@ -2,6 +2,7 @@ import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
+import { getBrowserExtensionEnabled } from "@/lib/browserExtensionGate.server";
 import {
   formatLiveCapabilitySnapshot,
   type LiveCapabilityStatus,
@@ -27,7 +28,7 @@ function guestStatus(): LiveCapabilityStatus {
     supabase: { state: "disconnected", username: null },
     wikipedia: { enabled: false },
     craftV5: { state: "not_started" },
-    browserAutomation: { connected: false, deviceLabel: null },
+    browserAutomation: { enabled: true, connected: false, deviceLabel: null },
   };
 }
 
@@ -42,7 +43,7 @@ export async function getLiveCapabilityStatus(
   if (!userId) return guestStatus();
 
   const admin = getSupabaseAdmin();
-  const [settingsRes, githubRes, vercelRes, supabaseRes, trialRes, browserRes, wikiRes] =
+  const [settingsRes, githubRes, vercelRes, supabaseRes, trialRes, browserRes, wikiRes, browserEnabledRes] =
     await Promise.allSettled([
       admin
         .from("user_settings")
@@ -75,6 +76,7 @@ export async function getLiveCapabilityStatus(
         .eq("user_id", userId)
         .maybeSingle(),
       getWikipediaEnabled(userId),
+      getBrowserExtensionEnabled(userId),
     ]);
 
   const environmentAccess =
@@ -136,7 +138,10 @@ export async function getLiveCapabilityStatus(
     }
   }
 
+  const browserExtensionEnabled =
+    browserEnabledRes.status === "fulfilled" ? browserEnabledRes.value : null;
   let browserAutomation: LiveCapabilityStatus["browserAutomation"] = {
+    enabled: browserExtensionEnabled,
     connected: null,
     deviceLabel: null,
   };
@@ -144,6 +149,7 @@ export async function getLiveCapabilityStatus(
     const row = browserRes.value.data;
     const connected = Boolean(row && !row.revoked_at);
     browserAutomation = {
+      enabled: browserExtensionEnabled,
       connected,
       deviceLabel:
         connected && typeof row?.device_label === "string" && row.device_label.trim()

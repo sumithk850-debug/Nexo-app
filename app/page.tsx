@@ -63,6 +63,7 @@ import { getSessionId } from "@/lib/session";
 import { stripWikipediaChatMarkers } from "@/lib/wikipediaChatParser";
 import { createGitHubActionBlock, parseGitHubActionActivitiesHeader } from "@/lib/githubActionParser";
 import { createTokenRequestBlock, parseTokenRequestsHeader } from "@/lib/tokenRequestBlock";
+import { CONNECT_REQUEST_HEADER, createConnectRequestBlock, parseConnectRequestsHeader } from "@/lib/integrationConnectBlock";
 import { supabase, type DbChat } from "@/lib/supabase";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib/auth";
@@ -72,7 +73,7 @@ import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
 import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { EXPORT_PROJECT_EVENT, projectFolder } from "@/lib/studioProject";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
-import { DEFAULT_INTENT_DECISION } from "@/lib/intentRouter";
+import { DEFAULT_INTENT_DECISION, type ConnectableIntegration, type IntentActionKind } from "@/lib/intentRouter";
 import type { ArtifactDescriptor } from "@/lib/artifactTypes";
 import { getActiveModelDisplayName, getModelDisplayName } from "@/lib/modelDisplay";
 import { consumeToolCallStreamMarkers, getToolDisplayLabel, latestActionEvents, trimActionEvents, sanitizeActionEvents } from "@/lib/toolCallDisplay";
@@ -252,7 +253,7 @@ export default function ChatPage() {
   // Set per turn from the model router: the model judged this request large enough for parallel workers.
   const routedParallelRef = useRef(false);
   // The router's decision for one reply, keyed by its message id so it can never leak into another turn.
-  const routedTurnRef = useRef<{ assistantId: string; tools: boolean; domains: string[] } | null>(null);
+  const routedTurnRef = useRef<{ assistantId: string; tools: boolean; domains: string[]; needsIntegrations?: ConnectableIntegration[]; actionKind?: IntentActionKind; goal?: string } | null>(null);
   const routingLockRef = useRef(false);
   const [isRouting, setIsRouting] = useState(false);
   const [nexoLiveOpen, setNexoLiveOpen] = useState(false);
@@ -301,6 +302,37 @@ export default function ChatPage() {
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [developmentIntelligenceOpen, setDevelopmentIntelligenceOpen] = useState(false);
   const [githubIntegrationEnabled, setGithubIntegrationEnabled] = useState(true);
+  const [browserExtensionEnabled, setBrowserExtensionEnabled] = useState(true);
+  const browserExtensionEnabledRef = useRef(true);
+  useEffect(() => {
+    browserExtensionEnabledRef.current = browserExtensionEnabled;
+  }, [browserExtensionEnabled]);
+  useEffect(() => {
+    if (!user?.id) {
+      setBrowserExtensionEnabled(true);
+      return;
+    }
+    let cancelled = false;
+    void authenticatedFetch(`/api/browser/extension-toggle?userId=${encodeURIComponent(user.id)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!cancelled && response.ok && typeof data.enabled === "boolean") {
+          setBrowserExtensionEnabled(data.enabled);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+  useEffect(() => {
+    const onToggle = (event: Event) => {
+      const enabled = (event as CustomEvent<{ enabled?: unknown }>).detail?.enabled;
+      if (typeof enabled === "boolean") setBrowserExtensionEnabled(enabled);
+    };
+    window.addEventListener("kyvorix:browser-extension-toggle", onToggle);
+    return () => window.removeEventListener("kyvorix:browser-extension-toggle", onToggle);
+  }, []);
   // A pasted GitHub/Vercel token. It lives only in memory; it is never saved, logged or put into the chat text.
   const [pendingSecret, setPendingSecret] = useState<{ kind: EphemeralTokenKind; token: string } | null>(null);
   const [secretModalOpen, setSecretModalOpen] = useState(false);
@@ -849,6 +881,7 @@ export default function ChatPage() {
         setBrowserError(data.message ?? "The selected website tab is no longer connected.");
         return;
       }
+      if (!browserExtensionEnabledRef.current) return;
       if (data.type === "KYVORIX_DOM_FIX_CAPTURED" && data.capture) {
         browserRequestRef.current = null;
         const clean = sanitizeDomFixCapture(data.capture);
@@ -1669,7 +1702,13 @@ export default function ChatPage() {
           ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
           ...(parallelAgentsEnabled || routedParallelRef.current ? { parallelAgentsEnabled: true } : {}),
           ...(routedTurnRef.current?.assistantId === assistantId
-            ? { toolsNeeded: routedTurnRef.current.tools, intentDomains: routedTurnRef.current.domains }
+            ? {
+                toolsNeeded: routedTurnRef.current.tools,
+                intentDomains: routedTurnRef.current.domains,
+                needsIntegrations: routedTurnRef.current.needsIntegrations ?? [],
+                ...(routedTurnRef.current.actionKind ? { intentActionKind: routedTurnRef.current.actionKind } : {}),
+                ...(routedTurnRef.current.goal ? { intentGoal: routedTurnRef.current.goal } : {}),
+              }
             : {}),
           ...(answerNow ? { answerNow: true } : {}),
           ...(checkpointResume ? { checkpointResume } : {}),
@@ -1827,6 +1866,14 @@ export default function ChatPage() {
         );
       }
 
+      const connectRequests = parseConnectRequestsHeader(res.headers.get(CONNECT_REQUEST_HEADER));
+      if (connectRequests.length > 0) {
+        const connectBlocks = connectRequests.map(createConnectRequestBlock).join("\n\n");
+        accumulated = `${connectBlocks}\n\n${accumulated}`.trim();
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, content: accumulated } : m))
+        );
+      }
       const tokenRequests = parseTokenRequestsHeader(res.headers.get("X-Kyvorix-Token-Requests"));
       if (tokenRequests.length > 0) {
         const tokenBlocks = tokenRequests.map(createTokenRequestBlock).join("\n\n");
@@ -2818,6 +2865,26 @@ export default function ChatPage() {
       turn = null;
     }
     if (text && attachedFiles.length === 0 && (routed.route === "browser_read" || routed.route === "browser_connect")) {
+      if (!browserExtensionEnabledRef.current) {
+        const chatId = await ensureChat();
+        const block = createConnectRequestBlock({
+          integration: "browser",
+          state: "disabled",
+          reason: "Browser Extension is currently turned off. Turn it back on to let KYVORIX read or pair with your open desktop browser tab.",
+        });
+        const assistantContent = `${block}\n\nTurn on the Browser Extension using the card above, then send your request again.`;
+        setMessages((previous) => [
+          ...previous,
+          { id: userMessageId, role: "user", content: text },
+          { id: assistantId, role: "assistant", content: assistantContent, modelId: selectedModel },
+        ]);
+        if (chatId) {
+          saveMessage(chatId, "user", text);
+          saveMessage(chatId, "assistant", assistantContent, selectedModel);
+        }
+        setInput("");
+        return;
+      }
       showBrowserCard(routed.route === "browser_read" ? "read" : "connect");
       setInput("");
       return;
@@ -2919,7 +2986,7 @@ export default function ChatPage() {
     const webResearchToken = null;
     const shouldUseParallelNow = Boolean(text) && (parallelAgentsEnabled || routed.parallel);
     const needsTools = routed.tools || attachedFiles.length > 0;
-    routedTurnRef.current = { assistantId, tools: needsTools, domains: routed.domains };
+    routedTurnRef.current = { assistantId, tools: needsTools, domains: routed.domains, needsIntegrations: routed.needsIntegrations, actionKind: routed.actionKind, goal: routed.goal };
     const nativeToolToken = text && !shouldUseParallelNow && needsTools
       ? await runNativeTools(text, conversationForApi, assistantId, controller.signal, Boolean(webResearchToken))
       : null;
@@ -3117,7 +3184,7 @@ export default function ChatPage() {
     const webResearchToken = null;
     const routedSuggestion = await routeIntentOnClient(user?.id, text, isCoderMode ? "coder" : "chat");
     routedParallelRef.current = routedSuggestion.parallel;
-    routedTurnRef.current = { assistantId, tools: routedSuggestion.tools, domains: routedSuggestion.domains };
+    routedTurnRef.current = { assistantId, tools: routedSuggestion.tools, domains: routedSuggestion.domains, needsIntegrations: routedSuggestion.needsIntegrations, actionKind: routedSuggestion.actionKind, goal: routedSuggestion.goal };
     const shouldUseParallelNow = parallelAgentsEnabled || routedSuggestion.parallel;
     const nativeToolToken = shouldUseParallelNow || !routedSuggestion.tools
       ? null
@@ -3603,6 +3670,7 @@ export default function ChatPage() {
                             sessionId={sessionId}
                             userId={user?.id}
                             onSupabaseApprove={handleSupabaseApprove}
+                            onOpenIntegrations={() => setIntegrationsOpen(true)}
                             onSuggestionSelect={isLastAssistant && !isStreaming ? handleSuggestionSelect : undefined}
                           />
 

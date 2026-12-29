@@ -7,8 +7,10 @@ import { authenticatedFetch } from "@/lib/authFetch";
 interface UnifiedUsage {
   low: number;
   medium: number;
+  light?: number;
   lowReserved?: number;
   mediumReserved?: number;
+  lightReserved?: number;
   max: number;
   maxReserved?: number;
   coder: number;
@@ -101,7 +103,8 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
   const used = usage?.used ?? 0;
   const reserved = usage?.reserved ?? 0;
   const limit = usage?.limit ?? 500;
-  const pct = percent(used + reserved, limit);
+  const pct = percent(used, limit);
+  const actualRemaining = Math.max(0, limit - used);
   const resetAt = usage?.resetAt ? new Date(usage.resetAt) : null;
   const resetSeconds = resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now) / 1000)) : 0;
   const maxUsed = usage?.max ?? 0;
@@ -132,7 +135,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               <div>
                 <p className="text-xs font-medium text-slate-300">Free Rolling Usage</p>
                 <p className="mt-1 text-2xl font-bold tracking-tight text-white">{number(used)} <span className="text-xs font-medium text-slate-400">/ {number(limit)} Credits</span></p>
-                <p className="mt-1 text-[11px] text-slate-400">{number(usage?.remaining ?? limit)} Credits remaining</p>
+                <p className="mt-1 text-[11px] text-slate-400">{number(actualRemaining)} Credits remaining</p>
               </div>
               <div className="rounded-xl border border-cyan-300/15 bg-cyan-300/10 px-3 py-2 text-right">
                 <p className="text-lg font-bold text-cyan-200">{pct}%</p>
@@ -140,7 +143,7 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
               </div>
             </div>
             <div className="mt-4"><Progress value={pct} /></div>
-            {reserved > 0 && <p className="mt-2 text-[10px] text-slate-400">{number(reserved)} Credits currently reserved for active requests.</p>}
+            {reserved > 0 && <p className="mt-2 text-[10px] text-cyan-200/75">{number(reserved)} Credits temporarily held for an in-progress reply (unspent amount returns automatically).</p>}
             <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
               <span className="flex items-center gap-1"><Clock3 className="h-3 w-3" />{resetAt ? `Resets in ${String(Math.floor(resetSeconds / 3600)).padStart(2, "0")}:${String(Math.floor((resetSeconds % 3600) / 60)).padStart(2, "0")}:${String(resetSeconds % 60).padStart(2, "0")} UTC` : "5-hour reset starts when exhausted"}</span>
               <span>Shared Free Credits</span>
@@ -158,9 +161,16 @@ export default function RateLimitationPanel({ sessionId, userId, open, onClose }
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Mode Breakdown</h3><span className="text-[10px] text-slate-500">500 shared Credits · 5-hour reset</span></div>
-            {[{ name: "Low", value: (usage?.low ?? 0) + (usage?.lowReserved ?? 0), color: "cyan" as const }, { name: "Medium", value: (usage?.medium ?? 0) + (usage?.mediumReserved ?? 0), color: "violet" as const }].map((mode) => (
+            {[
+              { name: "Low", value: usage?.low ?? 0, held: usage?.lowReserved ?? 0, color: "cyan" as const },
+              { name: "Medium", value: usage?.medium ?? 0, held: usage?.mediumReserved ?? 0, color: "violet" as const },
+              { name: "Light", value: usage?.light ?? 0, held: usage?.lightReserved ?? 0, color: "blue" as const },
+            ].map((mode) => (
               <div key={mode.name} className="mb-3 last:mb-0">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]"><span className="font-medium text-slate-200">{mode.name}</span><span className="tabular-nums text-slate-400">{number(mode.value)}{(mode.name === "Low" ? usage?.lowReserved : usage?.mediumReserved) ? ` (${number(mode.name === "Low" ? usage?.lowReserved ?? 0 : usage?.mediumReserved ?? 0)} reserved)` : ""}</span></div>
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-slate-200">{mode.name}</span>
+                  <span className="tabular-nums text-slate-400">{number(mode.value)}{mode.held > 0 ? ` (${number(mode.held)} active)` : ""}</span>
+                </div>
                 <Progress value={percent(mode.value, limit)} tone={mode.color} />
               </div>
             ))}

@@ -75,22 +75,22 @@ function buildPoolState(
     pool === "coder"
       ? {
           label: "Coder" as const,
-          used: usage.coder + usage.coderReserved,
+          used: usage.coder,
           limit: usage.coderLimit,
-          remaining: usage.coderRemaining,
+          remaining: Math.max(0, usage.coderLimit - usage.coder),
         }
       : pool === "max"
         ? {
             label: "Max" as const,
-            used: usage.max + usage.maxReserved,
+            used: usage.max,
             limit: usage.maxLimit,
-            remaining: Math.max(0, usage.maxLimit - usage.max - usage.maxReserved),
+            remaining: Math.max(0, usage.maxLimit - usage.max),
           }
         : {
             label: "Free" as const,
-            used: usage.used + usage.reserved,
+            used: usage.used,
             limit: usage.limit,
-            remaining: usage.remaining,
+            remaining: Math.max(0, usage.limit - usage.used),
           };
 
   const activeOverride =

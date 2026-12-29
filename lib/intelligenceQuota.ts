@@ -45,3 +45,21 @@ export function maxRawTokensForFreeBudget(remainingFreeTokens: number, mode: Fre
   if (!Number.isFinite(remainingFreeTokens) || remainingFreeTokens <= 0) return 0;
   return Math.max(0, Math.floor(remainingFreeTokens / FREE_MODE_CREDIT_MULTIPLIERS[mode]));
 }
+
+/** Bounded per-turn reservation caps so one active request never locks all remaining credits. */
+export const TURN_RESERVATION_TOKENS = {
+  low: 4_000,
+  medium: 8_000,
+  light: 12_000,
+  max: 16_000,
+  coder: 12_000,
+} as const;
+
+export function boundedTurnReservation(
+  mode: keyof typeof TURN_RESERVATION_TOKENS,
+  remainingTokens: number,
+): number {
+  const remaining = Math.max(0, Math.floor(Number.isFinite(remainingTokens) ? remainingTokens : 0));
+  if (remaining < 1) return 0;
+  return Math.min(remaining, TURN_RESERVATION_TOKENS[mode]);
+}

@@ -36,6 +36,7 @@ export interface LiveCapabilityStatus {
     state: "active" | "expired" | "not_started" | "unknown";
   };
   browserAutomation: {
+    enabled?: boolean | null;
     connected: boolean | null;
     deviceLabel: string | null;
   };
@@ -156,11 +157,13 @@ export function formatLiveCapabilitySnapshot(status: LiveCapabilityStatus): stri
           : "unknown";
 
   const browserLabel =
-    status.browserAutomation.connected === true
-      ? `paired${status.browserAutomation.deviceLabel ? ` (${status.browserAutomation.deviceLabel})` : ""}`
-      : status.browserAutomation.connected === false
-        ? "not paired (/browser-automation)"
-        : "unknown";
+    status.browserAutomation.enabled === false
+      ? "disabled in Integrations"
+      : status.browserAutomation.connected === true
+        ? `paired${status.browserAutomation.deviceLabel ? ` (${status.browserAutomation.deviceLabel})` : ""}`
+        : status.browserAutomation.connected === false
+          ? "not paired (/browser-automation)"
+          : "unknown";
 
   return [
     "",

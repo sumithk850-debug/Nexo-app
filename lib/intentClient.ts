@@ -2,7 +2,7 @@
 import { authenticatedFetch } from "@/lib/authFetch";
 import { DEFAULT_INTENT_DECISION, parseIntentDecision, type IntentDecision, type IntentMode } from "@/lib/intentRouter";
 
-const CLIENT_TIMEOUT_MS = 3_000;
+const CLIENT_TIMEOUT_MS = 4_500;
 
 /** Never throws: any failure (signed out, offline, timeout, bad reply) is ordinary chat with no parallel workers. */
 export async function routeIntentOnClient(userId: string | undefined, text: string, mode: IntentMode = "chat", previousReply = ""): Promise<IntentDecision> {
