@@ -2223,10 +2223,10 @@ Structure your review with clear sections and use code examples where helpful.`;
       if (providerActualTokens === null) {
         // Never leave a reservation hanging for 15 minutes when the provider omits usage metadata.
         console.warn("[usage] Provider completed without usage metadata; settling verified tool usage or releasing reservation.");
-        await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
+        await finalizeReservationOnce?.(nativeToolActualTokens, nativeToolActualTokens === 0);
         return;
       }
-      await finalizeReservationOnce(providerActualTokens + nativeToolActualTokens, false);
+      await finalizeReservationOnce?.(providerActualTokens + nativeToolActualTokens, false);
     };
 
     const runUpstreamAndPersist = async () => {
@@ -2476,7 +2476,7 @@ Structure your review with clear sections and use code examples where helpful.`;
           });
           const canResume = canResumeCheckpointCycle(activeCheckpointCycle, loadedCheckpoint?.progressHash, checkpoint.progressHash);
           if (providerActualTokens === null) {
-            await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
+            await finalizeReservationOnce?.(nativeToolActualTokens, nativeToolActualTokens === 0);
           } else {
             await persistTokenUsage();
           }

@@ -10,7 +10,7 @@
 export type ProgressLanguage = "si" | "en";
 export type ProgressStepStatus = "running" | "done" | "failed" | "waiting";
 export type BackgroundExecutionStatus = "running" | "completed" | "failed" | "stopped" | "quota_paused";
-export type QuotaPauseMode = "coder" | "low" | "medium" | "max" | "rate";
+export type QuotaPauseMode = "coder" | "low" | "medium" | "light" | "max" | "rate";
 export interface QuotaPauseInfo {
   resetAt: string | null;
   mode?: QuotaPauseMode;
@@ -272,7 +272,7 @@ const MAX_STEPS = 48;
 const MAX_HEADLINE_CHARS = 140;
 const STATUSES = new Set<string>(["running", "done", "failed", "waiting"]);
 const BACKGROUND_STATUSES = new Set<BackgroundExecutionStatus>(["running", "completed", "failed", "stopped", "quota_paused"]);
-const QUOTA_PAUSE_MODES = new Set<QuotaPauseMode>(["coder", "low", "medium", "max", "rate"]);
+const QUOTA_PAUSE_MODES = new Set<QuotaPauseMode>(["coder", "low", "medium", "light", "max", "rate"]);
 function cleanQuotaPause(raw: unknown): QuotaPauseInfo | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
