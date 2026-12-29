@@ -238,8 +238,17 @@ assert.equal(runFileEditPipeline({ filePath: "a.md", mode: "editing", originalCo
 const exactBody = ["{", '  "name": "kyvorix-ai",', '  "version": "1.0.0"', "}"].join("\n") + "\n";
 const parsedFull = parseCraftResponse("[EDITING FILE] package.json\n```json:package.json\n" + exactBody + "```");
 assert.equal(parsedFull.fileActions[0]?.newContent, exactBody);
-const parsedPatch = parseCraftResponse("[EDITING FILE] package.json\n```diff:package.json\n" + suppliedPatch + "```");
-assert.equal(parsedPatch.fileActions[0]?.diffRaw, suppliedPatch);
+const parserPatchText = [
+  "diff --git a/package.json b/package.json",
+  "--- a/package.json",
+  "+++ b/package.json",
+  "@@ -1,2 +1,2 @@",
+  ' {"name": "kyvorix-ai"},',
+  '-"version": "1.0.0"',
+  '+"version": "1.1.0"',
+].join("\n") + "\n";
+const parsedPatch = parseCraftResponse("[EDITING FILE] package.json\n```diff:package.json\n" + parserPatchText + "```");
+assert.equal(parsedPatch.fileActions[0]?.diffRaw, parserPatchText);
 assert.equal(parsedPatch.fileActions[0]?.diffHunk?.remove.includes("--- a/package.json"), false);
 assert.equal(parsedPatch.fileActions[0]?.diffHunk?.add.includes("+++ b/package.json"), false);
 console.log("parser-backed checks passed");
