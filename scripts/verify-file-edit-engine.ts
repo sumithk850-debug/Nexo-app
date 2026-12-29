@@ -8,7 +8,6 @@ import {
   validateFileSyntax,
   validateUnifiedDiff,
 } from "../lib/fileEditEngine";
-import { parseCraftResponse } from "../lib/craftParser";
 
 function run() {
   // 1. Valid package.json full-file edit with round-trip diff verification
