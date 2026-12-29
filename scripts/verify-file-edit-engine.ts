@@ -8,6 +8,7 @@ import {
   validateFileSyntax,
   validateUnifiedDiff,
 } from "../lib/fileEditEngine";
+import { parseCraftResponse } from "../lib/craftParser";
 
 function run() {
   // 1. Valid package.json full-file edit with round-trip diff verification
@@ -232,4 +233,13 @@ for (const [path, content] of [
 assert.equal(runFileEditPipeline({ filePath: "a.ts", mode: "creating", updatedContent: "function a( {\n" }).readyToPush, false);
 assert.equal(runFileEditPipeline({ filePath: "a.json", mode: "creating", updatedContent: "{," }).readyToPush, false);
 assert.equal(runFileEditPipeline({ filePath: "a.md", mode: "editing", originalContent: "- a/b\nx\n", updatedContent: "x\n" }).readyToPush, true);
+// 17. The chat parser preserves exact full-file bodies and ignores Git headers
+// when deriving display-only change counts from a complete unified diff.
+const exactBody = ["{", '  "name": "kyvorix-ai",', '  "version": "1.0.0"', "}"].join("\n") + "\n";
+const parsedFull = parseCraftResponse("[EDITING FILE] package.json\n```json:package.json\n" + exactBody + "```");
+assert.equal(parsedFull.fileActions[0]?.newContent, exactBody);
+const parsedPatch = parseCraftResponse("[EDITING FILE] package.json\n```diff:package.json\n" + suppliedPatch + "```");
+assert.equal(parsedPatch.fileActions[0]?.diffRaw, suppliedPatch);
+assert.equal(parsedPatch.fileActions[0]?.diffHunk?.remove.includes("--- a/package.json"), false);
+assert.equal(parsedPatch.fileActions[0]?.diffHunk?.add.includes("+++ b/package.json"), false);
 console.log("parser-backed checks passed");
