@@ -49,7 +49,7 @@ export const DEFAULT_INTENT_DECISION: IntentDecision = Object.freeze({
   parallel: false,
   tools: true,
   domains: Object.freeze([...INTEGRATION_DOMAINS]) as IntegrationDomain[],
-  needsIntegrations: Object.freeze([]) as ConnectableIntegration[],
+  needsIntegrations: Object.freeze([] as ConnectableIntegration[]) as ConnectableIntegration[],
   actionKind: "answer",
 });
 
