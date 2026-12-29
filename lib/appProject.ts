@@ -73,10 +73,10 @@ export function buildProjectPage(files: ProjectFile[]): string {
   page = page.replace(/<script\b([^>]*)>\s*<\/script>/gi, (tag, attributes: string) => {
     const js = local(attribute(tag, "src"));
     if (js === undefined) return tag;
-    const module = /\stype\s*=\s*["']module["']/i.test(attributes);
-    const script = `<script${module ? ' type="module"' : ""}>\n${js.replace(/<\/script/gi, "<\\/script")}\n</script>`;
+    const mod = /\stype\s*=\s*["']module["']/i.test(attributes);
+    const script = `<script${mod ? ' type="module"' : ""}>\n${js.replace(/<\/script/gi, "<\\/script")}\n</script>`;
     // A deferred script expects the page to exist; inline scripts cannot defer, so it moves to the end.
-    if (!module && /\sdefer(\s|=|$)/i.test(attributes)) {
+    if (!mod && /\sdefer(\s|=|$)/i.test(attributes)) {
       deferred.push(script);
       return "";
     }

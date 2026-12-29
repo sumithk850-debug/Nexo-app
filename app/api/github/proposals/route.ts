@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
+import { runFileEditPipeline, type FileEditIssue } from "@/lib/fileEditEngine";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,18 @@ function repoParts(value: string) {
   const parts = value.split("/");
   return parts.length === 2 && parts.every((part) => /^[A-Za-z0-9_.-]+$/.test(part))
     ? { owner: parts[0], repo: parts[1] } : null;
+}
+function decodeGitHubBlob(rawText: string): string | null {
+  try {
+    const parsed = JSON.parse(rawText) as { content?: unknown; encoding?: unknown };
+    if (typeof parsed.content !== "string") return null;
+    if (parsed.encoding === "base64") {
+      return Buffer.from(parsed.content.replace(/\s+/g, ""), "base64").toString("utf8");
+    }
+    return parsed.content;
+  } catch {
+    return null;
+  }
 }
 async function gh(url: string, token: string, init: RequestInit = {}) {
   const response = await fetch(url, { ...init, headers: { ...githubApiHeaders(token, Boolean(init.body)), ...(init.headers ?? {}) }, cache: "no-store" });
@@ -104,12 +117,56 @@ export async function POST(req: NextRequest) {
 
   const tree = await gh(`${api}/git/trees/${baseTreeSha}?recursive=1`, credential.token);
   if (!tree.response.ok) return json({ error: "The repository tree could not be verified." }, 409);
-  const treeData = JSON.parse(tree.text) as { truncated?: boolean; tree?: Array<{ path: string; type: string }> };
+  const treeData = JSON.parse(tree.text) as { truncated?: boolean; tree?: Array<{ path: string; type: string; sha: string }> };
   if (treeData.truncated || !Array.isArray(treeData.tree)) return json({ error: "The repository is too large to verify safely." }, 409);
-  const existing = new Set(treeData.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path));
+  const existing = new Map(treeData.tree.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry.sha]));
   for (const file of files) {
     if ((file.type === "editing" || file.type === "deleting") && !existing.has(file.filePath)) return json({ error: `File no longer exists: ${file.filePath}` }, 409);
     if (file.type === "creating" && existing.has(file.filePath)) return json({ error: `File already exists: ${file.filePath}` }, 409);
+  }
+
+  const validationFailures: Array<{ filePath: string; errors: FileEditIssue[] }> = [];
+  const validationSummary: Array<{ filePath: string; mode: ChangeKind; hunkCount: number; addedLines: number; removedLines: number; warnings: FileEditIssue[] }> = [];
+  for (const file of files) {
+    let originalContent = "";
+    if (file.type === "editing" || file.type === "deleting") {
+      const sha = existing.get(file.filePath);
+      if (sha) {
+        const blob = await gh(`${api}/git/blobs/${sha}`, credential.token);
+        if (!blob.response.ok) {
+          return json({ error: `Could not read original file for validation: ${file.filePath}` }, 409);
+        }
+        const decoded = decodeGitHubBlob(blob.text);
+        if (decoded === null) {
+          return json({ error: `Could not decode original file content for validation: ${file.filePath}` }, 409);
+        }
+        originalContent = decoded;
+      }
+    }
+    const pipeline = runFileEditPipeline({
+      filePath: file.filePath,
+      mode: file.type,
+      originalContent,
+      updatedContent: file.content,
+    });
+    if (!pipeline.readyToPush) {
+      validationFailures.push({ filePath: file.filePath, errors: pipeline.errors });
+    } else {
+      validationSummary.push({
+        filePath: file.filePath,
+        mode: file.type,
+        hunkCount: pipeline.stats.hunkCount,
+        addedLines: pipeline.stats.addedLines,
+        removedLines: pipeline.stats.removedLines,
+        warnings: pipeline.warnings,
+      });
+    }
+  }
+  if (validationFailures.length > 0) {
+    return json({
+      error: "Full-file validation failed. No proposal was saved.",
+      validationFailures,
+    }, 422);
   }
 
   const { data, error } = await supabase.from("github_write_proposals").insert({
@@ -124,7 +181,7 @@ export async function POST(req: NextRequest) {
     target_branch: mode === "pr" ? body.branchName : null,
   }).select("id, expires_at").single();
   if (error || !data) return json({ error: "The prepared proposal could not be saved." }, 500);
-  return json({ proposalId: data.id, expiresAt: data.expires_at }, 201);
+  return json({ proposalId: data.id, expiresAt: data.expires_at, validationSummary }, 201);
 }
 
 export async function DELETE(req: NextRequest) {

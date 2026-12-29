@@ -10,6 +10,7 @@ import {
 } from "@/lib/githubOAuth.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
+import { runFileEditPipeline, type FileEditIssue } from "@/lib/fileEditEngine";
 
 export const runtime = "nodejs";
 
@@ -55,6 +56,19 @@ function safeGitHubMessage(body: string): string {
   return "GitHub rejected this request.";
 }
 
+function decodeGitHubBlob(rawText: string): string | null {
+  try {
+    const parsed = JSON.parse(rawText) as { content?: unknown; encoding?: unknown };
+    if (typeof parsed.content !== "string") return null;
+    if (parsed.encoding === "base64") {
+      return Buffer.from(parsed.content.replace(/\s+/g, ""), "base64").toString("utf8");
+    }
+    return parsed.content;
+  } catch {
+    return null;
+  }
+}
+
 async function githubRequest(url: string, init: RequestInit = {}) {
   const response = await fetch(url, { ...init, cache: "no-store" });
   const text = await response.text().catch(() => "");
@@ -90,15 +104,6 @@ function isSafeBranchName(branchName: string): boolean {
   );
 }
 
-/**
- * POST /api/github/commit
- *
- * This endpoint accepts only a clear approval reply supplied from the user's chat.
- * It uses a verified server-held per-user credential
- * (an installed GitHub App when available, otherwise the user's OAuth token),
- * never a browser-supplied token, and makes one atomic multi-file commit using
- * GitHub's Git Data API.
- */
 export async function POST(req: NextRequest) {
   const requestBody = await req.json().catch(() => null);
   if (!requestBody || typeof requestBody !== "object") {
@@ -220,15 +225,12 @@ export async function POST(req: NextRequest) {
   }
   const repositoryData = JSON.parse(repositoryResponse.text) as { default_branch?: string; permissions?: { push?: boolean } };
   if (repositoryData.permissions?.push !== true) {
-    return json({ error: "The GitHub App does not have verified write permission for this repository. Update the App's repository permissions and reconnect." }, 403);
+    return json({ error: "The connected GitHub integration does not have verified write permission for this repository. Update the App's repository permissions and reconnect.", needsWriteAccess: true }, 403);
   }
   const defaultBranch = repositoryData.default_branch;
   if (!defaultBranch) return json({ error: "GitHub did not provide a default branch for this repository." }, 400);
   if (branchName === defaultBranch) {
     return json({ error: "A pull request branch must be different from the repository default branch." }, 400);
-  }
-  if (repositoryData.permissions?.push !== true) {
-    return json({ error: "The connected GitHub integration can read this repository but does not have verified write access. Reconnect GitHub with Read & Write Access, then approve the change again.", needsWriteAccess: true }, 403);
   }
 
   const encodedDefaultBranch = encodeURIComponent(defaultBranch);
@@ -251,8 +253,6 @@ export async function POST(req: NextRequest) {
   const baseTreeSha = baseCommitData.tree?.sha;
   if (!baseTreeSha) return json({ error: "GitHub did not provide the base repository tree." }, 400);
 
-  // A recursive tree lets Kyvorix verify the approved diff against the current
-  // repository state and preserve the original executable mode when editing.
   const treeResponse = await githubRequest(api(`git/trees/${baseTreeSha}?recursive=1`), { headers });
   if (!treeResponse.response.ok) {
     return json({ error: `Could not read the repository tree: ${safeGitHubMessage(treeResponse.text)}` }, 400);
@@ -273,6 +273,56 @@ export async function POST(req: NextRequest) {
     }
   }
   if (validationResults.length > 0) return json({ success: false, results: validationResults }, 409);
+
+  // Pre-push full-file integrity, syntax, diff, anchor & round-trip verification gate.
+  const prePushFailures: Array<{ filePath: string; errors: FileEditIssue[] }> = [];
+  const validationSummaries: Array<{ filePath: string; mode: ChangeKind; hunkCount: number; addedLines: number; removedLines: number; warnings: FileEditIssue[] }> = [];
+  for (const file of files) {
+    const existing = existingEntries.get(file.filePath);
+    let originalContent = "";
+    if ((file.type === "editing" || file.type === "deleting") && existing?.sha) {
+      const origBlobResponse = await githubRequest(api(`git/blobs/${existing.sha}`), { headers });
+      if (!origBlobResponse.response.ok) {
+        return json({ error: `Could not read original file for pre-push validation: ${file.filePath}` }, 409);
+      }
+      const decoded = decodeGitHubBlob(origBlobResponse.text);
+      if (decoded === null) {
+        return json({ error: `Could not decode original file content for pre-push validation: ${file.filePath}` }, 409);
+      }
+      originalContent = decoded;
+    }
+    const pipeline = runFileEditPipeline({
+      filePath: file.filePath,
+      mode: file.type,
+      originalContent,
+      updatedContent: file.content,
+    });
+    if (!pipeline.readyToPush) {
+      prePushFailures.push({ filePath: file.filePath, errors: pipeline.errors });
+      validationResults.push({
+        filePath: file.filePath,
+        success: false,
+        error: pipeline.errors.map((err) => err.message).join(" | "),
+      });
+    } else {
+      validationSummaries.push({
+        filePath: file.filePath,
+        mode: file.type,
+        hunkCount: pipeline.stats.hunkCount,
+        addedLines: pipeline.stats.addedLines,
+        removedLines: pipeline.stats.removedLines,
+        warnings: pipeline.warnings,
+      });
+    }
+  }
+  if (prePushFailures.length > 0) {
+    return json({
+      success: false,
+      error: "Pre-push review failed. No files were pushed to GitHub.",
+      results: validationResults,
+      validationFailures: prePushFailures,
+    }, 422);
+  }
 
   const blobs = new Map<string, string>();
   for (const file of files) {
@@ -378,6 +428,7 @@ export async function POST(req: NextRequest) {
   return json({
     success: true,
     results: files.map((file) => ({ filePath: file.filePath, success: true })),
+    validationSummary: validationSummaries,
     commitSha: newCommit.sha,
     commitUrl,
     compareUrl: `https://github.com/${repository.owner}/${repository.repo}/compare/${baseCommitSha}...${newCommit.sha}`,
