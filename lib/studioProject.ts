@@ -34,5 +34,9 @@ export function defaultProjectName(files: ProjectFile[]): string {
 /** Each app gets its own folder, so an export never overwrites the repository's own files. */
 export function projectFolder(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
-  return `apps/${slug || "my-app"}`;
+  // Letters outside English cannot go in the folder name, so a short code of the full name keeps folders apart.
+  if (!/[^\x00-\x7f]/.test(name)) return `apps/${slug || "my-app"}`;
+  let hash = 2166136261;
+  for (const char of name) hash = Math.imul(hash ^ char.codePointAt(0)!, 16777619) >>> 0;
+  return `apps/${slug || "my-app"}-${hash.toString(36)}`;
 }

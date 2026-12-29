@@ -55,7 +55,10 @@ export function ProjectsPanel() {
     const list = await files(project);
     if (!list) return;
     const blocks = list.map((f) => `\`\`\`\`${f.path.split(".").pop()} ${f.path}\n${f.content}\n\`\`\`\``).join("\n\n");
-    window.dispatchEvent(new CustomEvent(FIX_PREVIEW_EVENT, { detail: `This is my saved project "${project.name}". Keep these files in mind and ask me what to change.\n\n${blocks}` }));
+    const message = `This is my saved project "${project.name}". Keep these files in mind and ask me what to change.\n\n${blocks}`;
+    // The chat cannot store a longer message, and would drop one sent while a reply is still being written.
+    if (message.length > 100_000) return setError("This project is too large to open in the chat.");
+    window.dispatchEvent(new CustomEvent(FIX_PREVIEW_EVENT, { detail: message }));
     setOpen(false);
   };
 

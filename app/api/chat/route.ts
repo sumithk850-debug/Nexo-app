@@ -722,7 +722,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     const turnRunId = req.headers.get(TURN_RUN_HEADER);
     // Nobody reads the response of a turn the server is finishing for a closed browser.
     const serverRun = isBackgroundDurable && Boolean(turnRunId);
-    if (isBackgroundDurable && !(await claimTurnForChat(durableChatId, verifiedDurableMessageId!, turnRunId, body.progressLanguage === "si" ? "si" : "en"))) {
+    if (isBackgroundDurable && !(await claimTurnForChat(durableChatId, verifiedDurableMessageId!, turnRunId, body.progressLanguage === "si" ? "si" : "en", body.turnFirstSend === true))) {
       return Response.json({ error: "turn_taken_over" }, { status: 409 });
     }
     if (isBackgroundDurable) {

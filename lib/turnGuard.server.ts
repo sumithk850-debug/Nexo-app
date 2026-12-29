@@ -29,14 +29,18 @@ export async function swapLease(
 
 /**
  * Called by /api/chat before it answers into a placeholder. False means the server already took this turn over
- * (the browser was silent too long), so this request must not write a second answer.
+ * (the browser was silent too long), so this request must not write a second answer. The server's ownership
+ * stays on the row, so a browser that wakes up later is still refused; later explicit requests (Continue) are not.
  */
-export async function claimTurnForChat(chatId: string, messageId: string, runId: string | null, lang: "en" | "si"): Promise<boolean> {
+export async function claimTurnForChat(chatId: string, messageId: string, runId: string | null, lang: "en" | "si", firstSend = true): Promise<boolean> {
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const lease = readLease((await readTurnRow(chatId, messageId))?.progress);
       if (!lease) return true;
-      if (lease.owner === "server" && lease.runId !== runId) return false;
+      if (lease.owner === "server") {
+        if (lease.runId === runId) return true;
+        if (firstSend) return false;
+      }
       const { turn: _turn, ...claimed } = leaseProgress(lang, lease);
       if (await swapLease(chatId, messageId, lease, claimed)) return true;
     }

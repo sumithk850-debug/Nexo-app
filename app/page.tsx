@@ -485,6 +485,7 @@ export default function ChatPage() {
     activeAssistantIdRef.current = assistantId;
     streamStartedAtRef.current = Date.now();
     streamingLockRef.current = true;
+    sendLockRef.current = false;
     setIsStreaming(true);
     return controller;
   }
@@ -1662,6 +1663,8 @@ export default function ChatPage() {
           nativeToolToken,
           ...(chatId ? { chatId } : {}),
           ...(durableMessageId ? { durableMessageId } : {}),
+          // The first request of a stored turn is refused if the server already answered it.
+          turnFirstSend: Boolean(persistedMessageId) && !initialContent && responseContinuationDepth === 0 && !checkpointResume,
           persistedModelId,
           ...(accumulated ? { accumulatedPrefix: accumulated } : {}),
           ...(parallelAgentsEnabled || routedParallelRef.current ? { parallelAgentsEnabled: true } : {}),
@@ -2757,7 +2760,20 @@ export default function ChatPage() {
     return { chatId: turn.chatId, saved: true };
   }
 
+  // Covers the waits between a tap and the reply starting, so a second tap cannot send the message again.
+  const sendLockRef = useRef(false);
+
   async function handleSend() {
+    if (sendLockRef.current) return;
+    sendLockRef.current = true;
+    try {
+      await sendTypedMessage();
+    } finally {
+      sendLockRef.current = false;
+    }
+  }
+
+  async function sendTypedMessage() {
     const text = input.trim();
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
@@ -3057,14 +3073,18 @@ export default function ChatPage() {
   }
 
   async function handleSuggestionSelect(suggestion: string) {
-    if (isStreaming || streamingLockRef.current || !suggestion.trim()) return;
+    if (isStreaming || streamingLockRef.current || sendLockRef.current || !suggestion.trim()) return;
+    sendLockRef.current = true;
     // Send the suggestion directly — same logic as handleSend but with the
     // suggestion text as the message content (no need to rely on input state).
     const text = suggestion.trim();
     const userMessageId = crypto.randomUUID();
     const assistantId = crypto.randomUUID();
     const turn = startGuardedTurn({ userMessageId, assistantId, persistedText: text, promptText: text, query: text });
-    const settled = await settleTurn(turn, turn ? turn.chatId : await ensureChat());
+    const settled = await settleTurn(turn, turn ? turn.chatId : await ensureChat()).catch((error) => {
+      sendLockRef.current = false;
+      throw error;
+    });
     const chatId = settled.chatId;
 
     const userMsg: ChatMessage = { id: userMessageId, role: "user", content: text };
@@ -3114,7 +3134,12 @@ export default function ChatPage() {
   const sendPreviewFixRef = useRef(handleSuggestionSelect);
   sendPreviewFixRef.current = handleSuggestionSelect;
   useEffect(() => {
-    const onFix = (event: Event) => void sendPreviewFixRef.current(String((event as CustomEvent).detail ?? ""));
+    const onFix = (event: Event) => {
+      const text = String((event as CustomEvent).detail ?? "");
+      // While a reply is being written the message waits in the input box instead of being dropped.
+      if (streamingLockRef.current) setInput(text);
+      else void sendPreviewFixRef.current(text);
+    };
     window.addEventListener(FIX_PREVIEW_EVENT, onFix);
     return () => window.removeEventListener(FIX_PREVIEW_EVENT, onFix);
   }, []);

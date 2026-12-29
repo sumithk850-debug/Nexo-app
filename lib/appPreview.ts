@@ -41,7 +41,7 @@ setTimeout(function(){parent.postMessage({source:"${PREVIEW_MESSAGE_SOURCE}",kin
 
 /** Puts the bridge first, so it also catches errors from the app's earliest scripts. */
 export function buildPreviewDocument(code: string): string {
-  const head = /<head[^>]*>/i.exec(code) ?? /<html[^>]*>/i.exec(code) ?? /<!doctype[^>]*>/i.exec(code);
+  const head = /<head(\s[^>]*)?>/i.exec(code) ?? /<html(\s[^>]*)?>/i.exec(code) ?? /<!doctype[^>]*>/i.exec(code);
   if (!head) return BRIDGE + code;
   const at = head.index + head[0].length;
   return code.slice(0, at) + BRIDGE + code.slice(at);

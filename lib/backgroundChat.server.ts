@@ -7,6 +7,7 @@ import {
   type ProgressLanguage,
   type ProgressSnapshot,
 } from "@/lib/progressSteps";
+import { readLease } from "@/lib/turnGuard";
 import { CHECKPOINT_RESUME_COOLDOWN_MS } from "@/lib/checkpointSupervisor";
 
 export const BACKGROUND_RESUME_HEADER = "x-kyvorix-background-resume";
@@ -180,6 +181,16 @@ export async function flushBackgroundAssistantMessage(input: {
       ...(input.progress?.quotaPause ? { quotaPause: input.progress.quotaPause } : {}),
       backgroundStatus: input.backgroundStatus,
     });
+
+    // A turn the server took over keeps that mark through every later write (see lib/turnGuard.server.ts).
+    const { data: current } = await admin
+      .from("messages")
+      .select("progress")
+      .eq("id", input.messageId)
+      .eq("chat_id", input.chatId)
+      .maybeSingle();
+    const lease = readLease((current as { progress?: unknown } | null)?.progress);
+    if (mergedProgress && lease?.owner === "server") Object.assign(mergedProgress, { turn: lease });
 
     const updatePayload: Record<string, unknown> = {
       content: input.content.slice(0, 100_000),

@@ -63,13 +63,13 @@ async function dispatch(req: NextRequest, body: Body): Promise<boolean> {
   }
 }
 
-async function fail(body: Body): Promise<void> {
+async function fail(body: Body, message?: string): Promise<void> {
   const lang = body.lang === "si" ? "si" : "en";
   await flushBackgroundAssistantMessage({
     chatId: body.chatId,
     sessionId: body.sessionId,
     messageId: body.assistantMessageId,
-    content: FAILED_TEXT[lang],
+    content: message || FAILED_TEXT[lang],
     lang,
     backgroundStatus: "failed",
   });
@@ -93,17 +93,21 @@ async function watch(req: NextRequest, body: Body): Promise<void> {
       }
     }
   }
-  await dispatch(req, { ...body, action: "watch" });
+  // A turn is not watched for ever: about an hour of hand-overs.
+  const hops = Number(body.hops) || 0;
+  if (hops < 15) await dispatch(req, { ...body, action: "watch", hops: hops + 1 });
 }
 
 async function prepareTools(req: NextRequest, body: Body, query: string, history: TurnMessage[], domains: unknown): Promise<string | null> {
   let token: string | null = null;
-  for (let segment = 0; segment < TASK_MAX_SEGMENTS; segment += 1) {
+  // Leaves enough of the function's time limit for the reply itself.
+  const deadline = Date.now() + 150_000;
+  for (let segment = 0; segment < TASK_MAX_SEGMENTS && deadline - Date.now() > 5_000; segment += 1) {
     const res = await fetch(new URL("/api/native-tools", req.url), {
       method: "POST",
       headers: forwardedHeaders(req),
       cache: "no-store",
-      signal: AbortSignal.timeout(130_000),
+      signal: AbortSignal.timeout(Math.min(130_000, deadline - Date.now())),
       body: JSON.stringify({
         userId: body.userId,
         sessionId: body.sessionId,
@@ -119,7 +123,8 @@ async function prepareTools(req: NextRequest, body: Body, query: string, history
     });
     if (!res.ok) return token;
     let more = false;
-    for (const frame of (await res.text()).split("\n\n")) {
+    const text = await res.text().catch(() => "");
+    for (const frame of text.split("\n\n")) {
       try {
         const data = JSON.parse(frame.replace(/^data: /, "").trim());
         if (data.type === "result" && typeof data.token === "string") {
@@ -169,9 +174,12 @@ async function run(req: NextRequest, body: Body): Promise<void> {
       }),
     });
     if (!res.ok) {
-      await res.body?.cancel().catch(() => {});
-      // A quota pause already saved its own explanation into the reply.
-      if (res.status !== 429) await fail(body);
+      const data = await res.json().catch(() => null);
+      // A quota pause already saved its own explanation into the reply; other refusals did not.
+      const row = await readTurnRow(body.chatId, body.assistantMessageId);
+      if ((row?.progress as { backgroundStatus?: string } | null)?.backgroundStatus === "running") {
+        await fail(body, res.status === 429 && typeof data?.message === "string" ? `⚠️ ${data.message}` : undefined);
+      }
       return;
     }
     // The chat request keeps writing to the database on its own.

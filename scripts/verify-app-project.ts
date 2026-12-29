@@ -38,4 +38,6 @@ assert.equal(cleanProjectName("  a \n b "), "a b");
 assert.equal(defaultProjectName([{ path: "index.html", content: "<title>Todo</title>" }]), "Todo");
 assert.equal(projectFolder("My Todo App!"), "apps/my-todo-app");
 assert.equal(projectFolder("../.."), "apps/my-app");
+assert.notEqual(projectFolder("මගේ කඩේ"), projectFolder("මගේ පාසල"));
+assert.match(projectFolder("මගේ කඩේ"), /^apps\/my-app-[a-z0-9]+$/);
 console.log("app project checks passed");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import type { ProjectFile } from "@/lib/appProject";
@@ -13,12 +13,24 @@ export function SaveProject({ files, onExport }: { files: ProjectFile[]; onExpor
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [saved, setSaved] = useState<string[]>([]);
+  const exists = saved.includes(name.replace(/\s+/g, " ").trim());
+
+  // Two apps can share a default title, so say when saving will add to a project that is already there.
+  useEffect(() => {
+    if (!open) return;
+    void authenticatedFetch("/api/studio/projects", { cache: "no-store" })
+      .then(async (res) => { if (res.ok) setSaved((await res.json()).projects.map((project: { name: string }) => project.name)); })
+      .catch(() => {});
+  }, [open]);
+
   const save = async () => {
     setBusy(true);
     setMessage("");
     const res = await authenticatedFetch("/api/studio/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, files }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setBusy(false);
+    if (res?.ok) setSaved((names) => [...names, data.name]);
     setMessage(res?.ok ? `Saved “${data.name}” (version ${data.version}).` : data?.error ?? "Could not reach the server.");
   };
 
@@ -33,7 +45,8 @@ export function SaveProject({ files, onExport }: { files: ProjectFile[]; onExpor
             Project name
             <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-edge bg-void px-3 text-sm text-ink" />
           </label>
-          <button type="submit" disabled={busy || !name.trim()} className="mt-2 h-10 w-full rounded-xl bg-cyan text-sm font-bold text-void disabled:opacity-50">{busy ? "Saving…" : "Save project"}</button>
+          <button type="submit" disabled={busy || !name.trim()} className="mt-2 h-10 w-full rounded-xl bg-cyan text-sm font-bold text-void disabled:opacity-50">{busy ? "Saving…" : exists ? "Save as new version" : "Save project"}</button>
+          {exists && <p className="mt-1 text-[11px] leading-4 text-ink-muted">A project with this name already exists. Change the name to keep them apart.</p>}
           <button
             type="button"
             disabled={!name.trim()}
