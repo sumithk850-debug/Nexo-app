@@ -119,19 +119,25 @@ function countLines(content: string): number {
 function parseDiffBlock(raw: string): DiffHunk | null {
   const remove: string[] = [];
   const add: string[] = [];
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const hasUnifiedHeaders = lines.some((line) => /^diff --git /.test(line) || /^---\s/.test(line));
+  let inHunk = !hasUnifiedHeaders;
 
-  for (const rawLine of raw.split("\n")) {
-    const line = rawLine.trimEnd();
-    if (line.startsWith("- ")) {
-      remove.push(line.slice(2));
-    } else if (line.startsWith("-")) {
+  for (const line of lines) {
+    if (/^@@\s/.test(line)) {
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    // Git metadata and the no-final-newline marker are not file content.
+    if (/^(?:diff --git |index |---\s|\+\+\+\s|new file mode |deleted file mode |old mode |new mode |\\ No newline)/.test(line)) continue;
+    if (line.startsWith("-") && !line.startsWith("--- ")) {
       remove.push(line.slice(1));
-    } else if (line.startsWith("+ ")) {
-      add.push(line.slice(2));
-    } else if (line.startsWith("+")) {
+    } else if (line.startsWith("+") && !line.startsWith("+++ ")) {
       add.push(line.slice(1));
     }
-    // lines without a prefix are unchanged context — ignored for the patch
+    // Context lines are deliberately retained only in diffRaw and are
+    // applied by the shared server-side unified-diff reconstruction pipeline.
   }
 
   if (remove.length === 0 && add.length === 0) return null;
@@ -205,17 +211,18 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
   while ((match = codeBlockRegex.exec(text)) !== null) {
     const [, path, content] = match;
     const trimmedPath = path.trim();
-    const trimmedContent = content.trim();
     if (seenPaths.has(trimmedPath)) continue;
-    if (!trimmedContent) continue; // empty block → not a real proposal, skip
+    if (!content.trim()) continue; // empty block → not a real proposal, skip
     seenPaths.add(trimmedPath);
 
+    // Preserve the exact body, including indentation and intentional trailing
+    // newlines. Trimming here silently changes complete-file replacements.
     fileActions.push({
       type: "editing", // default assumption; refined below if a marker says otherwise
       filePath: trimmedPath,
       language: detectLanguageFromPath(trimmedPath),
-      newContent: trimmedContent,
-      linesChanged: countLines(trimmedContent),
+      newContent: content,
+      linesChanged: countLines(content),
     });
   }
 
@@ -238,7 +245,7 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
       filePath: trimmedPath,
       language: detectLanguageFromPath(trimmedPath),
       diffHunk: hunk,
-      diffRaw: rawDiff.trim(),
+      diffRaw: rawDiff,
       isDiff: true,
       linesChanged: changedCount,
     });

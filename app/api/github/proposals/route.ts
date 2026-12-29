@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 type ChangeKind = "editing" | "creating" | "deleting";
-type ProposalFile = { filePath: string; content: string; type: ChangeKind };
+type ProposalFile = { filePath: string; content: string; type: ChangeKind; rawDiff?: string };
 
 function db() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -60,11 +60,17 @@ export async function POST(req: NextRequest) {
   for (const raw of body.files) {
     const filePath = typeof raw?.filePath === "string" ? raw.filePath.trim() : "";
     const content = typeof raw?.content === "string" ? raw.content : "";
+    const rawDiff = typeof raw?.rawDiff === "string" ? raw.rawDiff : undefined;
     if (!safePath(filePath) || seen.has(filePath)) return json({ error: "Each proposed file path must be safe and unique." }, 400);
     if (!["editing", "creating", "deleting"].includes(raw?.type)) return json({ error: "Unsupported file change type." }, 400);
+    if (rawDiff && (raw.type !== "editing" || content.length > 0)) {
+      return json({ error: "A file edit must provide either complete updated content or one unified diff, not both." }, 400);
+    }
     if (raw.type !== "deleting" && Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) return json({ error: "A proposed file is too large." }, 400);
+    if (rawDiff && Buffer.byteLength(rawDiff, "utf8") > MAX_FILE_BYTES) return json({ error: "A proposed patch is too large." }, 400);
+    if (raw.type === "editing" && !rawDiff && !content.trim()) return json({ error: "An edit requires complete updated file content or a unified diff." }, 400);
     seen.add(filePath);
-    files.push({ filePath, content, type: raw.type });
+    files.push({ filePath, content, type: raw.type, ...(rawDiff ? { rawDiff } : {}) });
   }
 
   const supabase = db();
@@ -148,10 +154,15 @@ export async function POST(req: NextRequest) {
       mode: file.type,
       originalContent,
       updatedContent: file.content,
+      rawDiff: file.rawDiff,
     });
     if (!pipeline.readyToPush) {
       validationFailures.push({ filePath: file.filePath, errors: pipeline.errors });
     } else {
+      // Persist only the reconstructed complete file. The original patch is
+      // never sent to the commit stage as a second, independent edit path.
+      file.content = pipeline.normalizedUpdated;
+      delete file.rawDiff;
       validationSummary.push({
         filePath: file.filePath,
         mode: file.type,

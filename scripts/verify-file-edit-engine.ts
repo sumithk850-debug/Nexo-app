@@ -8,6 +8,7 @@ import {
   validateFileSyntax,
   validateUnifiedDiff,
 } from "../lib/fileEditEngine";
+import { parseCraftResponse } from "../lib/craftParser";
 
 function run() {
   // 1. Valid package.json full-file edit with round-trip diff verification
@@ -177,7 +178,47 @@ function run() {
   assert.equal(validateUnifiedDiff(multiDiff, "lib/multi.ts").hunkCount, 2);
   assert.equal(applyUnifiedDiff(multiOrig, multiDiff).content, multiNew);
 
-  console.log("ALL 13 file-edit-engine assertions passed.");
+  // 14. A complete Git unified patch is reconstructed by the same pipeline
+  // that validates complete-file replacements; the result must round-trip.
+  const patchOriginal = JSON.stringify({ name: "kyvorix-ai", version: "1.0.0", scripts: { build: "next build" }, dependencies: { next: "16.4.6" } }, null, 2) + "\n";
+  const patchUpdated = patchOriginal.replace('"version": "1.0.0"', '"version": "1.1.0"');
+  const suppliedPatch = generateUnifiedDiff("package.json", patchOriginal, patchUpdated);
+  const patchPipeline = runFileEditPipeline({
+    filePath: "package.json",
+    mode: "editing",
+    originalContent: patchOriginal,
+    rawDiff: suppliedPatch,
+  });
+  assert.equal(patchPipeline.readyToPush, true, JSON.stringify(patchPipeline.errors));
+  assert.equal(patchPipeline.normalizedUpdated, patchUpdated);
+  assert.equal(patchPipeline.stages.reconstruction, true);
+  assert.equal(patchPipeline.stages.roundtrip, true);
+
+  // 15. Header corruption must fail closed before producing a pushable file.
+  const brokenHeaderPatch = suppliedPatch.replace("--- a/package.json", "-- a/package.json");
+  const rejectedPatch = runFileEditPipeline({
+    filePath: "package.json",
+    mode: "editing",
+    originalContent: patchOriginal,
+    rawDiff: brokenHeaderPatch,
+  });
+  assert.equal(rejectedPatch.readyToPush, false);
+  assert.equal(rejectedPatch.stages.reconstruction, false);
+  assert.ok(rejectedPatch.errors.some((issue) => issue.code === "MALFORMED_OLD_HEADER"));
+
+  // 16. Full content and patch content share the exact same integrity and
+  // round-trip checks, including package.json critical keys.
+  const fullPipeline = runFileEditPipeline({
+    filePath: "package.json",
+    mode: "editing",
+    originalContent: patchOriginal,
+    updatedContent: patchUpdated,
+  });
+  assert.equal(fullPipeline.readyToPush, true, JSON.stringify(fullPipeline.errors));
+  assert.equal(fullPipeline.normalizedUpdated, patchPipeline.normalizedUpdated);
+  assert.equal(fullPipeline.stages.roundtrip, true);
+
+  console.log("ALL 16 file-edit-engine assertions passed.");
 }
 
 run();
@@ -192,4 +233,22 @@ for (const [path, content] of [
 assert.equal(runFileEditPipeline({ filePath: "a.ts", mode: "creating", updatedContent: "function a( {\n" }).readyToPush, false);
 assert.equal(runFileEditPipeline({ filePath: "a.json", mode: "creating", updatedContent: "{," }).readyToPush, false);
 assert.equal(runFileEditPipeline({ filePath: "a.md", mode: "editing", originalContent: "- a/b\nx\n", updatedContent: "x\n" }).readyToPush, true);
+// 17. The chat parser preserves exact full-file bodies and ignores Git headers
+// when deriving display-only change counts from a complete unified diff.
+const exactBody = ["{", '  "name": "kyvorix-ai",', '  "version": "1.0.0"', "}"].join("\n") + "\n";
+const parsedFull = parseCraftResponse("[EDITING FILE] package.json\n```json:package.json\n" + exactBody + "```");
+assert.equal(parsedFull.fileActions[0]?.newContent, exactBody);
+const parserPatchText = [
+  "diff --git a/package.json b/package.json",
+  "--- a/package.json",
+  "+++ b/package.json",
+  "@@ -1,2 +1,2 @@",
+  ' {"name": "kyvorix-ai"},',
+  '-"version": "1.0.0"',
+  '+"version": "1.1.0"',
+].join("\n") + "\n";
+const parsedPatch = parseCraftResponse("[EDITING FILE] package.json\n```diff:package.json\n" + parserPatchText + "```");
+assert.equal(parsedPatch.fileActions[0]?.diffRaw, parserPatchText);
+assert.equal(parsedPatch.fileActions[0]?.diffHunk?.remove.includes("--- a/package.json"), false);
+assert.equal(parsedPatch.fileActions[0]?.diffHunk?.add.includes("+++ b/package.json"), false);
 console.log("parser-backed checks passed");

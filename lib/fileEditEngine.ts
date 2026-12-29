@@ -583,7 +583,7 @@ export function runFileEditPipeline(input: FileEditPipelineInput): FileEditPipel
   const mode = input.mode;
   const language = detectFileLanguage(safePath);
   const normalizedOriginal = normalizeLineEndings(input.originalContent ?? "");
-  const normalizedUpdated = mode === "deleting" ? "" : normalizeLineEndings(input.updatedContent ?? "");
+  let normalizedUpdated = mode === "deleting" ? "" : normalizeLineEndings(input.updatedContent ?? "");
   const issues: FileEditIssue[] = [];
   const stages = { path: true, reconstruction: true, syntax: true, integrity: true, diff: true, anchor: true, roundtrip: true };
   if (!isSafeRepoPath(safePath)) {
@@ -591,8 +591,25 @@ export function runFileEditPipeline(input: FileEditPipelineInput): FileEditPipel
     issues.push({ stage: "path", severity: "error", code: "UNSAFE_PATH", message: `Unsafe repository file path: "${input.filePath}".` });
   }
   if (input.rawDiff) {
-    const rawDiffValidation = validateUnifiedDiff(input.rawDiff, safePath);
-    if (!rawDiffValidation.valid) { stages.anchor = false; issues.push(...rawDiffValidation.issues); }
+    if (mode !== "editing") {
+      stages.reconstruction = false;
+      issues.push({ stage: "reconstruction", severity: "error", code: "PATCH_MODE_MISMATCH", message: "Unified patches are supported only for edits to existing files." });
+    } else {
+      const rawDiffValidation = validateUnifiedDiff(input.rawDiff, safePath);
+      if (!rawDiffValidation.valid) {
+        stages.anchor = false;
+        stages.reconstruction = false;
+        issues.push(...rawDiffValidation.issues);
+      } else {
+        const reconstructed = applyUnifiedDiff(normalizedOriginal, input.rawDiff);
+        if (!reconstructed.ok || typeof reconstructed.content !== "string") {
+          stages.reconstruction = false;
+          issues.push({ stage: "reconstruction", severity: "error", code: "PATCH_RECONSTRUCTION_FAILED", message: reconstructed.error ?? `Could not reconstruct ${safePath} from the supplied unified diff.` });
+        } else {
+          normalizedUpdated = normalizeLineEndings(reconstructed.content);
+        }
+      }
+    }
   }
   if (mode !== "deleting") {
     const syntax = validateFileSyntax(safePath, normalizedUpdated);
