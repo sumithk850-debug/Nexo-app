@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
   }
   if (validationFailures.length > 0) {
     return json({
-      error: "Full-file validation failed. No proposal was saved.",
+      error: `Full-file validation failed. No proposal was saved. ${validationFailures.slice(0, 3).map((failure) => `${failure.filePath}: ${failure.errors[0]?.message ?? "invalid"}`).join(" | ")}`,
       validationFailures,
     }, 422);
   }

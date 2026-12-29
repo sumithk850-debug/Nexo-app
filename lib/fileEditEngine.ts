@@ -1,3 +1,5 @@
+import ts from "typescript";
+
 export type FileEditMode = "editing" | "creating" | "deleting";
 export type FileEditSeverity = "error" | "warning";
 export type FileEditStage =
@@ -243,6 +245,28 @@ function scanBalancedSyntax(content: string, language: string): FileEditIssue[] 
   return issues;
 }
 
+/** The real parser, so regex literals, nested templates and apostrophes in JSX text are read correctly. */
+function parseScriptSyntax(filePath: string, content: string): FileEditIssue[] {
+  if (/\.d\.[cm]?ts$/i.test(filePath)) return [];
+  const { diagnostics } = ts.transpileModule(content, {
+    fileName: filePath.toLowerCase(),
+    reportDiagnostics: true,
+    compilerOptions: { target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.Preserve },
+  });
+  return (diagnostics ?? []).slice(0, 5).map((diagnostic) => {
+    const line = diagnostic.file && diagnostic.start !== undefined
+      ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1
+      : undefined;
+    return {
+      stage: "syntax" as const,
+      severity: "error" as const,
+      code: "SYNTAX_ERROR",
+      line,
+      message: `${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}${line ? ` (line ${line})` : ""}`,
+    };
+  });
+}
+
 export function validateFileSyntax(filePath: string, content: string): SyntaxValidationResult {
   const language = detectFileLanguage(filePath);
   const issues: FileEditIssue[] = [];
@@ -257,18 +281,26 @@ export function validateFileSyntax(filePath: string, content: string): SyntaxVal
     }
   }
   if (language === "json" || language === "jsonc") {
-    try {
-      JSON.parse(language === "jsonc" ? stripJsonComments(normalized) : normalized);
-    } catch (error) {
-      issues.push({ stage: "syntax", severity: "error", code: "INVALID_JSON", message: `Invalid ${language.toUpperCase()} in ${filePath}: ${error instanceof Error ? error.message : String(error)}` });
+    // tsconfig, jsconfig and editor settings are allowed comments and trailing commas.
+    const relaxed = language === "jsonc" || /(^|\/)(?:[tj]sconfig[^/]*\.json|\.vscode\/[^/]+\.json|devcontainer\.json)$/i.test(filePath);
+    const failure = relaxed
+      ? ts.parseConfigFileTextToJson(filePath, normalized).error
+      : (() => { try { JSON.parse(normalized.replace(/^\uFEFF/, "")); } catch (error) { return error; } })();
+    if (failure) {
+      const reason = failure instanceof Error ? failure.message : "invalid syntax";
+      issues.push({ stage: "syntax", severity: "error", code: "INVALID_JSON", message: `Invalid ${language.toUpperCase()} in ${filePath}: ${reason}` });
     }
-  } else if (language === "typescript" || language === "javascript" || language === "tsx" || language === "css") {
-    issues.push(...scanBalancedSyntax(normalized, language));
+  } else if (language === "typescript" || language === "javascript" || language === "tsx") {
+    issues.push(...parseScriptSyntax(filePath, normalized));
+  } else if (language === "css") {
+    // SCSS and Less have line comments; URLs are removed first so "//" inside them is not taken for one.
+    const css = /\.(scss|less)$/i.test(filePath) ? normalized.replace(/url\([^)\n]*\)/g, "url()").replace(/\/\/.*$/gm, "") : normalized;
+    issues.push(...scanBalancedSyntax(css, language));
   } else if (language === "markup") {
-    const openComments = (normalized.match(/<!--/g) ?? []).length;
-    const closeComments = (normalized.match(/-->/g) ?? []).length;
-    if (openComments !== closeComments) {
-      issues.push({ stage: "syntax", severity: "error", code: "UNCLOSED_HTML_COMMENT", message: `Mismatched HTML/XML comments in ${filePath} (${openComments} opened, ${closeComments} closed).` });
+    // Only an opening mark with nothing to close it; "-->" alone is ordinary text or script.
+    const lastOpen = normalized.lastIndexOf("<!--");
+    if (lastOpen >= 0 && normalized.indexOf("-->", lastOpen) < 0) {
+      issues.push({ stage: "syntax", severity: "error", code: "UNCLOSED_HTML_COMMENT", message: `Unclosed HTML/XML comment in ${filePath}.` });
     }
   }
   return { valid: !issues.some((issue) => issue.severity === "error"), language, issues };
@@ -460,7 +492,8 @@ export function validateUnifiedDiff(diffText: string, expectedFilePath?: string)
   const lines = normalized.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   let headerPath: string | null = null, oldPath: string | null = null, newPath: string | null = null, hunkCount = 0, i = 0;
-  for (let idx = 0; idx < lines.length; idx++) {
+  // Header lines only: inside a hunk, a removed "- a/..." list item looks the same as a broken header.
+  for (let idx = 0; idx < lines.length && !lines[idx].startsWith("@@ "); idx++) {
     const line = lines[idx];
     if (/^--\s+a\//.test(line)) issues.push({ stage: "anchor", severity: "error", code: "MALFORMED_OLD_HEADER", line: idx + 1, message: `Malformed diff header anchor on line ${idx + 1}: "${line}". Expected "--- a/..." instead of "-- a/...".` });
     if (/^\+\+\s+b\//.test(line)) issues.push({ stage: "anchor", severity: "error", code: "MALFORMED_NEW_HEADER", line: idx + 1, message: `Malformed diff header anchor on line ${idx + 1}: "${line}". Expected "+++ b/..." instead of "++ b/...".` });

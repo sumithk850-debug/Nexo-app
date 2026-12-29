@@ -318,7 +318,7 @@ export async function POST(req: NextRequest) {
   if (prePushFailures.length > 0) {
     return json({
       success: false,
-      error: "Pre-push review failed. No files were pushed to GitHub.",
+      error: `Pre-push review failed. No files were pushed to GitHub. ${prePushFailures.slice(0, 3).map((failure) => `${failure.filePath}: ${failure.errors[0]?.message ?? "invalid"}`).join(" | ")}`,
       results: validationResults,
       validationFailures: prePushFailures,
     }, 422);

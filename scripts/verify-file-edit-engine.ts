@@ -123,7 +123,7 @@ function run() {
   // 7. Unbalanced TS/TSX syntax must block push
   const brokenTs = validateFileSyntax("components/Demo.tsx", "export function Demo() {\n  return (<div>hi</div>;\n}\n");
   assert.equal(brokenTs.valid, false);
-  assert.ok(brokenTs.issues.some((i) => i.code === "UNMATCHED_DELIMITER" || i.code === "UNCLOSED_DELIMITER"));
+  assert.ok(brokenTs.issues.some((i) => i.code === "SYNTAX_ERROR"));
 
   // 8. Unbalanced CSS syntax must block push
   const brokenCss = validateFileSyntax("styles/app.css", ".btn { color: red;\n");
@@ -181,3 +181,15 @@ function run() {
 }
 
 run();
+
+// Real code that a character scanner gets wrong must pass; broken code must not.
+for (const [path, content] of [
+  ["a.tsx", "export const A = () => <p>Don't stop (</p>;\n"],
+  ["a.ts", "const r = /['\"(]/g;\nconst s = `a ${`b ${r.source}`} c`;\n"],
+  ["tsconfig.json", "{\n  // note\n  \"a\": 1,\n}\n"],
+  ["a.html", "<script>let i = 2; while (i-->0) {}</script>\n"],
+] as const) assert.equal(runFileEditPipeline({ filePath: path, mode: "creating", updatedContent: content }).readyToPush, true, path);
+assert.equal(runFileEditPipeline({ filePath: "a.ts", mode: "creating", updatedContent: "function a( {\n" }).readyToPush, false);
+assert.equal(runFileEditPipeline({ filePath: "a.json", mode: "creating", updatedContent: "{," }).readyToPush, false);
+assert.equal(runFileEditPipeline({ filePath: "a.md", mode: "editing", originalContent: "- a/b\nx\n", updatedContent: "x\n" }).readyToPush, true);
+console.log("parser-backed checks passed");
