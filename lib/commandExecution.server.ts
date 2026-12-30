@@ -464,7 +464,7 @@ export async function queueCommandExecutionForUser(input: {
   if (tasks.includes("browse")) {
     const ready = live && await createBrowserSession(admin, { jobId: id, userId: input.userId, goal: browseGoal, startUrl: String(input.browseUrl) });
     if (!ready) {
-      const message = "The live browser is not set up yet: run migrations/027_browser_sessions.sql in the Supabase SQL editor, then try again.";
+      const message = "The live browser is not set up yet: run migrations/027_browser_sessions.sql and migrations/030_browser_control.sql in the Supabase SQL editor, then try again.";
       await failJob(admin, id, message);
       throw new CommandExecutionError(message, 503);
     }

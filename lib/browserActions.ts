@@ -12,7 +12,12 @@ export interface PageElement {
   submits: boolean;
   /** Password, one-time code and payment card fields. */
   secret: boolean;
+  /** Where it is on the picture, as fractions of its width and height. */
+  box?: { x: number; y: number; w: number; h: number };
 }
+
+/** A tool the page itself offers to agents (WebMCP). */
+export interface PageTool { name: string; description: string; schema: string }
 
 export type BrowserAction =
   | { action: "goto"; url: string; note: string; sensitive: boolean }
@@ -20,6 +25,8 @@ export type BrowserAction =
   | { action: "type"; index: number; text: string; enter: boolean; note: string; sensitive: boolean }
   | { action: "scroll"; direction: "up" | "down"; note: string; sensitive: boolean }
   | { action: "back" | "wait"; note: string; sensitive: boolean }
+  | { action: "tool"; name: string; args: Record<string, unknown>; note: string; sensitive: boolean }
+  | { action: "handoff"; note: string; sensitive: boolean }
   | { action: "done" | "fail"; answer: string; note: string; sensitive: boolean };
 
 export const BROWSER_MAX_ACTIONS = 30;
@@ -38,7 +45,7 @@ export function isPublicWebUrl(value: unknown): value is string {
 const clean = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, max) : "");
 
 /** Turns a model reply into a valid action, or null. */
-export function parseBrowserAction(raw: string, elements: readonly PageElement[]): BrowserAction | null {
+export function parseBrowserAction(raw: string, elements: readonly PageElement[], tools: readonly PageTool[] = []): BrowserAction | null {
   let data: Record<string, unknown>;
   try { data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as Record<string, unknown>; } catch { return null; }
   const note = clean(data.note, 140);
@@ -51,17 +58,50 @@ export function parseBrowserAction(raw: string, elements: readonly PageElement[]
     case "scroll": return { action: "scroll", direction: data.direction === "up" ? "up" : "down", note, sensitive };
     case "back":
     case "wait": return { action: data.action, note, sensitive };
+    case "tool": {
+      const args = data.args && typeof data.args === "object" && !Array.isArray(data.args) ? data.args as Record<string, unknown> : {};
+      return tools.some((tool) => tool.name === data.name) && JSON.stringify(args).length <= 4000 ? { action: "tool", name: data.name as string, args, note, sensitive } : null;
+    }
+    case "handoff": return { action: "handoff", note, sensitive };
     case "done":
     case "fail": return { action: data.action, answer: clean(data.answer, 4000), note, sensitive };
     default: return null;
   }
 }
 
+/** Sent to the chat composer when the user picks something on the browser picture. */
+export const BROWSER_PICK_EVENT = "kyvorix:browser-pick";
+
 export type ActionGate = "allow" | "ask" | "refuse";
+
+export type UserInput =
+  | { type: "tap"; x: number; y: number }
+  | { type: "text"; text: string }
+  | { type: "key"; key: "Enter" | "Backspace" | "Tab" }
+  | { type: "scroll"; direction: "up" | "down" }
+  | { type: "back" }
+  | { type: "goto"; url: string };
+
+/** What the user may send to the browser while in control, or null. */
+export function parseUserInput(raw: unknown): UserInput | null {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const unit = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= 1;
+  switch (data.type) {
+    case "tap": return unit(data.x) && unit(data.y) ? { type: "tap", x: data.x, y: data.y } : null;
+    case "text": return typeof data.text === "string" && data.text.length > 0 && data.text.length <= 500 ? { type: "text", text: data.text } : null;
+    case "key": return data.key === "Enter" || data.key === "Backspace" || data.key === "Tab" ? { type: "key", key: data.key } : null;
+    case "scroll": return { type: "scroll", direction: data.direction === "up" ? "up" : "down" };
+    case "back": return { type: "back" };
+    case "goto": return isPublicWebUrl(data.url) ? { type: "goto", url: data.url } : null;
+    default: return null;
+  }
+}
 
 /** refuse: never done. ask: only after the user taps Approve. */
 export function gateBrowserAction(action: BrowserAction, elements: readonly PageElement[]): ActionGate {
-  if (action.action === "done" || action.action === "fail") return "allow";
+  if (action.action === "done" || action.action === "fail" || action.action === "handoff") return "allow";
+  // A page's own tool can do anything and its description is the page's word, so the user always decides.
+  if (action.action === "tool") return "ask";
   const target = action.action === "click" || action.action === "type" ? elements.find((item) => item.i === action.index) : undefined;
   if (action.action === "type" && target?.secret) return "refuse";
   if (action.action === "click" && target?.submits) return "ask";

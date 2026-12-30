@@ -70,6 +70,7 @@ import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
 import { routeIntentOnClient } from "@/lib/intentClient";
 import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
+import { BROWSER_PICK_EVENT } from "@/lib/browserActions";
 import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { EXPORT_PROJECT_EVENT, projectFolder } from "@/lib/studioProject";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
@@ -3202,8 +3203,17 @@ export default function ChatPage() {
       if (streamingLockRef.current) setInput(text);
       else void sendPreviewFixRef.current(text);
     };
+    // Something picked on the live browser picture goes into the input box; the user writes the rest and sends it.
+    const onPick = (event: Event) => {
+      const picked = String((event as CustomEvent).detail ?? "");
+      if (picked) setInput((current) => (current.trim() ? `${current.trim()}\n${picked} ` : `${picked} `));
+    };
     window.addEventListener(FIX_PREVIEW_EVENT, onFix);
-    return () => window.removeEventListener(FIX_PREVIEW_EVENT, onFix);
+    window.addEventListener(BROWSER_PICK_EVENT, onPick);
+    return () => {
+      window.removeEventListener(FIX_PREVIEW_EVENT, onFix);
+      window.removeEventListener(BROWSER_PICK_EVENT, onPick);
+    };
   }, []);
 
   async function handleSelectChat(chatId: string) {

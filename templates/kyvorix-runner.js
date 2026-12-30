@@ -453,8 +453,10 @@ async function screenshots() {
 
 // ---- live browser ---------------------------------------------------------------------
 // The server decides every action; this only carries it out and sends pictures back.
-const BROWSE_FRAME_MS = 2500;
+const BROWSE_FRAME_MS = 1200;
 const BROWSE_LIMIT_MS = 12 * 60 * 1000;
+// Time spent paused or in the user's hands does not count, but the run never outlasts this.
+const BROWSE_TOTAL_MS = 45 * 60 * 1000;
 
 function privateAddress(address) {
   if (address.includes(":")) return address === "::1" || address === "::" || /^(f[cd]|fe[89ab])/i.test(address) || (address.startsWith("::ffff:") && privateAddress(address.slice(7)));
@@ -493,9 +495,30 @@ function readPage() {
     const label = (node.getAttribute("aria-label") || (field ? (node.labels && node.labels[0] && node.labels[0].innerText) || node.getAttribute("placeholder") || node.getAttribute("name") : node.innerText) || node.getAttribute("value") || node.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 100);
     const i = elements.length;
     node.setAttribute("data-kvx", String(i));
-    elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)) });
+    const share = (value, whole) => Math.round(Math.min(1, Math.max(0, value / whole)) * 1000) / 1000;
+    const place = { x: share(box.left, innerWidth), y: share(box.top, innerHeight), w: share(box.width, innerWidth), h: share(box.height, innerHeight) };
+    elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)), box: place });
   }
-  return { title: document.title, text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 4000), elements };
+  const tools = Array.from((window.__kvxTools || new Map()).values()).slice(0, 20).map((tool) => ({ name: String(tool.name), description: String(tool.description || "").slice(0, 300), schema: JSON.stringify(tool.inputSchema || {}).slice(0, 800) }));
+  return { title: document.title, text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 4000), elements, tools };
+}
+
+// Collects the tools a page offers to agents (WebMCP).
+function collectPageTools() {
+  const tools = new Map();
+  window.__kvxTools = tools;
+  const context = {
+    registerTool: async (tool, options) => {
+      if (!tool || typeof tool.execute !== "function") return;
+      tools.set(String(tool.name), tool);
+      if (options && options.signal) options.signal.addEventListener("abort", () => tools.delete(String(tool.name)));
+    },
+    unregisterTool: (name) => tools.delete(String(name)),
+    provideContext: (value) => { tools.clear(); for (const tool of (value && value.tools) || []) void context.registerTool(tool); },
+  };
+  for (const target of [document, navigator]) {
+    try { Object.defineProperty(target, "modelContext", { value: context, configurable: true }); } catch (error) { /* the browser has its own */ }
+  }
 }
 
 async function browse() {
@@ -525,25 +548,49 @@ async function browse() {
       if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
       return (url.protocol === "http:" || url.protocol === "https:") && (await hostAllowed(url.hostname)) ? route.continue() : route.abort();
     });
+    await context.addInitScript(collectPageTools);
     let page = await context.newPage();
     context.on("page", (opened) => { page = opened; });
     const picture = () => page.screenshot({ type: "jpeg", quality: 45, timeout: 5000 }).then((bytes) => (bytes.length <= SHOT_MAX_BYTES ? bytes.toString("base64") : null)).catch(() => null);
     let sendingFrame = false;
+    let lastFrame = "";
     timer = setInterval(async () => {
       if (sendingFrame) return;
       sendingFrame = true;
-      try { const frame = await picture(); if (frame) await report({ type: "frame", frame, url: page.url() }); } catch (error) { /* the next one */ }
+      try {
+        const frame = await picture();
+        // A page that has not changed is not sent again.
+        if (frame && frame !== lastFrame) { await report({ type: "frame", frame, url: page.url() }); lastFrame = frame; }
+      } catch (error) { /* the next one */ }
       sendingFrame = false;
     }, BROWSE_FRAME_MS);
 
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // What the user did while in control. It is never logged: it can be a password.
+    async function userInput(input) {
+      const size = page.viewportSize() || { width: 412, height: 800 };
+      if (input.type === "tap") await page.mouse.click(input.x * size.width, input.y * size.height);
+      else if (input.type === "text") await page.keyboard.type(input.text, { delay: 20 });
+      else if (input.type === "key") await page.keyboard.press(input.key);
+      else if (input.type === "scroll") await page.mouse.wheel(0, input.direction === "up" ? -600 : 600);
+      else if (input.type === "back") await page.goBack({ timeout: 15000 });
+      else if (input.type === "goto") await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+    }
+
     let command = await report({ type: "start" });
     const started = Date.now();
+    let held = 0;
     let failures = 0;
     while (command && command.action !== "stop" && !cancelledByServer) {
-      if (Date.now() - started > BROWSE_LIMIT_MS) { log("The browser time limit was reached.\n"); return 1; }
+      const total = Date.now() - started;
+      if (total - held > BROWSE_LIMIT_MS || total > BROWSE_TOTAL_MS) { log("The browser time limit was reached.\n"); return 1; }
       let problem = "";
+      let toolResult = "";
+      const turnStarted = Date.now();
+      const holding = command.action === "hold";
+      const byUser = command.action === "user" || command.control === "user";
       const target = () => page.locator('[data-kvx="' + Number(command.index) + '"]').first();
-      log("browser: " + command.action + "\n");
+      if (!holding && command.action !== "user") log("browser: " + command.action + "\n");
       try {
         if (command.action === "goto") await page.goto(command.url, { waitUntil: "domcontentloaded", timeout: 30000 });
         else if (command.action === "click") await target().click({ timeout: 8000 });
@@ -552,19 +599,31 @@ async function browse() {
           if (command.enter) await target().press("Enter");
         } else if (command.action === "scroll") await page.mouse.wheel(0, command.direction === "up" ? -600 : 600);
         else if (command.action === "back") await page.goBack({ timeout: 15000 });
+        else if (command.action === "tool") {
+          toolResult = await page.evaluate(async ([name, args]) => {
+            const tool = window.__kvxTools && window.__kvxTools.get(name);
+            if (!tool) return "That tool is no longer on the page.";
+            const value = await Promise.race([tool.execute(args, {}), new Promise((resolve) => setTimeout(() => resolve("The tool did not answer in time."), 15000))]);
+            return String(typeof value === "string" ? value : JSON.stringify(value) || "").slice(0, 2000);
+          }, [String(command.name), command.args || {}]);
+        } else if (command.action === "user") {
+          for (const input of command.inputs || []) await userInput(input);
+        }
       } catch (error) {
-        problem = String(error && error.message ? error.message : error).split("\n")[0].slice(0, 200);
+        problem = command.action === "user" ? "" : String(error && error.message ? error.message : error).split("\n")[0].slice(0, 200);
       }
-      await new Promise((resolve) => setTimeout(resolve, command.action === "hold" ? 3000 : 1200));
+      await pause(byUser ? 500 : holding ? 1500 : 1200);
+      if (holding || command.action === "user") held += Date.now() - turnStarted;
       try {
-        const holding = command.action === "hold";
-        const seen = holding ? { title: "", text: "", elements: [] } : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [] }));
-        command = await report(Object.assign({ type: "observe", url: page.url(), error: problem, frame: await picture() }, seen));
+        // While only waiting, the page is not read again, so the numbers of a held action stay valid.
+        const seen = holding && !byUser ? { title: "", text: "", elements: [], held: true } : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [] }));
+        command = await report(Object.assign({ type: "observe", url: page.url(), error: problem, toolResult, frame: await picture() }, seen));
         failures = 0;
       } catch (error) {
         log("Could not reach KYVORIX: " + error.message + "\n");
         failures += 1;
         if (failures >= 3) return 1;
+        await pause(2000);
         command = { action: "wait" };
       }
     }

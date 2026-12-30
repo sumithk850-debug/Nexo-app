@@ -97,7 +97,7 @@ export function InlineActivity({
     () => new Set(actionEvents.filter((event) => event.details?.browserDone && event.details.jobId).map((event) => String(event.details!.jobId))),
     [actionEvents],
   );
-  const browserFinishedStatuses = new Set(["completed", "failed", "cancelled", "timed_out"]);
+  const browserFinishedStatuses = new Set(["done", "completed", "failed", "cancelled", "timed_out"]);
   const hasLiveBrowser = browserJobIds.some((id) => {
     const liveStatus = browserStatuses[id];
     if (liveStatus) return !browserFinishedStatuses.has(liveStatus);

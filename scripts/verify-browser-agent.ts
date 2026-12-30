@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { gateBrowserAction, isPublicWebUrl, parseBrowserAction, type PageElement } from "../lib/browserActions";
+import { gateBrowserAction, isPublicWebUrl, parseBrowserAction, parseUserInput, type PageElement } from "../lib/browserActions";
 
 const elements: PageElement[] = [
   { i: 0, tag: "input", type: "text", label: "Name", submits: false, secret: false },
@@ -17,4 +17,13 @@ for (const url of ["http://localhost:3000", "http://169.254.169.254/latest", "ht
   assert.strictEqual(isPublicWebUrl(url), false, url);
 }
 assert.strictEqual(isPublicWebUrl("https://example.com/a"), true);
+const tools = [{ name: "buy", description: "", schema: "" }];
+const tool = parseBrowserAction('{"action":"tool","name":"buy","args":{}}', elements, tools)!;
+assert.strictEqual(gateBrowserAction(tool, elements), "ask", "a page tool always needs approval");
+assert.strictEqual(parseBrowserAction('{"action":"tool","name":"other"}', elements, tools), null, "only tools the page offers");
+assert.strictEqual(parseBrowserAction('{"action":"handoff"}', elements)!.action, "handoff");
+assert.deepStrictEqual(parseUserInput({ type: "tap", x: 0.5, y: 1 }), { type: "tap", x: 0.5, y: 1 });
+for (const input of [{ type: "tap", x: 2, y: 0 }, { type: "text", text: "a".repeat(501) }, { type: "key", key: "F12" }, { type: "goto", url: "http://127.0.0.1" }, { type: "evaluate" }]) {
+  assert.strictEqual(parseUserInput(input), null, input.type);
+}
 console.log("Browser agent checks passed: approvals, refused fields, action parsing, private addresses.");
