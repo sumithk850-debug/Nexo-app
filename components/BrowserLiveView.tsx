@@ -1,14 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, CornerDownLeft, Delete, Globe, Hand, Loader2, Lock, Maximize2, MousePointerClick, Pause, Play, Send, Square, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  CornerDownLeft,
+  Delete,
+  Eye,
+  EyeOff,
+  Globe,
+  Hand,
+  Loader2,
+  Lock,
+  Maximize2,
+  Monitor,
+  MousePointerClick,
+  Pause,
+  Play,
+  Send,
+  Smartphone,
+  Square,
+  X,
+} from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { BROWSER_PICK_EVENT, type UserInput } from "@/lib/browserActions";
 
 interface Box { x: number; y: number; w: number; h: number }
+interface SessionStep { label: string; state: "running" | "done" | "failed" | "waiting"; shot?: number }
 interface Session {
   status: "starting" | "running" | "waiting_approval" | "done" | "failed" | "cancelled";
-  steps: Array<{ label: string; state: "running" | "done" | "failed" | "waiting"; shot?: number }>;
+  steps: SessionStep[];
   url: string | null;
   frameSeq: number;
   pending: string | null;
@@ -19,28 +42,44 @@ interface Session {
   plan: string[];
   cursor: { x: number; y: number; at: number } | null;
   elements: Array<{ tag: string; type: string; label: string; box: Box }>;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 type Control = "approve" | "deny" | "pause" | "resume" | "stop" | "takeover" | "giveback" | "input";
+type ViewportMode = "mobile" | "desktop";
 
-const POLL_MS = 900;
+const POLL_MS = 650;
 const FINISHED = ["done", "failed", "cancelled"];
-/** The runner's screen; the picture always has this shape, so taps and boxes line up with it. */
-const SCREEN = { w: 412, h: 800 };
+const DEFAULT_SCREEN = { w: 412, h: 800 };
+const DESKTOP_SCREEN = { w: 1280, h: 800 };
+
 const TEXT = {
   en: {
-    view: "Live browser", live: "LIVE", last: "Last picture", starting: "Starting a private browser…", opening: "Opening the website…", first: "Capturing the first picture…",
+    view: "Live browser", live: "LIVE", poll: "SYNC", last: "Last picture",
+    starting: "Starting a private browser…", opening: "Opening the website…", first: "Capturing the first frame…",
+    stageQueue: "Queued", stageBoot: "Launching Chrome", stageOpen: "Opening page", stageLive: "Streaming",
     plan: "Here is my plan", start: "Start", cancel: "Cancel", ask: "Allow this step?", approve: "Approve", deny: "Don't allow",
     handoff: "This step needs you", handoffNote: "Take over, do it yourself on the picture, then give control back. Nothing you type is put in the chat or shown to the AI as text.",
-    takeover: "Take over", giveback: "Give control back", pause: "Pause", resume: "Resume", stop: "Stop", paused: "Paused. The browser is waiting for you.", yours: "You are in control. Tap the picture to click.",
-    typeHere: "Type into the page", send: "Send", back: "Back", pick: "Select from screen", picking: "Tap an item on the picture to add it to your message", close: "Close", step: "Picture after this step", now: "Back to live",
+    takeover: "Take over", giveback: "Give control back", pause: "Pause", resume: "Resume", stop: "Stop",
+    paused: "Paused. The browser is waiting for you.", yours: "You are in control. Tap the picture to click.",
+    typeHere: "Type into the page", goUrl: "Enter https:// URL and press Enter", send: "Send", back: "Back",
+    showText: "Show text", hideText: "Hide text", mobile: "Mobile view", desktop: "Desktop view",
+    pick: "Select from screen", picking: "Tap an item on the picture to add it to your message",
+    close: "Close", step: "Picture after this step", now: "Back to live", timeline: "Steps",
     failed: "That did not go through. Try again.",
   },
   si: {
-    view: "Browser එක සජීවීව", live: "සජීවී", last: "අන්තිම පින්තූරය", starting: "පෞද්ගලික browser එකක් පටන් ගන්නවා…", opening: "වෙබ් අඩවිය විවෘත කරනවා…", first: "පළමු පින්තූරය ගන්නවා…",
+    view: "Browser එක සජීවීව", live: "සජීවී", poll: "SYNC", last: "අන්තිම පින්තූරය",
+    starting: "පෞද්ගලික browser එකක් පටන් ගන්නවා…", opening: "වෙබ් අඩවිය විවෘත කරනවා…", first: "පළමු පින්තූරය ගන්නවා…",
+    stageQueue: "පෝලිමේ", stageBoot: "Chrome පටන්ගනිමින්", stageOpen: "පිටුව විවෘත කරමින්", stageLive: "සජීවී දසුන",
     plan: "මගේ සැලැස්ම මෙන්න", start: "පටන් ගන්න", cancel: "එපා", ask: "මේ පියවරට ඉඩ දෙනවද?", approve: "ඉඩ දෙනවා", deny: "ඉඩ නොදෙන්න",
     handoff: "මේ පියවර ඔයා කරන්න ඕන", handoffNote: "පාලනය අරගෙන පින්තූරය උඩම කරලා, ආයෙත් පාලනය දෙන්න. ඔයා type කරන දේ chat එකට යන්නේවත් AI එකට text විදිහට පෙන්නන්නේවත් නැහැ.",
-    takeover: "පාලනය ගන්න", giveback: "පාලනය ආපහු දෙන්න", pause: "නවත්තන්න", resume: "දිගටම කරන්න", stop: "අවසන් කරන්න", paused: "තාවකාලිකව නවතා ඇත. Browser එක ඔයා එනකම් ඉන්නවා.", yours: "පාලනය ඔයා ළඟයි. Click කරන්න පින්තූරය tap කරන්න.",
-    typeHere: "Page එකේ type කරන්න", send: "යවන්න", back: "ආපහු", pick: "Screen එකෙන් තෝරන්න", picking: "ඔයාගේ message එකට දාන්න පින්තූරයේ දෙයක් tap කරන්න", close: "වසන්න", step: "මේ පියවරෙන් පස්සේ පින්තූරය", now: "සජීවී දසුනට",
+    takeover: "පාලනය ගන්න", giveback: "පාලනය ආපහු දෙන්න", pause: "නවත්තන්න", resume: "දිගටම කරන්න", stop: "අවසන් කරන්න",
+    paused: "තාවකාලිකව නවතා ඇත. Browser එක ඔයා එනකම් ඉන්නවා.", yours: "පාලනය ඔයා ළඟයි. Click කරන්න පින්තූරය tap කරන්න.",
+    typeHere: "Page එකේ type කරන්න", goUrl: "https:// URL එක ලියා Enter ඔබන්න", send: "යවන්න", back: "ආපහු",
+    showText: "අකුරු පෙන්වන්න", hideText: "අකුරු සඟවන්න", mobile: "Mobile දසුන", desktop: "Desktop දසුන",
+    pick: "Screen එකෙන් තෝරන්න", picking: "ඔයාගේ message එකට දාන්න පින්තූරයේ දෙයක් tap කරන්න",
+    close: "වසන්න", step: "මේ පියවරෙන් පස්සේ පින්තූරය", now: "සජීවී දසුනට", timeline: "පියවර",
     failed: "ඒක යැවුණේ නැහැ. නැවත උත්සාහ කරන්න.",
   },
 };
@@ -49,12 +88,63 @@ function host(url: string | null): string {
   try { return url ? new URL(url).hostname : ""; } catch { return ""; }
 }
 
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 async function loadPicture(path: string): Promise<string | null> {
-  const response = await authenticatedFetch(path, { cache: "no-store" });
+  const response = await authenticatedFetch(path, { cache: path.includes("shot=") ? "default" : "no-store" });
   return response.ok ? URL.createObjectURL(await response.blob()) : null;
 }
 
-/** The browser run inside the reply's timeline: its steps, the live screen, and the user's controls over it. */
+/** Decodes an object URL offscreen so the active frame never flashes blank during swaps. */
+function decodeOffscreen(src: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = src;
+  });
+}
+
+function StepThumb({ jobId, shot, label, active, onClick }: { jobId: string; shot: number; label: string; active: boolean; onClick: () => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    void loadPicture(`/api/browser-agent?id=${jobId}&shot=${shot}`).then((loaded) => {
+      if (cancelled || !loaded) { if (loaded) URL.revokeObjectURL(loaded); return; }
+      objectUrl = loaded;
+      setSrc(loaded);
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [jobId, shot]);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      className={`group relative flex h-12 w-16 shrink-0 flex-col overflow-hidden rounded-lg border text-left transition ${active ? "border-cyan ring-1 ring-cyan" : "border-edge/70 hover:border-cyan/60"} bg-void/70`}
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt={label} className="h-full w-full object-cover object-top" />
+      ) : (
+        <span className="kvx-skeleton h-full w-full" />
+      )}
+      <span className="absolute inset-x-0 bottom-0 truncate bg-black/75 px-1 py-0.5 text-[9px] font-medium text-white">{label}</span>
+    </button>
+  );
+}
+
+/** The browser run inside the reply's timeline: SSE live stream, double-buffered frames, and user controls. */
 export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { jobId: string; lang: "en" | "si"; answered: boolean; onStatusChange?: (jobId: string, status: string) => void }) {
   const ui = TEXT[lang];
   const [session, setSession] = useState<Session | null>(null);
@@ -64,72 +154,207 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   const [picking, setPicking] = useState(false);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
+  const [urlDraft, setUrlDraft] = useState("");
+  const [editingUrl, setEditingUrl] = useState(false);
+  const [maskInput, setMaskInput] = useState(true);
+  const [viewport, setViewport] = useState<ViewportMode>("mobile");
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number }>(DEFAULT_SCREEN);
+  const [streamMode, setStreamMode] = useState<"sse" | "poll">("sse");
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [error, setError] = useState("");
-  const shown = useRef(0);
-  const url = useRef<string | null>(null);
+
+  const shownSeq = useRef(0);
+  const fetchingFrame = useRef(false);
+  const pendingSeq = useRef(0);
+  const activeObjectUrl = useRef<string | null>(null);
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
+
+  const pullFrame = useCallback(async (seq: number, isStopped: () => boolean) => {
+    if (seq <= shownSeq.current) return;
+    pendingSeq.current = Math.max(pendingSeq.current, seq);
+    if (fetchingFrame.current) return;
+    fetchingFrame.current = true;
+    try {
+      while (!isStopped() && pendingSeq.current > shownSeq.current) {
+        const targetSeq = pendingSeq.current;
+        const source = await loadPicture(`/api/browser-agent?id=${jobId}&frame=1`);
+        if (isStopped()) { if (source) URL.revokeObjectURL(source); return; }
+        if (!source) break;
+        const decoded = await decodeOffscreen(source);
+        if (isStopped() || !decoded) { URL.revokeObjectURL(source); break; }
+        const previous = activeObjectUrl.current;
+        activeObjectUrl.current = source;
+        setPicture(source);
+        shownSeq.current = targetSeq;
+        if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 600);
+      }
+    } catch {
+      // Retry on the next session update.
+    } finally {
+      fetchingFrame.current = false;
+    }
+  }, [jobId]);
+
+  useEffect(() => {
+    if (session?.pendingKind === "handoff") setMaskInput(true);
+  }, [session?.pendingKind]);
+
+  useEffect(() => {
+    if (!editingUrl) setUrlDraft(session?.url ?? "");
+  }, [session?.url, editingUrl]);
+
+  // Live elapsed timer while session is active.
+  useEffect(() => {
+    if (!session || FINISHED.includes(session.status)) return;
+    const origin = session.createdAt ? Date.parse(session.createdAt) : Date.now();
+    const tick = () => setElapsedMs(Math.max(0, Date.now() - (Number.isFinite(origin) ? origin : Date.now())));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [session?.createdAt, session?.status]);
 
   useEffect(() => {
     let stopped = false;
     let finished = false;
-    let busy = false;
-    let timer: number | undefined;
-    let misses = 0;
-    shown.current = 0;
-    async function poll() {
-      // Nothing is asked while the app is in the background; the server then pauses the browser.
-      if (busy || stopped || document.hidden) return;
-      busy = true;
-      window.clearTimeout(timer);
+    let controller: AbortController | null = null;
+    let pollTimer: number | undefined;
+    let sseFailures = 0;
+
+    shownSeq.current = 0;
+    pendingSeq.current = 0;
+
+    const applySession = (next: Session) => {
+      if (stopped) return;
+      setSession(next);
+      onStatusChangeRef.current?.(jobId, next.status);
+      if (next.frameSeq > shownSeq.current) {
+        void pullFrame(next.frameSeq, () => stopped);
+      }
+      if (FINISHED.includes(next.status)) finished = true;
+    };
+
+    const startPolling = async () => {
+      setStreamMode("poll");
+      let misses = 0;
+      const poll = async () => {
+        if (stopped || finished || document.hidden) return;
+        try {
+          const response = await authenticatedFetch(`/api/browser-agent?id=${jobId}`, { cache: "no-store" });
+          if (response.ok) {
+            const { session: next } = await response.json() as { session: Session };
+            misses = 0;
+            applySession(next);
+          } else if (response.status === 404) misses += 1;
+        } catch { /* retry */ }
+        if (!stopped && !finished && misses < 10) pollTimer = window.setTimeout(poll, POLL_MS);
+      };
+      await poll();
+    };
+
+    const connectSse = async () => {
+      if (stopped || finished || document.hidden) return;
+      controller = new AbortController();
       try {
-        const response = await authenticatedFetch(`/api/browser-agent?id=${jobId}`, { cache: "no-store" });
-        if (response.ok) {
-          const { session: next } = await response.json() as { session: Session };
-          if (stopped) return;
-          misses = 0;
-          setSession(next);
-          onStatusChangeRef.current?.(jobId, next.status);
-          if (next.frameSeq > shown.current) {
-            const source = await loadPicture(`/api/browser-agent?id=${jobId}&frame=1`);
-            if (stopped) return;
-            if (source) {
-              // The old address is released only after the new picture has replaced it.
-              const previous = url.current;
-              url.current = source;
-              setPicture(source);
-              if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 1000);
-              shown.current = next.frameSeq;
+        setStreamMode("sse");
+        const response = await authenticatedFetch(`/api/browser-agent/stream?id=${jobId}`, {
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { Accept: "text/event-stream" },
+        });
+        if (!response.ok || !response.body) throw new Error("SSE unavailable");
+        sseFailures = 0;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done || stopped) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const block = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            boundary = buffer.indexOf("\n\n");
+            let eventName = "message";
+            let dataLine = "";
+            for (const line of block.split("\n")) {
+              if (line.startsWith("event:")) eventName = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+            }
+            if (eventName === "session" && dataLine) {
+              try {
+                const payload = JSON.parse(dataLine) as { session?: Session };
+                if (payload.session) applySession(payload.session);
+              } catch { /* ignore malformed event */ }
+            } else if (eventName === "end") {
+              finished = true;
             }
           }
-          finished = FINISHED.includes(next.status);
-        } else if (response.status === 404) misses += 1;
-      } catch { /* try again */ } finally { busy = false; }
-      if (!stopped && !finished && misses < 8) timer = window.setTimeout(poll, POLL_MS);
-    }
-    const wake = () => { if (!document.hidden && !finished) void poll(); };
-    document.addEventListener("visibilitychange", wake);
-    void poll();
+        }
+        if (!stopped && !finished && !document.hidden) {
+          // Stream hit its serverless maxDuration cleanly — reconnect seamlessly.
+          pollTimer = window.setTimeout(() => { void connectSse(); }, 150);
+        }
+      } catch {
+        if (stopped || finished || document.hidden) return;
+        sseFailures += 1;
+        if (sseFailures >= 2) {
+          void startPolling();
+        } else {
+          pollTimer = window.setTimeout(() => { void connectSse(); }, 600);
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !finished && !stopped) {
+        controller?.abort();
+        window.clearTimeout(pollTimer);
+        if (sseFailures >= 2) void startPolling();
+        else void connectSse();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    void connectSse();
+
     return () => {
       stopped = true;
-      document.removeEventListener("visibilitychange", wake);
-      window.clearTimeout(timer);
-      if (url.current) URL.revokeObjectURL(url.current);
-      url.current = null;
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearTimeout(pollTimer);
+      if (activeObjectUrl.current) URL.revokeObjectURL(activeObjectUrl.current);
+      activeObjectUrl.current = null;
     };
-  }, [jobId]);
+  }, [jobId, pullFrame]);
 
   async function act(action: Control, input?: UserInput): Promise<boolean> {
     if (action !== "input") setSending(true);
     setError("");
     let ok = false;
     try {
-      const response = await authenticatedFetch("/api/browser-agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: jobId, action, input }) });
+      const response = await authenticatedFetch("/api/browser-agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: jobId, action, input }),
+      });
       ok = response.ok;
     } catch { /* shown below */ }
     if (!ok) setError(ui.failed);
     setSending(false);
     return ok;
+  }
+
+  async function toggleViewport() {
+    const next: ViewportMode = viewport === "mobile" ? "desktop" : "mobile";
+    setViewport(next);
+    setFrameSize(next === "desktop" ? DESKTOP_SCREEN : DEFAULT_SCREEN);
+    const ok = await act("input", { type: "viewport", mode: next });
+    if (!ok) {
+      setViewport(viewport);
+      setFrameSize(viewport === "desktop" ? DESKTOP_SCREEN : DEFAULT_SCREEN);
+    }
   }
 
   async function showStep(index: number, shot: number) {
@@ -150,7 +375,6 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     const y = Math.min(1, Math.max(0, (event.clientY - area.top) / area.height));
     if (session?.control === "user" && !past) void act("input", { type: "tap", x, y });
     else if (picking && session) {
-      // The smallest box under the finger is the most exact match.
       const hit = session.elements
         .filter((item) => x >= item.box.x && x <= item.box.x + item.box.w && y >= item.box.y && y <= item.box.y + item.box.h)
         .sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h)[0];
@@ -160,11 +384,28 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     } else setOpen(true);
   }
 
+  function submitUrl() {
+    const trimmed = urlDraft.trim();
+    if (!trimmed) return;
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    void act("input", { type: "goto", url: normalized }).then((ok) => {
+      if (ok) setEditingUrl(false);
+    });
+  }
+
   const live = !session || !FINISHED.includes(session.status);
   const yours = session?.control === "user" && live;
   const stage = !session || session.status === "starting" ? ui.starting : !session.url ? ui.opening : ui.first;
+  const stageIndex = picture ? 3 : session?.url ? 2 : session && session.status !== "starting" ? 1 : 0;
   const shownPicture = past?.src ?? picture;
-  const secondary = "inline-flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 rounded-xl border border-edge bg-panel px-3 text-xs font-semibold text-ink disabled:opacity-50";
+  const latestStep = session?.steps[session.steps.length - 1] ?? null;
+  const shotSteps = (session?.steps ?? []).map((step, index) => ({ step, index })).filter((entry) => Boolean(entry.step.shot));
+  const isDesktopAspect = frameSize.w > frameSize.h;
+  const frameStyle = isDesktopAspect
+    ? { width: "100%", aspectRatio: `${frameSize.w} / ${frameSize.h}` }
+    : { width: `min(100%, calc(62vh * ${frameSize.w} / ${frameSize.h}))`, aspectRatio: `${frameSize.w} / ${frameSize.h}` };
+
+  const secondary = "inline-flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 rounded-xl border border-edge bg-panel px-2.5 text-xs font-semibold text-ink disabled:opacity-50";
   const primary = "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-sm font-semibold text-black disabled:opacity-50";
 
   return (
@@ -179,9 +420,12 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
                     : step.state === "running" && live ? <Loader2 className="h-3.5 w-3.5 text-cyan motion-safe:animate-spin" aria-label="running" />
                       : <span className="h-3 w-3 rounded-full border border-amber-300" aria-label="waiting" />}
               </span>
-              {step.shot ? (
-                <button type="button" onClick={() => void showStep(index, step.shot!)} aria-label={`${step.label}. ${ui.step}`} aria-pressed={past?.index === index} className={`min-w-0 flex-1 break-words text-left underline decoration-edge decoration-dotted underline-offset-4 ${past?.index === index ? "text-cyan" : "text-ink"}`}>{step.label}</button>
-              ) : <span className="min-w-0 flex-1 break-words text-ink">{step.label}</span>}
+              <span className="min-w-0 flex-1 break-words text-ink">{step.label}</span>
+              {step.shot && (
+                <button type="button" onClick={() => void showStep(index, step.shot!)} aria-label={ui.step} className={`mt-0.5 shrink-0 text-xs ${past?.index === index ? "text-cyan" : "text-ink-muted hover:text-ink"}`}>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -189,23 +433,75 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
 
       <figure className={`mt-3 overflow-hidden rounded-2xl border border-edge bg-panel/60 ${live ? "kvx-live" : ""}`}>
         <figcaption className="flex items-center gap-2 border-b border-edge/70 px-3 py-2 text-[11px] text-ink-muted">
-          <span className="flex shrink-0 gap-1" aria-hidden="true"><i className="h-2 w-2 rounded-full bg-rose-400/70" /><i className="h-2 w-2 rounded-full bg-amber-300/70" /><i className="h-2 w-2 rounded-full bg-emerald-400/70" /></span>
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-void/60 px-2.5 py-1">
-            {session?.url ? <><Lock className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{host(session.url)}</span></> : <><Globe className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{ui.view}</span></>}
+          <span className="flex shrink-0 gap-1" aria-hidden="true">
+            <i className="h-2 w-2 rounded-full bg-rose-400/70" />
+            <i className="h-2 w-2 rounded-full bg-amber-300/70" />
+            <i className="h-2 w-2 rounded-full bg-emerald-400/70" />
           </span>
+          {yours && editingUrl ? (
+            <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); submitUrl(); }}>
+              <input
+                type="url"
+                value={urlDraft}
+                onChange={(e) => setUrlDraft(e.target.value)}
+                onBlur={() => setEditingUrl(false)}
+                autoFocus
+                placeholder={ui.goUrl}
+                className="min-w-0 flex-1 rounded-full border border-cyan/50 bg-void px-2.5 py-0.5 text-[11px] text-ink outline-none"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              disabled={!yours}
+              onClick={() => { if (yours) { setUrlDraft(session?.url ?? "https://"); setEditingUrl(true); } }}
+              className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-void/60 px-2.5 py-1 text-left ${yours ? "cursor-text hover:ring-1 hover:ring-cyan/40" : "cursor-default"}`}
+              title={yours ? ui.goUrl : session?.url ?? ui.view}
+            >
+              {session?.url ? <><Lock className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{host(session.url)}</span></> : <><Globe className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{ui.view}</span></>}
+            </button>
+          )}
+          {live && session && (
+            <button
+              type="button"
+              onClick={() => void toggleViewport()}
+              aria-label={viewport === "mobile" ? ui.desktop : ui.mobile}
+              title={viewport === "mobile" ? ui.desktop : ui.mobile}
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-edge/60 bg-void/50 text-ink-muted hover:text-ink"
+            >
+              {viewport === "mobile" ? <Monitor className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
+            </button>
+          )}
+          {live && <span className="hidden shrink-0 font-mono text-[10px] text-ink-muted sm:inline">{formatElapsed(elapsedMs)}</span>}
           {past ? <button type="button" onClick={closePast} className="shrink-0 font-semibold text-cyan">{ui.now}</button>
-            : live ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300"><i className="h-1.5 w-1.5 rounded-full bg-rose-400 motion-safe:animate-pulse" />{ui.live}</span>
-              : <span className="shrink-0">{ui.last}</span>}
+            : live ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                <i className="h-1.5 w-1.5 rounded-full bg-rose-400 motion-safe:animate-pulse" />
+                {streamMode === "sse" ? ui.live : ui.poll}
+              </span>
+            ) : <span className="shrink-0">{ui.last}</span>}
           {shownPicture && <button type="button" onClick={() => setOpen(true)} aria-label={ui.view} className="shrink-0"><Maximize2 className="h-3.5 w-3.5" /></button>}
         </figcaption>
 
-        <div className="relative mx-auto" style={{ width: `min(100%, calc(62vh * ${SCREEN.w} / ${SCREEN.h}))`, aspectRatio: `${SCREEN.w} / ${SCREEN.h}` }}>
+        <div className="relative mx-auto bg-void/40 transition-all duration-200" style={frameStyle}>
           {shownPicture ? (
             <div className={`absolute inset-0 ${yours || picking ? "cursor-crosshair" : "cursor-pointer"}`} onClick={tapScreen} data-browser-screen>
+              {/* No key on img: prevents blank flash/remount flicker between live frames */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img key={shownPicture} src={shownPicture} alt={host(session?.url ?? null)} className="kvx-frame h-full w-full object-cover object-top" />
+              <img
+                src={shownPicture}
+                alt={host(session?.url ?? null)}
+                onLoad={(event) => {
+                  if (past) return;
+                  const img = event.currentTarget;
+                  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    setFrameSize({ w: img.naturalWidth, h: img.naturalHeight });
+                  }
+                }}
+                className="kvx-frame-smooth h-full w-full object-contain object-top"
+              />
               {!past && live && session?.cursor && (
-                <span key={session.cursor.at} style={{ left: `${session.cursor.x * 100}%`, top: `${session.cursor.y * 100}%` }} className="pointer-events-none absolute transition-all duration-500">
+                <span key={session.cursor.at} style={{ left: `${session.cursor.x * 100}%`, top: `${session.cursor.y * 100}%` }} className="pointer-events-none absolute transition-all duration-300">
                   <span className="kvx-ripple" />
                   <MousePointerClick className="h-5 w-5 text-white drop-shadow-[0_0_4px_rgba(0,0,0,0.9)]" aria-hidden="true" />
                 </span>
@@ -223,14 +519,46 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
               <span className="grid grid-cols-2 gap-3"><span className="kvx-skeleton h-20 rounded-xl" /><span className="kvx-skeleton h-20 rounded-xl" /></span>
               {live && <span className="kvx-scan" />}
               {live && (
-                <span className="absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
+                <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4" role="status">
                   <span className="kvx-live flex h-14 w-14 items-center justify-center rounded-full bg-void/90"><Globe className="h-6 w-6 text-cyan motion-safe:animate-pulse" aria-hidden="true" /></span>
                   <span className="rounded-full bg-void/90 px-3 py-1.5 text-xs font-semibold text-ink">{stage}</span>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {[ui.stageQueue, ui.stageBoot, ui.stageOpen, ui.stageLive].map((label, idx) => (
+                      <span key={label} className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${idx < stageIndex ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300" : idx === stageIndex ? "border-cyan/60 bg-cyan/15 text-cyan" : "border-edge/60 bg-void/70 text-ink-muted"}`}>
+                        {label}
+                      </span>
+                    ))}
+                  </div>
                 </span>
               )}
             </div>
           )}
         </div>
+
+        {/* Live narration strip */}
+        {live && latestStep && session && session.pendingKind !== "plan" && (
+          <div className="flex items-center gap-2 border-t border-edge/60 bg-void/40 px-3 py-1.5 text-[11px] text-ink-muted">
+            <Loader2 className="h-3 w-3 shrink-0 text-cyan motion-safe:animate-spin" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{latestStep.label}</span>
+            <span className="shrink-0 font-mono text-[10px] sm:hidden">{formatElapsed(elapsedMs)}</span>
+          </div>
+        )}
+
+        {/* Horizontal step thumbnail timeline strip */}
+        {shotSteps.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto border-t border-edge/60 bg-void/30 px-2.5 py-2" aria-label={ui.timeline}>
+            {shotSteps.map(({ step, index }) => (
+              <StepThumb
+                key={`${index}-${step.shot}`}
+                jobId={jobId}
+                shot={step.shot!}
+                label={step.label}
+                active={past?.index === index}
+                onClick={() => void showStep(index, step.shot!)}
+              />
+            ))}
+          </div>
+        )}
 
         {live && session && session.pendingKind !== "plan" && (
           <div className="space-y-2 border-t border-edge/70 p-2">
@@ -238,8 +566,26 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
               <>
                 <p className="px-1 text-xs text-amber-300">{ui.yours}</p>
                 <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (draft) void act("input", { type: "text", text: draft }).then((ok) => ok && setDraft("")); }}>
-                  {/* Masked, because this is how passwords are typed during a sign-in. */}
-                  <input type="password" autoComplete="off" value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} placeholder={ui.typeHere} aria-label={ui.typeHere} className="min-h-10 min-w-0 flex-1 rounded-xl border border-edge bg-void px-3 text-sm text-ink" />
+                  <div className="relative flex min-w-0 flex-1 items-center">
+                    <input
+                      type={maskInput ? "password" : "text"}
+                      autoComplete="off"
+                      value={draft}
+                      maxLength={500}
+                      onChange={(event) => setDraft(event.target.value)}
+                      placeholder={ui.typeHere}
+                      aria-label={ui.typeHere}
+                      className="min-h-10 min-w-0 flex-1 rounded-xl border border-edge bg-void pl-3 pr-9 text-sm text-ink"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMaskInput((v) => !v)}
+                      aria-label={maskInput ? ui.showText : ui.hideText}
+                      className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:text-ink"
+                    >
+                      {maskInput ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
                   <button type="submit" className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan text-black" aria-label={ui.send}><Send className="h-4 w-4" /></button>
                 </form>
                 <div className="flex gap-1.5">
@@ -306,7 +652,6 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       )}
       {error && <p className="mt-1 text-xs text-rose-300" role="alert">{error}</p>}
 
-      {/* When the reply itself already gave the result, it is not repeated here. */}
       {session && !answered && session.answer && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink" data-browser-answer="true">{session.answer}</p>}
 
       {open && shownPicture && (

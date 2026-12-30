@@ -14,6 +14,17 @@ export interface PageElement {
   secret: boolean;
   /** Where it is on the picture, as fractions of its width and height. */
   box?: { x: number; y: number; w: number; h: number };
+  /** Visible option labels for <select> controls (capped). */
+  options?: string[];
+}
+
+export interface PageMeta {
+  scrollPct?: number;
+  scrollY?: number;
+  scrollHeight?: number;
+  hasModal?: boolean;
+  headings?: string[];
+  tabCount?: number;
 }
 
 /** A tool the page itself offers to agents (WebMCP). */
@@ -80,7 +91,8 @@ export type UserInput =
   | { type: "key"; key: "Enter" | "Backspace" | "Tab" }
   | { type: "scroll"; direction: "up" | "down" }
   | { type: "back" }
-  | { type: "goto"; url: string };
+  | { type: "goto"; url: string }
+  | { type: "viewport"; mode: "mobile" | "desktop" };
 
 /** What the user may send to the browser while in control, or null. */
 export function parseUserInput(raw: unknown): UserInput | null {
@@ -93,8 +105,28 @@ export function parseUserInput(raw: unknown): UserInput | null {
     case "scroll": return { type: "scroll", direction: data.direction === "up" ? "up" : "down" };
     case "back": return { type: "back" };
     case "goto": return isPublicWebUrl(data.url) ? { type: "goto", url: data.url } : null;
+    case "viewport": return data.mode === "mobile" || data.mode === "desktop" ? { type: "viewport", mode: data.mode } : null;
     default: return null;
   }
+}
+
+/** Structural loop detector: checks whether the agent repeated the same action signature on the same page. */
+export function detectStuckLoop(history: readonly string[], currentUrl: string | null): { stuck: boolean; repeats: number } {
+  const recent = history.slice(-6).filter((entry) => entry && !entry.startsWith("The page tool") && !entry.startsWith("Your last reply"));
+  if (recent.length < 2) return { stuck: false, repeats: 0 };
+  const last = recent[recent.length - 1];
+  const sameAction = recent.filter((entry) => entry === last).length;
+  if (sameAction >= 2) return { stuck: true, repeats: sameAction };
+  // Also catch ping-pong between two identical actions (A, B, A, B).
+  if (recent.length >= 4 && recent[recent.length - 1] === recent[recent.length - 3] && recent[recent.length - 2] === recent[recent.length - 4]) {
+    return { stuck: true, repeats: 2 };
+  }
+  // Same URL repeated right after goto/click/scroll errors.
+  const hostPrefix = currentUrl ? `[${currentUrl.slice(0, 80)}]` : "";
+  if (hostPrefix && recent.filter((entry) => entry.startsWith(hostPrefix)).length >= 5) {
+    return { stuck: true, repeats: 3 };
+  }
+  return { stuck: false, repeats: 0 };
 }
 
 /** refuse: never done. ask: only after the user taps Approve. */

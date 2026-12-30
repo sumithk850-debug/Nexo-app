@@ -481,7 +481,7 @@ function readPage() {
   const elements = [];
   document.querySelectorAll("[data-kvx]").forEach((node) => node.removeAttribute("data-kvx"));
   for (const node of nodes) {
-    if (elements.length >= 80) break;
+    if (elements.length >= 100) break;
     const box = node.getBoundingClientRect();
     if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > innerHeight) continue;
     const tag = node.tagName.toLowerCase();
@@ -497,10 +497,25 @@ function readPage() {
     node.setAttribute("data-kvx", String(i));
     const share = (value, whole) => Math.round(Math.min(1, Math.max(0, value / whole)) * 1000) / 1000;
     const place = { x: share(box.left, innerWidth), y: share(box.top, innerHeight), w: share(box.width, innerWidth), h: share(box.height, innerHeight) };
-    elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)), box: place });
+    const options = tag === "select"
+      ? Array.from(node.options || []).slice(0, 8).map((o) => String(o.text || o.value || "").replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean)
+      : undefined;
+    elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)), box: place, ...(options && options.length ? { options } : {}) });
   }
   const tools = Array.from((window.__kvxTools || new Map()).values()).slice(0, 20).map((tool) => ({ name: String(tool.name), description: String(tool.description || "").slice(0, 300), schema: JSON.stringify(tool.inputSchema || {}).slice(0, 800) }));
-  return { title: document.title, text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 4000), elements, tools };
+  const scrollHeight = Math.max(innerHeight, (document.documentElement && document.documentElement.scrollHeight) || 0, (document.body && document.body.scrollHeight) || 0);
+  const scrollY = Math.max(0, window.scrollY || 0);
+  const maxScroll = Math.max(1, scrollHeight - innerHeight);
+  const scrollPct = scrollHeight <= innerHeight + 20 ? 100 : Math.min(100, Math.round((scrollY / maxScroll) * 100));
+  const hasModal = Boolean(document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]'));
+  const headings = Array.from(document.querySelectorAll("h1, h2, h3")).map((h) => (h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 80)).filter(Boolean).slice(0, 6);
+  return {
+    title: document.title,
+    text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 4500),
+    elements,
+    tools,
+    meta: { scrollPct, scrollY: Math.round(scrollY), scrollHeight: Math.round(scrollHeight), hasModal, headings },
+  };
 }
 
 // Collects the tools a page offers to agents (WebMCP).
@@ -541,7 +556,15 @@ async function browse() {
   const browser = await playwright.chromium.launch({ executablePath: executable, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   let timer = null;
   try {
-    const context = await browser.newContext({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
+    const VIEWPORTS = {
+      mobile: { width: 412, height: 800, quality: 52 },
+      desktop: { width: 1280, height: 800, quality: 45 },
+    };
+    let viewportMode = "mobile";
+    let userControlling = false;
+    let cdpSession = null;
+    let cdpActive = false;
+    const context = await browser.newContext({ viewport: { width: VIEWPORTS.mobile.width, height: VIEWPORTS.mobile.height }, isMobile: true, hasTouch: true });
     await context.route("**/*", async (route) => {
       let url;
       try { url = new URL(route.request().url()); } catch (error) { return route.abort(); }
@@ -550,31 +573,139 @@ async function browse() {
     });
     await context.addInitScript(collectPageTools);
     let page = await context.newPage();
-    context.on("page", (opened) => { page = opened; });
-    const picture = () => page.screenshot({ type: "jpeg", quality: 45, timeout: 5000 }).then((bytes) => (bytes.length <= SHOT_MAX_BYTES ? bytes.toString("base64") : null)).catch(() => null);
+
+    const picture = () => {
+      const cfg = VIEWPORTS[viewportMode] || VIEWPORTS.mobile;
+      return page.screenshot({ type: "jpeg", quality: cfg.quality, timeout: 5000 })
+        .then((bytes) => (bytes.length <= SHOT_MAX_BYTES ? bytes.toString("base64") : null))
+        .catch(() => null);
+    };
+
+    // Single-flight latest-frame buffer: always sends the freshest frame and drops stale intermediate ones.
     let sendingFrame = false;
+    let pendingFrame = null;
     let lastFrame = "";
-    timer = setInterval(async () => {
-      if (sendingFrame) return;
+    let lastSentAt = 0;
+
+    async function flushFrame() {
+      if (sendingFrame || !pendingFrame) return;
+      const minGap = userControlling ? 180 : 350;
+      const wait = minGap - (Date.now() - lastSentAt);
+      if (wait > 0) return;
+      const frame = pendingFrame;
+      pendingFrame = null;
+      if (!frame || frame === lastFrame || frame.length > Math.floor((SHOT_MAX_BYTES * 4) / 3) + 8) return;
       sendingFrame = true;
+      lastSentAt = Date.now();
       try {
-        const frame = await picture();
-        // A page that has not changed is not sent again.
-        if (frame && frame !== lastFrame) { await report({ type: "frame", frame, url: page.url() }); lastFrame = frame; }
-      } catch (error) { /* the next one */ }
+        const reply = await report({ type: "frame", frame, url: page.url() });
+        lastFrame = frame;
+        if (reply && reply.action === "user" && Array.isArray(reply.inputs)) {
+          for (const input of reply.inputs) {
+            if (input && input.type === "viewport") await applyViewport(input.mode);
+          }
+        }
+      } catch (error) { /* retry on next paint */ }
       sendingFrame = false;
-    }, BROWSE_FRAME_MS);
+      if (pendingFrame) void flushFrame();
+    }
+
+    function queueFrame(base64) {
+      if (!base64 || base64 === lastFrame) return;
+      pendingFrame = base64;
+      void flushFrame();
+    }
+
+    async function stopScreencast() {
+      cdpActive = false;
+      const old = cdpSession;
+      cdpSession = null;
+      if (old) {
+        try { await old.send("Page.stopScreencast"); } catch (error) { /* ignore */ }
+        try { await old.detach(); } catch (error) { /* ignore */ }
+      }
+    }
+
+    async function startScreencast() {
+      await stopScreencast();
+      try {
+        const cfg = VIEWPORTS[viewportMode] || VIEWPORTS.mobile;
+        const session = await context.newCDPSession(page);
+        cdpSession = session;
+        session.on("Page.screencastFrame", (event) => {
+          // Acknowledge immediately so Chromium keeps emitting frames smoothly.
+          void session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => undefined);
+          if (event && typeof event.data === "string") queueFrame(event.data);
+        });
+        await session.send("Page.startScreencast", {
+          format: "jpeg",
+          quality: cfg.quality,
+          maxWidth: cfg.width,
+          maxHeight: cfg.height,
+          everyNthFrame: 1,
+        });
+        cdpActive = true;
+      } catch (error) {
+        cdpActive = false;
+      }
+    }
+
+    async function applyViewport(mode) {
+      const nextMode = mode === "desktop" ? "desktop" : "mobile";
+      if (nextMode === viewportMode) return;
+      viewportMode = nextMode;
+      const cfg = VIEWPORTS[viewportMode];
+      await page.setViewportSize({ width: cfg.width, height: cfg.height }).catch(() => undefined);
+      await startScreencast();
+      const snap = await picture();
+      if (snap) queueFrame(snap);
+    }
+
+    context.on("page", (opened) => {
+      page = opened;
+      void startScreencast();
+    });
+
+    await startScreencast();
+    // Lightweight heartbeat/fallback: flushes any buffered CDP frame or falls back to screenshot() when CDP is unavailable.
+    timer = setInterval(async () => {
+      if (pendingFrame) { void flushFrame(); return; }
+      if (cdpActive) return;
+      const frame = await picture();
+      if (frame) queueFrame(frame);
+    }, 350);
 
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    async function smartWait(actionName, pressedEnter) {
+      if (actionName === "goto" || actionName === "back") {
+        await Promise.race([
+          page.waitForLoadState("networkidle").catch(() => undefined),
+          pause(1500),
+        ]);
+        await pause(220);
+      } else if (actionName === "click" || (actionName === "type" && pressedEnter)) {
+        await Promise.race([
+          page.waitForLoadState("domcontentloaded").catch(() => undefined),
+          pause(900),
+        ]);
+        await pause(280);
+      } else if (actionName === "scroll" || actionName === "type" || actionName === "wait") {
+        await pause(260);
+      } else {
+        await pause(300);
+      }
+    }
     // What the user did while in control. It is never logged: it can be a password.
     async function userInput(input) {
-      const size = page.viewportSize() || { width: 412, height: 800 };
+      const cfg = VIEWPORTS[viewportMode] || VIEWPORTS.mobile;
+      const size = page.viewportSize() || { width: cfg.width, height: cfg.height };
       if (input.type === "tap") await page.mouse.click(input.x * size.width, input.y * size.height);
-      else if (input.type === "text") await page.keyboard.type(input.text, { delay: 20 });
+      else if (input.type === "text") await page.keyboard.type(input.text, { delay: 12 });
       else if (input.type === "key") await page.keyboard.press(input.key);
       else if (input.type === "scroll") await page.mouse.wheel(0, input.direction === "up" ? -600 : 600);
       else if (input.type === "back") await page.goBack({ timeout: 15000 });
       else if (input.type === "goto") await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      else if (input.type === "viewport") await applyViewport(input.mode);
     }
 
     let command = await report({ type: "start" });
@@ -589,6 +720,7 @@ async function browse() {
       const turnStarted = Date.now();
       const holding = command.action === "hold";
       const byUser = command.action === "user" || command.control === "user";
+      userControlling = byUser;
       const target = () => page.locator('[data-kvx="' + Number(command.index) + '"]').first();
       if (!holding && command.action !== "user") log("browser: " + command.action + "\n");
       try {
@@ -612,11 +744,16 @@ async function browse() {
       } catch (error) {
         problem = command.action === "user" ? "" : String(error && error.message ? error.message : error).split("\n")[0].slice(0, 200);
       }
-      await pause(byUser ? 500 : holding ? 1500 : 1200);
+      if (byUser) await pause(200);
+      else if (holding) await pause(900);
+      else await smartWait(command.action, command.enter === true);
       if (holding || command.action === "user") held += Date.now() - turnStarted;
       try {
         // While only waiting, the page is not read again, so the numbers of a held action stay valid.
-        const seen = holding && !byUser ? { title: "", text: "", elements: [], held: true } : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [] }));
+        const seen = holding && !byUser
+          ? { title: "", text: "", elements: [], meta: {}, held: true }
+          : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [], meta: {} }));
+        if (seen.meta && typeof seen.meta === "object") seen.meta.tabCount = context.pages().length;
         command = await report(Object.assign({ type: "observe", url: page.url(), error: problem, toolResult, frame: await picture() }, seen));
         failures = 0;
       } catch (error) {
@@ -630,6 +767,7 @@ async function browse() {
     return cancelledByServer || (command && command.failed) ? 1 : 0;
   } finally {
     if (timer) clearInterval(timer);
+    await stopScreencast().catch(() => undefined);
     await browser.close().catch(() => undefined);
   }
 }

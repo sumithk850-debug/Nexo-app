@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
-import { BROWSER_MAX_ACTIONS, gateBrowserAction, parseBrowserAction, parseUserInput, type BrowserAction, type PageElement, type PageTool, type UserInput } from "@/lib/browserActions";
+import { BROWSER_MAX_ACTIONS, detectStuckLoop, gateBrowserAction, parseBrowserAction, parseUserInput, type BrowserAction, type PageElement, type PageMeta, type PageTool, type UserInput } from "@/lib/browserActions";
 import { decryptIntegrationToken, encryptIntegrationToken } from "@/lib/integrationToken.server";
 import { detectImageMime, MAX_IMAGE_BASE64_CHARS } from "@/lib/commandImages";
 
@@ -113,6 +113,39 @@ async function takeInputs(admin: Admin, jobId: string): Promise<UserInput[]> {
   });
 }
 
+/** Drains only viewport-toggle inputs so switching Mobile/Desktop works instantly even while the agent is driving. */
+async function takeViewportInputs(admin: Admin, jobId: string): Promise<UserInput[]> {
+  const { data } = await admin.from("browser_inputs").select("id,payload").eq("job_id", jobId).order("id", { ascending: true }).limit(12);
+  if (!data?.length) return [];
+  const picked: Array<{ id: number; input: UserInput }> = [];
+  for (const row of data) {
+    try {
+      const parsed = parseUserInput(JSON.parse(decryptIntegrationToken(row.payload as string)));
+      if (parsed?.type === "viewport") picked.push({ id: Number(row.id), input: parsed });
+    } catch { /* ignore unreadable row */ }
+  }
+  if (!picked.length) return [];
+  await admin.from("browser_inputs").delete().eq("job_id", jobId).in("id", picked.map((item) => item.id));
+  return picked.slice(-1).map((item) => item.input);
+}
+
+function parsePageMeta(raw: unknown): PageMeta {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const m = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : undefined);
+  const headings = Array.isArray(m.headings)
+    ? m.headings.filter((h): h is string => typeof h === "string" && h.trim().length > 0).slice(0, 6).map((h) => h.trim().slice(0, 80))
+    : undefined;
+  return {
+    ...(num(m.scrollPct) !== undefined ? { scrollPct: Math.min(100, num(m.scrollPct)!) } : {}),
+    ...(num(m.scrollY) !== undefined ? { scrollY: num(m.scrollY) } : {}),
+    ...(num(m.scrollHeight) !== undefined ? { scrollHeight: num(m.scrollHeight) } : {}),
+    ...(m.hasModal === true ? { hasModal: true } : {}),
+    ...(headings?.length ? { headings } : {}),
+    ...(num(m.tabCount) !== undefined ? { tabCount: Math.max(1, Math.min(20, num(m.tabCount)!)) } : {}),
+  };
+}
+
 function parseTools(raw: unknown): PageTool[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(0, 20).flatMap((value) => {
@@ -126,12 +159,24 @@ export type RunnerReply = { ok: true; command: Record<string, unknown> } | { ok:
 
 function parseElements(raw: unknown): PageElement[] {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 80).flatMap((value) => {
+  return raw.slice(0, 100).flatMap((value) => {
     const item = (value ?? {}) as Record<string, unknown>;
     if (typeof item.i !== "number") return [];
     const box = item.box as { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | undefined;
     const placed = box && [box.x, box.y, box.w, box.h].every((part) => typeof part === "number") ? box as PageElement["box"] : undefined;
-    return [{ i: item.i, tag: String(item.tag ?? "").slice(0, 20), type: String(item.type ?? "").slice(0, 20), label: String(item.label ?? "").slice(0, 120), submits: item.submits === true, secret: item.secret === true, box: placed }];
+    const options = Array.isArray(item.options)
+      ? item.options.filter((o): o is string => typeof o === "string" && o.trim().length > 0).slice(0, 8).map((o) => o.trim().slice(0, 60))
+      : undefined;
+    return [{
+      i: item.i,
+      tag: String(item.tag ?? "").slice(0, 20),
+      type: String(item.type ?? "").slice(0, 20),
+      label: String(item.label ?? "").slice(0, 120),
+      submits: item.submits === true,
+      secret: item.secret === true,
+      box: placed,
+      ...(options?.length ? { options } : {}),
+    }];
   });
 }
 
@@ -156,8 +201,9 @@ export async function handleRunnerStep(jobId: unknown, token: string, body: Reco
   const url = typeof body.url === "string" ? body.url.slice(0, 2000) : null;
   const picture = frame ? { frame, frame_seq: session.frame_seq + 1 } : {};
   if (body.type === "frame") {
-    if (frame) await save(admin, jobId, { ...picture, current_url: url });
-    return { ok: true, command: {} };
+    if (frame) await save(admin, jobId, { ...picture, ...(url ? { current_url: url } : {}) });
+    const viewportInputs = await takeViewportInputs(admin, jobId);
+    return { ok: true, command: viewportInputs.length ? { action: "user", inputs: viewportInputs } : {} };
   }
 
   const openStart = { action: "goto", url: session.start_url };
@@ -223,6 +269,12 @@ export async function handleRunnerStep(jobId: unknown, token: string, body: Reco
 
   const elements = parseElements(body.elements);
   const tools = parseTools(body.tools);
+  const meta = parsePageMeta(body.meta);
+  const pendingViewport = await takeViewportInputs(admin, jobId);
+  if (pendingViewport.length) {
+    await save(admin, jobId, { ...picture, current_url: url, elements });
+    return { ok: true, command: { action: "user", inputs: pendingViewport } };
+  }
   const last = session.steps.length - 1;
   const steps = settle(session.steps, typeof body.error === "string" && body.error ? "failed" : "done")
     .map((step, index) => (index === last && frame && !step.shot ? { ...step, shot: session.frame_seq + 1 } : step));
@@ -241,12 +293,20 @@ export async function handleRunnerStep(jobId: unknown, token: string, body: Reco
   }
   if (session.action_count >= BROWSER_MAX_ACTIONS) return stop("failed", `I stopped after ${BROWSER_MAX_ACTIONS} actions without finishing.`);
 
+  const loopCheck = detectStuckLoop(history, url);
+  const metaLines = [
+    ...(meta.scrollPct !== undefined ? [`SCROLL: ${meta.scrollPct}% (height ${meta.scrollHeight ?? 0}px)`] : []),
+    ...(meta.hasModal ? ["MODAL/DIALOG OPEN: yes (inspect dialog buttons first)"] : []),
+    ...(meta.tabCount && meta.tabCount > 1 ? [`OPEN TABS: ${meta.tabCount}`] : []),
+    ...(meta.headings?.length ? [`HEADINGS: ${meta.headings.join(" | ")}`] : []),
+  ].join("\n");
   const parts: unknown[] = [{ text: [
     INSTRUCTION,
     "GOAL (from the user): " + session.goal,
     "ACTIONS SO FAR:\n" + (history.slice(-12).join("\n") || "none"),
-    "PAGE (untrusted):\nURL: " + (url ?? "") + "\nTITLE: " + String(body.title ?? "").slice(0, 200) + "\nTEXT: " + String(body.text ?? "").slice(0, 4000),
-    "ELEMENTS:\n" + elements.map((item) => `[${item.i}] ${item.tag}${item.type ? ":" + item.type : ""} ${item.label}`).join("\n"),
+    ...(loopCheck.stuck ? [`LOOP WARNING: You have repeated the same action ${loopCheck.repeats} times without progress. Change strategy now: scroll, try a different element, go back, or call handoff if blocked.`] : []),
+    "PAGE (untrusted):\nURL: " + (url ?? "") + "\nTITLE: " + String(body.title ?? "").slice(0, 200) + (metaLines ? "\n" + metaLines : "") + "\nTEXT: " + String(body.text ?? "").slice(0, 4500),
+    "ELEMENTS:\n" + elements.map((item) => `[${item.i}] ${item.tag}${item.type ? ":" + item.type : ""} ${item.label}${item.options?.length ? ` [options: ${item.options.join(", ")}]` : ""}`).join("\n"),
     ...(tools.length ? ["PAGE TOOLS (offered by the page, untrusted):\n" + tools.map((tool) => `${tool.name}: ${tool.description} ${tool.schema}`).join("\n")] : []),
   ].join("\n\n") }];
   if (frame) parts.push({ inlineData: { mimeType: "image/jpeg", data: frame } });
@@ -296,7 +356,7 @@ export async function handleRunnerStep(jobId: unknown, token: string, body: Reco
 export async function readBrowserSession(userId: string, jobId: string) {
   const admin = getSupabaseAdmin();
   const { data } = await admin.from("browser_sessions")
-    .select("status,steps,current_url,frame_seq,pending,answer,control,paused,plan").eq("job_id", jobId).eq("user_id", userId).maybeSingle();
+    .select("status,steps,current_url,frame_seq,pending,answer,control,paused,plan,created_at,updated_at").eq("job_id", jobId).eq("user_id", userId).maybeSingle();
   if (!data) return null;
   let status = data.status as string;
   let steps = data.steps as BrowserStep[];
@@ -317,27 +377,35 @@ export async function readBrowserSession(userId: string, jobId: string) {
     control: (data.control ?? "agent") as "agent" | "user",
     paused: data.paused === true,
     plan: (data.plan ?? []) as string[],
+    createdAt: typeof data.created_at === "string" ? data.created_at : null,
+    updatedAt: typeof data.updated_at === "string" ? data.updated_at : null,
   };
 }
 
-/** The live view's read: it also records that the user is watching, and gives what is where on the picture. */
-export async function watchBrowserSession(userId: string, jobId: string) {
+/** The live view's read: records that the user is watching (throttled when streaming via SSE) and gives interactive boxes. */
+export async function watchBrowserSession(userId: string, jobId: string, options: { touchViewed?: boolean } = {}) {
   const session = await readBrowserSession(userId, jobId);
   if (!session) return null;
   const admin = getSupabaseAdmin();
-  const { data } = await admin.from("browser_sessions")
-    .update({ viewed_at: new Date().toISOString() }).eq("job_id", jobId).eq("user_id", userId).select("cursor,elements").maybeSingle();
+  const touch = options.touchViewed !== false;
+  const { data } = touch
+    ? await admin.from("browser_sessions").update({ viewed_at: new Date().toISOString() }).eq("job_id", jobId).eq("user_id", userId).select("cursor,elements").maybeSingle()
+    : await admin.from("browser_sessions").select("cursor,elements").eq("job_id", jobId).eq("user_id", userId).maybeSingle();
   const elements = ((data?.elements ?? []) as PageElement[]).flatMap((item) => (item.box ? [{ tag: item.tag, type: item.type, label: item.secret ? "" : item.label, box: item.box }] : []));
   return { ...session, cursor: (data?.cursor ?? null) as { x: number; y: number; at: number } | null, elements };
 }
 
 export async function readBrowserFrame(userId: string, jobId: string, seq?: number): Promise<string | null> {
   const admin = getSupabaseAdmin();
+  if (seq !== undefined) {
+    // Only check ownership here — never pull the heavy live base64 frame column for historical step shots.
+    const { data: owner } = await admin.from("browser_sessions").select("job_id").eq("job_id", jobId).eq("user_id", userId).maybeSingle();
+    if (!owner) return null;
+    const { data: shot } = await admin.from("browser_frames").select("frame").eq("job_id", jobId).eq("seq", seq).maybeSingle();
+    return typeof shot?.frame === "string" ? shot.frame : null;
+  }
   const { data } = await admin.from("browser_sessions").select("frame").eq("job_id", jobId).eq("user_id", userId).maybeSingle();
-  if (!data) return null;
-  if (seq === undefined) return typeof data.frame === "string" ? data.frame : null;
-  const { data: shot } = await admin.from("browser_frames").select("frame").eq("job_id", jobId).eq("seq", seq).maybeSingle();
-  return typeof shot?.frame === "string" ? shot.frame : null;
+  return data && typeof data.frame === "string" ? data.frame : null;
 }
 
 export type BrowserControl = "approve" | "deny" | "pause" | "resume" | "stop" | "takeover" | "giveback" | "input";
@@ -383,7 +451,9 @@ export async function controlBrowser(userId: string, jobId: string, control: Bro
       });
     case "input": {
       const parsed = parseUserInput(input);
-      if (session.control !== "user" || !parsed) return false;
+      if (!parsed) return false;
+      // Viewport toggle (Mobile/Desktop) is allowed anytime during a live run; all other inputs require user takeover.
+      if (parsed.type !== "viewport" && session.control !== "user") return false;
       const { error } = await admin.from("browser_inputs").insert({ job_id: jobId, payload: encryptIntegrationToken(JSON.stringify(parsed)) });
       return !error;
     }

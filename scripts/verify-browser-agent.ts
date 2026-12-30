@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { gateBrowserAction, isPublicWebUrl, parseBrowserAction, parseUserInput, type PageElement } from "../lib/browserActions";
+import { detectStuckLoop, gateBrowserAction, isPublicWebUrl, parseBrowserAction, parseUserInput, type PageElement } from "../lib/browserActions";
 
 const elements: PageElement[] = [
   { i: 0, tag: "input", type: "text", label: "Name", submits: false, secret: false },
@@ -26,4 +26,10 @@ assert.deepStrictEqual(parseUserInput({ type: "tap", x: 0.5, y: 1 }), { type: "t
 for (const input of [{ type: "tap", x: 2, y: 0 }, { type: "text", text: "a".repeat(501) }, { type: "key", key: "F12" }, { type: "goto", url: "http://127.0.0.1" }, { type: "evaluate" }]) {
   assert.strictEqual(parseUserInput(input), null, input.type);
 }
-console.log("Browser agent checks passed: approvals, refused fields, action parsing, private addresses.");
+assert.deepStrictEqual(parseUserInput({ type: "viewport", mode: "desktop" }), { type: "viewport", mode: "desktop" });
+assert.deepStrictEqual(parseUserInput({ type: "viewport", mode: "mobile" }), { type: "viewport", mode: "mobile" });
+assert.strictEqual(parseUserInput({ type: "viewport", mode: "tablet" }), null);
+assert.strictEqual(detectStuckLoop(["Click Go", "Click Go"], "https://example.com").stuck, true);
+assert.strictEqual(detectStuckLoop(["Scroll down", "Scroll up", "Scroll down", "Scroll up"], "https://example.com").stuck, true);
+assert.strictEqual(detectStuckLoop(["Open home", "Click search", "Type phone"], "https://example.com").stuck, false);
+console.log("Browser agent checks passed: approvals, refused fields, action parsing, private addresses, viewport toggle, stuck-loop detection.");
