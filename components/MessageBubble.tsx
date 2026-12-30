@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ComponentProps, useCallback, createContext, useContext, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkKyvorixCallouts } from "@/lib/responseCallouts";
 import type { ChatMessage } from "@/lib/types";
 import { getPublicModel } from "@/lib/models";
 import { Signal } from "./Signal";
@@ -208,6 +209,42 @@ function CodeBlock({
 }
 
 const markdownComponents = {
+  h1({ children }: { children?: React.ReactNode }) {
+    return <h1 className="mb-3 mt-5 border-b border-edge/70 pb-2 text-xl font-bold tracking-tight text-ink first:mt-0">{children}</h1>;
+  },
+  h2({ children }: { children?: React.ReactNode }) {
+    return <h2 className="mb-2 mt-4 text-lg font-bold tracking-tight text-ink">{children}</h2>;
+  },
+  h3({ children }: { children?: React.ReactNode }) {
+    return <h3 className="mb-2 mt-3 text-base font-semibold text-ink">{children}</h3>;
+  },
+  blockquote({ children }: { children?: React.ReactNode }) {
+    return <blockquote className="my-3 rounded-r-xl border-l-[3px] border-cyan/70 bg-panel/70 px-3.5 py-3 text-ink-muted shadow-sm [&>p:last-child]:mb-0">{children}</blockquote>;
+  },
+  strong({ children }: { children?: React.ReactNode }) {
+    return <strong className="font-semibold text-ink">{children}</strong>;
+  },
+  em({ children }: { children?: React.ReactNode }) {
+    return <em className="text-ink-muted">{children}</em>;
+  },
+  ul({ children }: { children?: React.ReactNode }) {
+    return <ul className="my-2 list-disc space-y-1 pl-5 marker:text-cyan">{children}</ul>;
+  },
+  ol({ children }: { children?: React.ReactNode }) {
+    return <ol className="my-2 list-decimal space-y-1 pl-5 marker:font-semibold marker:text-cyan">{children}</ol>;
+  },
+  li({ children }: { children?: React.ReactNode }) {
+    return <li className="pl-0.5 leading-relaxed">{children}</li>;
+  },
+  a({ href, children }: ComponentProps<"a">) {
+    const safeHref = typeof href === "string" && !/^(?:javascript|data|vbscript):/i.test(href.trim()) ? href : undefined;
+    if (!safeHref) return <span>{children}</span>;
+    const external = /^https?:\/\//i.test(safeHref);
+    return <a href={safeHref} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined} className="font-medium text-cyan underline decoration-cyan/40 underline-offset-2 transition hover:decoration-cyan">{children}</a>;
+  },
+  hr() {
+    return <hr className="my-4 border-0 border-t border-edge/80" />;
+  },
   pre(props: { children?: React.ReactNode; className?: string }) {
     const child = props.children;
     const codeNode = child as React.ReactElement<{ className?: string; children?: React.ReactNode; node?: { data?: { meta?: string } } }> | undefined;
@@ -573,7 +610,7 @@ export function MessageBubble({
               seg.kind === "text" ? (
                 seg.text.trim() ? (
                   <div key={i} className="prose-kyvorix text-sm text-ink">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                    <ReactMarkdown remarkPlugins={[remarkGfm, remarkKyvorixCallouts]} components={markdownComponents}>
                       {normalizeMarkdownForDisplay(seg.text)}
                     </ReactMarkdown>
                   </div>
@@ -654,7 +691,7 @@ export function MessageBubble({
                 }}
               />
             ))}
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkKyvorixCallouts]} components={markdownComponents}>
               {normalizeMarkdownForDisplay(displayContent)}
             </ReactMarkdown>
             {supabaseTasks.map((task) => (
