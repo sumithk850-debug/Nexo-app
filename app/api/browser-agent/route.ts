@@ -19,8 +19,8 @@ export async function GET(req: NextRequest) {
     const frame = await readBrowserFrame(auth.user.id, id, shot > 0 ? Math.floor(shot) : undefined);
     if (!frame) return json({ error: "No picture yet." }, 404);
     const cacheControl = shot > 0 ? "private, max-age=3600, immutable" : "no-store";
-    return new Response(new Uint8Array(Buffer.from(frame, "base64")), {
-      headers: { "Content-Type": "image/jpeg", "Cache-Control": cacheControl, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" },
+    return new Response(new Uint8Array(Buffer.from(frame.data, "base64")), {
+      headers: { "Content-Type": frame.mime, "Cache-Control": cacheControl, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" },
     });
   }
   const session = await watchBrowserSession(auth.user.id, id);

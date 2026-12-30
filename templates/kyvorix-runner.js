@@ -475,33 +475,54 @@ function hostAllowed(hostname) {
   return hostChecks.get(host);
 }
 
-// Lists what can be used on the page and marks it with a number.
+// Lists what can be used on the page (including same-origin iframes) and marks it with a number.
 function readPage() {
-  const nodes = Array.from(document.querySelectorAll("a[href],button,input,textarea,select,summary,[role=button],[role=link],[onclick]"));
+  const SELECTOR = "a[href],button,input,textarea,select,summary,[role=button],[role=link],[onclick]";
   const elements = [];
-  document.querySelectorAll("[data-kvx]").forEach((node) => node.removeAttribute("data-kvx"));
-  for (const node of nodes) {
-    if (elements.length >= 100) break;
-    const box = node.getBoundingClientRect();
-    if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > innerHeight) continue;
-    const tag = node.tagName.toLowerCase();
-    const type = (node.getAttribute("type") || "").toLowerCase();
-    const fill = (node.getAttribute("autocomplete") || "").toLowerCase();
-    const secret = type === "password" || fill.startsWith("cc-") || fill === "one-time-code" || fill.includes("password");
-    const form = node.form || node.closest("form");
-    const sends = Boolean(form) && (form.getAttribute("method") || "get").toLowerCase() !== "get";
-    const submitter = (tag === "button" && type !== "button" && type !== "reset") || (tag === "input" && (type === "submit" || type === "image"));
-    const field = tag === "input" || tag === "textarea" || tag === "select";
-    const label = (node.getAttribute("aria-label") || (field ? (node.labels && node.labels[0] && node.labels[0].innerText) || node.getAttribute("placeholder") || node.getAttribute("name") : node.innerText) || node.getAttribute("value") || node.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 100);
-    const i = elements.length;
-    node.setAttribute("data-kvx", String(i));
-    const share = (value, whole) => Math.round(Math.min(1, Math.max(0, value / whole)) * 1000) / 1000;
-    const place = { x: share(box.left, innerWidth), y: share(box.top, innerHeight), w: share(box.width, innerWidth), h: share(box.height, innerHeight) };
-    const options = tag === "select"
-      ? Array.from(node.options || []).slice(0, 8).map((o) => String(o.text || o.value || "").replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean)
-      : undefined;
-    elements.push({ i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)), box: place, ...(options && options.length ? { options } : {}) });
+  const share = (value, whole) => Math.round(Math.min(1, Math.max(0, value / whole)) * 1000) / 1000;
+  function scanDoc(doc, offsetX, offsetY, frameIdx) {
+    try { doc.querySelectorAll("[data-kvx]").forEach((node) => node.removeAttribute("data-kvx")); } catch (e) { return; }
+    let nodes = [];
+    try { nodes = Array.from(doc.querySelectorAll(SELECTOR)); } catch (e) { return; }
+    for (const node of nodes) {
+      if (elements.length >= 100) break;
+      const box = node.getBoundingClientRect();
+      const left = box.left + offsetX;
+      const top = box.top + offsetY;
+      if (box.width < 2 || box.height < 2 || top + box.height < 0 || top > innerHeight) continue;
+      const tag = node.tagName.toLowerCase();
+      const type = (node.getAttribute("type") || "").toLowerCase();
+      const fill = (node.getAttribute("autocomplete") || "").toLowerCase();
+      const secret = type === "password" || fill.startsWith("cc-") || fill === "one-time-code" || fill.includes("password");
+      const form = node.form || node.closest("form");
+      const sends = Boolean(form) && (form.getAttribute("method") || "get").toLowerCase() !== "get";
+      const submitter = (tag === "button" && type !== "button" && type !== "reset") || (tag === "input" && (type === "submit" || type === "image"));
+      const field = tag === "input" || tag === "textarea" || tag === "select";
+      const label = (node.getAttribute("aria-label") || (field ? (node.labels && node.labels[0] && node.labels[0].innerText) || node.getAttribute("placeholder") || node.getAttribute("name") : node.innerText) || node.getAttribute("value") || node.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 100);
+      const i = elements.length;
+      node.setAttribute("data-kvx", String(i));
+      const place = { x: share(left, innerWidth), y: share(top, innerHeight), w: share(box.width, innerWidth), h: share(box.height, innerHeight) };
+      const options = tag === "select"
+        ? Array.from(node.options || []).slice(0, 8).map((o) => String(o.text || o.value || "").replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean)
+        : undefined;
+      elements.push({
+        i, tag, type, label, secret, submits: sends && (submitter || (field && !secret)), box: place,
+        ...(options && options.length ? { options } : {}),
+        ...(frameIdx !== undefined ? { frameIdx } : {}),
+      });
+    }
   }
+  scanDoc(document, 0, 0, undefined);
+  const iframes = Array.from(document.querySelectorAll("iframe")).slice(0, 6);
+  iframes.forEach((frameEl, idx) => {
+    try {
+      const fDoc = frameEl.contentDocument;
+      if (!fDoc) return;
+      const rect = frameEl.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 20 || rect.bottom < 0 || rect.top > innerHeight) return;
+      scanDoc(fDoc, rect.left, rect.top, idx);
+    } catch (e) { /* cross-origin iframe */ }
+  });
   const tools = Array.from((window.__kvxTools || new Map()).values()).slice(0, 20).map((tool) => ({ name: String(tool.name), description: String(tool.description || "").slice(0, 300), schema: JSON.stringify(tool.inputSchema || {}).slice(0, 800) }));
   const scrollHeight = Math.max(innerHeight, (document.documentElement && document.documentElement.scrollHeight) || 0, (document.body && document.body.scrollHeight) || 0);
   const scrollY = Math.max(0, window.scrollY || 0);
@@ -516,6 +537,34 @@ function readPage() {
     tools,
     meta: { scrollPct, scrollY: Math.round(scrollY), scrollHeight: Math.round(scrollHeight), hasModal, headings },
   };
+}
+
+// Draws temporary Set-of-Mark numbered badges for the vision model ONLY (removed immediately after capture).
+function drawMarks(elements) {
+  const old = document.getElementById("__kvx-som-overlay");
+  if (old) old.remove();
+  const root = document.createElement("div");
+  root.id = "__kvx-som-overlay";
+  root.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;";
+  for (const el of (elements || []).slice(0, 60)) {
+    if (!el || !el.box) continue;
+    const x = Math.round(el.box.x * innerWidth);
+    const y = Math.round(el.box.y * innerHeight);
+    const w = Math.max(4, Math.round(el.box.w * innerWidth));
+    const h = Math.max(4, Math.round(el.box.h * innerHeight));
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px;border:1.5px solid rgba(34,211,238,0.9);border-radius:3px;box-sizing:border-box;";
+    const badge = document.createElement("span");
+    badge.textContent = String(el.i);
+    badge.style.cssText = "position:fixed;left:" + Math.max(0, x) + "px;top:" + Math.max(0, y - 14) + "px;background:#0891b2;color:#fff;font:700 10px/12px ui-monospace,monospace;padding:1px 3px;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,0.6);";
+    root.appendChild(box);
+    root.appendChild(badge);
+  }
+  document.documentElement.appendChild(root);
+}
+function clearMarks() {
+  const old = document.getElementById("__kvx-som-overlay");
+  if (old) old.remove();
 }
 
 // Collects the tools a page offers to agents (WebMCP).
@@ -574,14 +623,104 @@ async function browse() {
     await context.addInitScript(collectPageTools);
     let page = await context.newPage();
 
-    const picture = () => {
+    let realtime = null;
+    let realtimeSeq = 0;
+    let lastDbFrameAt = 0;
+    let movingFast = false;
+
+    async function broadcastRealtime(eventName, payload) {
+      if (!realtime || !realtime.url || !realtime.anonKey || !realtime.topic) return false;
+      try {
+        const res = await fetch(realtime.url + "/realtime/v1/api/broadcast", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: realtime.anonKey,
+            Authorization: "Bearer " + realtime.anonKey,
+          },
+          body: JSON.stringify({ messages: [{ topic: realtime.topic, event: eventName, payload }] }),
+          signal: AbortSignal.timeout(4000),
+        });
+        return res.ok;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    // Prefer compact WebP (25–40% smaller than JPEG) via CDP, falling back cleanly to JPEG.
+    const picture = async (preferWebp) => {
       const cfg = VIEWPORTS[viewportMode] || VIEWPORTS.mobile;
-      return page.screenshot({ type: "jpeg", quality: cfg.quality, timeout: 5000 })
-        .then((bytes) => (bytes.length <= SHOT_MAX_BYTES ? bytes.toString("base64") : null))
-        .catch(() => null);
+      const q = movingFast ? Math.max(32, cfg.quality - 14) : cfg.quality;
+      if (preferWebp && cdpSession) {
+        try {
+          const out = await cdpSession.send("Page.captureScreenshot", { format: "webp", quality: q });
+          if (out && typeof out.data === "string" && out.data.length <= Math.floor((SHOT_MAX_BYTES * 4) / 3)) {
+            return { data: out.data, mime: "image/webp" };
+          }
+        } catch (error) { /* fallback to jpeg */ }
+      }
+      const bytes = await page.screenshot({ type: "jpeg", quality: q, timeout: 5000 }).catch(() => null);
+      return bytes && bytes.length <= SHOT_MAX_BYTES ? { data: bytes.toString("base64"), mime: "image/jpeg" } : null;
     };
 
-    // Single-flight latest-frame buffer: always sends the freshest frame and drops stale intermediate ones.
+    const pictureBase64 = async (preferWebp) => {
+      const snap = await picture(preferWebp);
+      return snap ? snap.data : null;
+    };
+
+    const captureVisionShot = async (elements) => {
+      try {
+        await page.evaluate(drawMarks, elements || []);
+        const snap = await picture(true);
+        return snap ? snap.data : null;
+      } catch (error) {
+        return null;
+      } finally {
+        await page.evaluate(clearMarks).catch(() => undefined);
+      }
+    };
+
+    const pageFingerprint = (base64, url) => {
+      const h = require("node:crypto").createHash("sha256");
+      h.update(String(url || ""));
+      h.update(String(base64 || "").slice(0, 24000));
+      h.update(String(base64 || "").slice(-12000));
+      return h.digest("hex").slice(0, 16);
+    };
+
+    const readTabs = () => {
+      return context.pages().slice(0, 10).map((p, i) => ({
+        i,
+        title: String(p.url() || "").slice(0, 60),
+        url: String(p.url() || "").slice(0, 240),
+        active: p === page,
+      }));
+    };
+
+    async function switchTab(index) {
+      const pages = context.pages();
+      const idx = Math.max(0, Math.min(pages.length - 1, Number(index) || 0));
+      if (!pages[idx] || pages[idx] === page) return;
+      page = pages[idx];
+      await page.bringToFront().catch(() => undefined);
+      await startScreencast();
+      const snap = await picture(true);
+      if (snap) queueFrame(snap.data, snap.mime);
+    }
+
+    async function saveLoginCookies() {
+      try {
+        const state = await context.storageState();
+        const raw = JSON.stringify(state);
+        if (raw.length <= 180000) {
+          await report({ type: "save_login", url: page.url(), storageState: raw });
+          void broadcastRealtime("meta", { savedLogin: true, url: page.url(), tabs: readTabs() });
+        }
+      } catch (error) { /* non-fatal */ }
+    }
+
+    // Single-flight latest-frame buffer: pushes directly via Supabase Realtime WebSocket when available,
+    // and falls back gracefully to throttled DB persistence so frames always arrive smoothly.
     let sendingFrame = false;
     let pendingFrame = null;
     let lastFrame = "";
@@ -589,30 +728,46 @@ async function browse() {
 
     async function flushFrame() {
       if (sendingFrame || !pendingFrame) return;
-      const minGap = userControlling ? 180 : 350;
+      const minGap = userControlling ? 140 : 280;
       const wait = minGap - (Date.now() - lastSentAt);
       if (wait > 0) return;
-      const frame = pendingFrame;
+      const entry = pendingFrame;
       pendingFrame = null;
-      if (!frame || frame === lastFrame || frame.length > Math.floor((SHOT_MAX_BYTES * 4) / 3) + 8) return;
+      if (!entry || entry.data === lastFrame || entry.data.length > Math.floor((SHOT_MAX_BYTES * 4) / 3) + 8) return;
       sendingFrame = true;
       lastSentAt = Date.now();
       try {
-        const reply = await report({ type: "frame", frame, url: page.url() });
-        lastFrame = frame;
-        if (reply && reply.action === "user" && Array.isArray(reply.inputs)) {
-          for (const input of reply.inputs) {
-            if (input && input.type === "viewport") await applyViewport(input.mode);
+        realtimeSeq += 1;
+        const pushed = realtime
+          ? await broadcastRealtime("frame", {
+              seq: realtimeSeq,
+              mime: entry.mime || "image/jpeg",
+              data: entry.data,
+              url: page.url(),
+              tabs: readTabs(),
+              ts: Date.now(),
+            })
+          : false;
+        const needDbSync = !pushed || Date.now() - lastDbFrameAt >= 2500;
+        if (needDbSync) {
+          const reply = await report({ type: "frame", frame: entry.data, url: page.url() });
+          lastDbFrameAt = Date.now();
+          if (reply && reply.action === "user" && Array.isArray(reply.inputs)) {
+            for (const input of reply.inputs) {
+              if (input && input.type === "viewport") await applyViewport(input.mode);
+              else if (input && input.type === "tab") await switchTab(input.index);
+            }
           }
         }
+        lastFrame = entry.data;
       } catch (error) { /* retry on next paint */ }
       sendingFrame = false;
       if (pendingFrame) void flushFrame();
     }
 
-    function queueFrame(base64) {
+    function queueFrame(base64, mime) {
       if (!base64 || base64 === lastFrame) return;
-      pendingFrame = base64;
+      pendingFrame = { data: base64, mime: mime || "image/jpeg" };
       void flushFrame();
     }
 
@@ -635,7 +790,7 @@ async function browse() {
         session.on("Page.screencastFrame", (event) => {
           // Acknowledge immediately so Chromium keeps emitting frames smoothly.
           void session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => undefined);
-          if (event && typeof event.data === "string") queueFrame(event.data);
+          if (event && typeof event.data === "string") queueFrame(event.data, "image/jpeg");
         });
         await session.send("Page.startScreencast", {
           format: "jpeg",
@@ -657,8 +812,8 @@ async function browse() {
       const cfg = VIEWPORTS[viewportMode];
       await page.setViewportSize({ width: cfg.width, height: cfg.height }).catch(() => undefined);
       await startScreencast();
-      const snap = await picture();
-      if (snap) queueFrame(snap);
+      const snap = await picture(true);
+      if (snap) queueFrame(snap.data, snap.mime);
     }
 
     context.on("page", (opened) => {
@@ -671,8 +826,8 @@ async function browse() {
     timer = setInterval(async () => {
       if (pendingFrame) { void flushFrame(); return; }
       if (cdpActive) return;
-      const frame = await picture();
-      if (frame) queueFrame(frame);
+      const snap = await picture(true);
+      if (snap) queueFrame(snap.data, snap.mime);
     }, 350);
 
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -702,13 +857,25 @@ async function browse() {
       if (input.type === "tap") await page.mouse.click(input.x * size.width, input.y * size.height);
       else if (input.type === "text") await page.keyboard.type(input.text, { delay: 12 });
       else if (input.type === "key") await page.keyboard.press(input.key);
-      else if (input.type === "scroll") await page.mouse.wheel(0, input.direction === "up" ? -600 : 600);
+      else if (input.type === "scroll") { movingFast = true; await page.mouse.wheel(0, input.direction === "up" ? -600 : 600); setTimeout(() => { movingFast = false; }, 600); }
       else if (input.type === "back") await page.goBack({ timeout: 15000 });
       else if (input.type === "goto") await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
       else if (input.type === "viewport") await applyViewport(input.mode);
+      else if (input.type === "tab") await switchTab(input.index);
+      else if (input.type === "save_login") await saveLoginCookies();
     }
 
     let command = await report({ type: "start" });
+    if (command && command.realtime) realtime = command.realtime;
+    // Restore optional user-saved login cookies for this origin (only when user opted in earlier).
+    if (command && typeof command.storageState === "string") {
+      try {
+        const parsedState = JSON.parse(command.storageState);
+        if (Array.isArray(parsedState.cookies) && parsedState.cookies.length > 0) {
+          await context.addCookies(parsedState.cookies).catch(() => undefined);
+        }
+      } catch (error) { /* ignore malformed saved state */ }
+    }
     const started = Date.now();
     let held = 0;
     let failures = 0;
@@ -721,15 +888,41 @@ async function browse() {
       const holding = command.action === "hold";
       const byUser = command.action === "user" || command.control === "user";
       userControlling = byUser;
-      const target = () => page.locator('[data-kvx="' + Number(command.index) + '"]').first();
+      const resolveTarget = (index) => {
+        const sel = '[data-kvx="' + Number(index) + '"]';
+        const loc = page.locator(sel).first();
+        return loc;
+      };
+      const clickOrFillInFrames = async (fn) => {
+        const direct = resolveTarget(command.index);
+        if (await direct.count().catch(() => 0)) return fn(direct);
+        for (const frame of page.frames()) {
+          if (frame === page.mainFrame()) continue;
+          const loc = frame.locator('[data-kvx="' + Number(command.index) + '"]').first();
+          if (await loc.count().catch(() => 0)) return fn(loc);
+        }
+        return fn(direct);
+      };
+      const beforeFp = (!holding && command.action !== "user" && command.action !== "wait")
+        ? pageFingerprint(lastFrame, page.url())
+        : null;
       if (!holding && command.action !== "user") log("browser: " + command.action + "\n");
       try {
         if (command.action === "goto") await page.goto(command.url, { waitUntil: "domcontentloaded", timeout: 30000 });
-        else if (command.action === "click") await target().click({ timeout: 8000 });
+        else if (command.action === "click") await clickOrFillInFrames((loc) => loc.click({ timeout: 8000 }));
         else if (command.action === "type") {
-          await target().fill(String(command.text || ""), { timeout: 8000 });
-          if (command.enter) await target().press("Enter");
-        } else if (command.action === "scroll") await page.mouse.wheel(0, command.direction === "up" ? -600 : 600);
+          await clickOrFillInFrames(async (loc) => {
+            await loc.fill(String(command.text || ""), { timeout: 8000 });
+            if (command.enter) await loc.press("Enter");
+          });
+        } else if (command.action === "select") {
+          const val = String(command.value || "");
+          await clickOrFillInFrames(async (loc) => {
+            try { await loc.selectOption({ label: val }, { timeout: 6000 }); }
+            catch (e) { await loc.selectOption(val, { timeout: 6000 }); }
+          });
+        } else if (command.action === "tab") await switchTab(command.index);
+        else if (command.action === "scroll") { movingFast = true; await page.mouse.wheel(0, command.direction === "up" ? -600 : 600); setTimeout(() => { movingFast = false; }, 600); }
         else if (command.action === "back") await page.goBack({ timeout: 15000 });
         else if (command.action === "tool") {
           toolResult = await page.evaluate(async ([name, args]) => {
@@ -753,8 +946,30 @@ async function browse() {
         const seen = holding && !byUser
           ? { title: "", text: "", elements: [], meta: {}, held: true }
           : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [], meta: {} }));
-        if (seen.meta && typeof seen.meta === "object") seen.meta.tabCount = context.pages().length;
-        command = await report(Object.assign({ type: "observe", url: page.url(), error: problem, toolResult, frame: await picture() }, seen));
+        const tabs = readTabs();
+        if (seen.meta && typeof seen.meta === "object") seen.meta.tabCount = tabs.length;
+        const cleanSnap = await picture(true);
+        const cleanFrame = cleanSnap ? cleanSnap.data : null;
+        const afterFp = cleanFrame ? pageFingerprint(cleanFrame, page.url()) : null;
+        const visualChanged = beforeFp && afterFp ? beforeFp !== afterFp : true;
+        // Set-of-Mark numbered overlay ONLY on the screenshot sent to the vision model — never shown to the user.
+        const visionFrame = !holding && !byUser && seen.elements && seen.elements.length > 0
+          ? await captureVisionShot(seen.elements)
+          : null;
+        if (cleanSnap && realtime) {
+          void broadcastRealtime("meta", { tabs, url: page.url(), visualChanged });
+        }
+        command = await report(Object.assign({
+          type: "observe",
+          url: page.url(),
+          error: problem,
+          toolResult,
+          frame: cleanFrame,
+          ...(visionFrame ? { visionFrame } : {}),
+          tabs,
+          visualChanged,
+        }, seen));
+        if (command && command.realtime) realtime = command.realtime;
         failures = 0;
       } catch (error) {
         log("Could not reach KYVORIX: " + error.message + "\n");

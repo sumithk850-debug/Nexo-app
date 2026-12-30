@@ -5,11 +5,14 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Bookmark,
   Check,
   CornerDownLeft,
   Delete,
+  Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   Globe,
   Hand,
   Loader2,
@@ -22,13 +25,16 @@ import {
   Send,
   Smartphone,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
-import { BROWSER_PICK_EVENT, type UserInput } from "@/lib/browserActions";
+import { supabase } from "@/lib/supabase";
+import { BROWSER_PICK_EVENT, type TabInfo, type UserInput } from "@/lib/browserActions";
 
 interface Box { x: number; y: number; w: number; h: number }
 interface SessionStep { label: string; state: "running" | "done" | "failed" | "waiting"; shot?: number }
+interface RealtimeConfig { url: string; anonKey: string; topic: string }
 interface Session {
   status: "starting" | "running" | "waiting_approval" | "done" | "failed" | "cancelled";
   steps: SessionStep[];
@@ -44,6 +50,7 @@ interface Session {
   elements: Array<{ tag: string; type: string; label: string; box: Box }>;
   createdAt?: string | null;
   updatedAt?: string | null;
+  realtime?: RealtimeConfig;
 }
 type Control = "approve" | "deny" | "pause" | "resume" | "stop" | "takeover" | "giveback" | "input";
 type ViewportMode = "mobile" | "desktop";
@@ -55,7 +62,7 @@ const DESKTOP_SCREEN = { w: 1280, h: 800 };
 
 const TEXT = {
   en: {
-    view: "Live browser", live: "LIVE", poll: "SYNC", last: "Last picture",
+    view: "Live browser", live: "LIVE", ws: "LIVE HD", poll: "SYNC", last: "Last picture",
     starting: "Starting a private browser…", opening: "Opening the website…", first: "Capturing the first frame…",
     stageQueue: "Queued", stageBoot: "Launching Chrome", stageOpen: "Opening page", stageLive: "Streaming",
     plan: "Here is my plan", start: "Start", cancel: "Cancel", ask: "Allow this step?", approve: "Approve", deny: "Don't allow",
@@ -66,10 +73,13 @@ const TEXT = {
     showText: "Show text", hideText: "Hide text", mobile: "Mobile view", desktop: "Desktop view",
     pick: "Select from screen", picking: "Tap an item on the picture to add it to your message",
     close: "Close", step: "Picture after this step", now: "Back to live", timeline: "Steps",
+    replay: "Replay", stopReplay: "Stop replay", exportMd: "Report", exportXlsx: "Excel",
+    saveLogin: "Save login", loginSaved: "Login saved", clearLogin: "Clear login",
+    jumpBack: "Back to viewer", tab: "Tab",
     failed: "That did not go through. Try again.",
   },
   si: {
-    view: "Browser එක සජීවීව", live: "සජීවී", poll: "SYNC", last: "අන්තිම පින්තූරය",
+    view: "Browser එක සජීවීව", live: "සජීවී", ws: "සජීවී WS", poll: "SYNC", last: "අන්තිම පින්තූරය",
     starting: "පෞද්ගලික browser එකක් පටන් ගන්නවා…", opening: "වෙබ් අඩවිය විවෘත කරනවා…", first: "පළමු පින්තූරය ගන්නවා…",
     stageQueue: "පෝලිමේ", stageBoot: "Chrome පටන්ගනිමින්", stageOpen: "පිටුව විවෘත කරමින්", stageLive: "සජීවී දසුන",
     plan: "මගේ සැලැස්ම මෙන්න", start: "පටන් ගන්න", cancel: "එපා", ask: "මේ පියවරට ඉඩ දෙනවද?", approve: "ඉඩ දෙනවා", deny: "ඉඩ නොදෙන්න",
@@ -80,6 +90,9 @@ const TEXT = {
     showText: "අකුරු පෙන්වන්න", hideText: "අකුරු සඟවන්න", mobile: "Mobile දසුන", desktop: "Desktop දසුන",
     pick: "Screen එකෙන් තෝරන්න", picking: "ඔයාගේ message එකට දාන්න පින්තූරයේ දෙයක් tap කරන්න",
     close: "වසන්න", step: "මේ පියවරෙන් පස්සේ පින්තූරය", now: "සජීවී දසුනට", timeline: "පියවර",
+    replay: "Replay", stopReplay: "Replay නවතන්න", exportMd: "Report", exportXlsx: "Excel",
+    saveLogin: "Login save කරන්න", loginSaved: "Login save වුණා", clearLogin: "Login මකන්න",
+    jumpBack: "Viewer එකට", tab: "Tab",
     failed: "ඒක යැවුණේ නැහැ. නැවත උත්සාහ කරන්න.",
   },
 };
@@ -88,11 +101,26 @@ function host(url: string | null): string {
   try { return url ? new URL(url).hostname : ""; } catch { return ""; }
 }
 
+function originOf(url: string | null): string {
+  try { return url ? new URL(url).origin : ""; } catch { return ""; }
+}
+
 function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function base64ToBlobUrl(data: string, mime: string): string | null {
+  try {
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime === "image/webp" ? "image/webp" : "image/jpeg" }));
+  } catch {
+    return null;
+  }
 }
 
 async function loadPicture(path: string): Promise<string | null> {
@@ -144,7 +172,7 @@ function StepThumb({ jobId, shot, label, active, onClick }: { jobId: string; sho
   );
 }
 
-/** The browser run inside the reply's timeline: SSE live stream, double-buffered frames, and user controls. */
+/** The browser run inside the reply's timeline: Realtime WS + SSE stream, WebP double-buffering, PiP, tabs, replay & exports. */
 export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { jobId: string; lang: "en" | "si"; answered: boolean; onStatusChange?: (jobId: string, status: string) => void }) {
   const ui = TEXT[lang];
   const [session, setSession] = useState<Session | null>(null);
@@ -159,19 +187,45 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   const [maskInput, setMaskInput] = useState(true);
   const [viewport, setViewport] = useState<ViewportMode>("mobile");
   const [frameSize, setFrameSize] = useState<{ w: number; h: number }>(DEFAULT_SCREEN);
-  const [streamMode, setStreamMode] = useState<"sse" | "poll">("sse");
+  const [streamMode, setStreamMode] = useState<"ws" | "sse" | "poll">("sse");
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [tabs, setTabs] = useState<TabInfo[]>([]);
+  const [tapRipple, setTapRipple] = useState<{ x: number; y: number; at: number } | null>(null);
+  const [inView, setInView] = useState(true);
+  const [pipClosed, setPipClosed] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [savedOrigins, setSavedOrigins] = useState<{ available: boolean; origins: string[] }>({ available: false, origins: [] });
+  const [loginSavedFlash, setLoginSavedFlash] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
 
+  const cardRef = useRef<HTMLElement | null>(null);
   const shownSeq = useRef(0);
+  const wsLastAt = useRef(0);
+  const wsActiveTopic = useRef<string | null>(null);
   const fetchingFrame = useRef(false);
   const pendingSeq = useRef(0);
   const activeObjectUrl = useRef<string | null>(null);
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
 
+  const swapPicture = useCallback(async (objectUrl: string, isStopped: () => boolean) => {
+    const decoded = await decodeOffscreen(objectUrl);
+    if (isStopped() || !decoded) {
+      URL.revokeObjectURL(objectUrl);
+      return false;
+    }
+    const previous = activeObjectUrl.current;
+    activeObjectUrl.current = objectUrl;
+    setPicture(objectUrl);
+    if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 600);
+    return true;
+  }, []);
+
   const pullFrame = useCallback(async (seq: number, isStopped: () => boolean) => {
     if (seq <= shownSeq.current) return;
+    // Skip redundant DB frame fetches when Realtime WebSocket is actively delivering frames.
+    if (Date.now() - wsLastAt.current < 3000) return;
     pendingSeq.current = Math.max(pendingSeq.current, seq);
     if (fetchingFrame.current) return;
     fetchingFrame.current = true;
@@ -181,20 +235,27 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
         const source = await loadPicture(`/api/browser-agent?id=${jobId}&frame=1`);
         if (isStopped()) { if (source) URL.revokeObjectURL(source); return; }
         if (!source) break;
-        const decoded = await decodeOffscreen(source);
-        if (isStopped() || !decoded) { URL.revokeObjectURL(source); break; }
-        const previous = activeObjectUrl.current;
-        activeObjectUrl.current = source;
-        setPicture(source);
-        shownSeq.current = targetSeq;
-        if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 600);
+        const ok = await swapPicture(source, isStopped);
+        if (ok) shownSeq.current = targetSeq;
       }
     } catch {
       // Retry on the next session update.
     } finally {
       fetchingFrame.current = false;
     }
-  }, [jobId]);
+  }, [jobId, swapPicture]);
+
+  // Watch visibility of the browser card so a floating PiP mini-player shows when scrolled away.
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => setInView(entries[0]?.isIntersecting ?? true),
+      { threshold: 0.12 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (session?.pendingKind === "handoff") setMaskInput(true);
@@ -203,6 +264,23 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   useEffect(() => {
     if (!editingUrl) setUrlDraft(session?.url ?? "");
   }, [session?.url, editingUrl]);
+
+  // Load saved login origins (gracefully silent if table migration is not run yet).
+  useEffect(() => {
+    if (!session || session.control !== "user") return;
+    let cancelled = false;
+    void authenticatedFetch("/api/browser-agent/saved-session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { available?: boolean; origins?: Array<{ origin: string }> } | null) => {
+        if (cancelled || !data) return;
+        setSavedOrigins({
+          available: data.available === true,
+          origins: Array.isArray(data.origins) ? data.origins.map((o) => o.origin) : [],
+        });
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [session?.control]);
 
   // Live elapsed timer while session is active.
   useEffect(() => {
@@ -214,6 +292,42 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     return () => window.clearInterval(timer);
   }, [session?.createdAt, session?.status]);
 
+  // Supabase Realtime Broadcast subscriber (fast WebSocket frame push — zero DB reads per frame).
+  useEffect(() => {
+    const topic = session?.realtime?.topic;
+    if (!topic || wsActiveTopic.current === topic || (session && FINISHED.includes(session.status))) return;
+    wsActiveTopic.current = topic;
+    let stopped = false;
+    const channel = supabase.channel(topic);
+    channel
+      .on("broadcast", { event: "frame" }, (msg: { payload?: { data?: string; mime?: string; tabs?: TabInfo[]; url?: string } }) => {
+        if (stopped) return;
+        const payload = msg?.payload;
+        if (!payload || typeof payload.data !== "string") return;
+        const url = base64ToBlobUrl(payload.data, payload.mime || "image/jpeg");
+        if (!url) return;
+        wsLastAt.current = Date.now();
+        setStreamMode("ws");
+        if (Array.isArray(payload.tabs)) setTabs(payload.tabs);
+        void swapPicture(url, () => stopped);
+      })
+      .on("broadcast", { event: "meta" }, (msg: { payload?: { tabs?: TabInfo[]; savedLogin?: boolean } }) => {
+        if (stopped) return;
+        if (Array.isArray(msg?.payload?.tabs)) setTabs(msg.payload.tabs);
+        if (msg?.payload?.savedLogin) {
+          setLoginSavedFlash(true);
+          window.setTimeout(() => setLoginSavedFlash(false), 2500);
+        }
+      })
+      .subscribe();
+    return () => {
+      stopped = true;
+      wsActiveTopic.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [session?.realtime?.topic, session?.status, swapPicture]);
+
+  // SSE-first session stream with automatic reconnect + polling fallback.
   useEffect(() => {
     let stopped = false;
     let finished = false;
@@ -228,14 +342,12 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       if (stopped) return;
       setSession(next);
       onStatusChangeRef.current?.(jobId, next.status);
-      if (next.frameSeq > shownSeq.current) {
-        void pullFrame(next.frameSeq, () => stopped);
-      }
+      if (next.frameSeq > shownSeq.current) void pullFrame(next.frameSeq, () => stopped);
       if (FINISHED.includes(next.status)) finished = true;
     };
 
     const startPolling = async () => {
-      setStreamMode("poll");
+      if (Date.now() - wsLastAt.current >= 3000) setStreamMode("poll");
       let misses = 0;
       const poll = async () => {
         if (stopped || finished || document.hidden) return;
@@ -256,7 +368,7 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       if (stopped || finished || document.hidden) return;
       controller = new AbortController();
       try {
-        setStreamMode("sse");
+        if (Date.now() - wsLastAt.current >= 3000) setStreamMode("sse");
         const response = await authenticatedFetch(`/api/browser-agent/stream?id=${jobId}`, {
           cache: "no-store",
           signal: controller.signal,
@@ -293,17 +405,13 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
           }
         }
         if (!stopped && !finished && !document.hidden) {
-          // Stream hit its serverless maxDuration cleanly — reconnect seamlessly.
           pollTimer = window.setTimeout(() => { void connectSse(); }, 150);
         }
       } catch {
         if (stopped || finished || document.hidden) return;
         sseFailures += 1;
-        if (sseFailures >= 2) {
-          void startPolling();
-        } else {
-          pollTimer = window.setTimeout(() => { void connectSse(); }, 600);
-        }
+        if (sseFailures >= 2) void startPolling();
+        else pollTimer = window.setTimeout(() => { void connectSse(); }, 600);
       }
     };
 
@@ -328,6 +436,33 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       activeObjectUrl.current = null;
     };
   }, [jobId, pullFrame]);
+
+  // Replay slideshow across saved step screenshots.
+  const shotSteps = (session?.steps ?? []).map((step, index) => ({ step, index })).filter((entry) => Boolean(entry.step.shot));
+  useEffect(() => {
+    if (!replaying || shotSteps.length === 0) return;
+    let cursor = 0;
+    let cancelled = false;
+    const stepNext = async () => {
+      if (cancelled) return;
+      const entry = shotSteps[cursor];
+      if (!entry) { setReplaying(false); return; }
+      const src = await loadPicture(`/api/browser-agent?id=${jobId}&shot=${entry.step.shot!}`).catch(() => null);
+      if (cancelled) { if (src) URL.revokeObjectURL(src); return; }
+      if (src) {
+        setPast((prev) => {
+          if (prev) URL.revokeObjectURL(prev.src);
+          return { index: entry.index, src };
+        });
+      }
+      cursor += 1;
+      if (cursor < shotSteps.length) timer = window.setTimeout(() => { void stepNext(); }, 1350);
+      else timer = window.setTimeout(() => { if (!cancelled) setReplaying(false); }, 1350);
+    };
+    let timer = window.setTimeout(() => { void stepNext(); }, 50);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replaying, jobId]);
 
   async function act(action: Control, input?: UserInput): Promise<boolean> {
     if (action !== "input") setSending(true);
@@ -358,6 +493,7 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   }
 
   async function showStep(index: number, shot: number) {
+    setReplaying(false);
     if (past?.index === index) return closePast();
     const src = await loadPicture(`/api/browser-agent?id=${jobId}&shot=${shot}`).catch(() => null);
     if (!src) return setError(ui.failed);
@@ -365,6 +501,7 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     setPast({ index, src });
   }
   function closePast() {
+    setReplaying(false);
     if (past) URL.revokeObjectURL(past.src);
     setPast(null);
   }
@@ -373,8 +510,13 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     const area = event.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (event.clientX - area.left) / area.width));
     const y = Math.min(1, Math.max(0, (event.clientY - area.top) / area.height));
-    if (session?.control === "user" && !past) void act("input", { type: "tap", x, y });
-    else if (picking && session) {
+    if (session?.control === "user" && !past) {
+      // Optimistic tap ripple immediately on touch (zero waiting for round-trip).
+      const at = Date.now();
+      setTapRipple({ x, y, at });
+      window.setTimeout(() => setTapRipple((prev) => (prev?.at === at ? null : prev)), 750);
+      void act("input", { type: "tap", x, y });
+    } else if (picking && session) {
       const hit = session.elements
         .filter((item) => x >= item.box.x && x <= item.box.x + item.box.w && y >= item.box.y && y <= item.box.y + item.box.h)
         .sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h)[0];
@@ -393,13 +535,59 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     });
   }
 
+  function exportMarkdown() {
+    if (!session) return;
+    const lines = [
+      `# KYVORIX Browser Report`,
+      `- **Status:** ${session.status}`,
+      `- **Final URL:** ${session.url ?? "—"}`,
+      `- **Elapsed:** ${formatElapsed(elapsedMs)}`,
+      "",
+      "## Steps",
+      ...session.steps.map((s, i) => `${i + 1}. [${s.state}] ${s.label}`),
+      ...(session.answer ? ["", "## Result", session.answer] : []),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `kyvorix-browser-${(host(session.url) || "report").replace(/[^a-z0-9.-]/gi, "_")}.md`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  async function exportExcel() {
+    setExporting(true);
+    try {
+      const res = await authenticatedFetch(`/api/browser-agent/export?id=${jobId}`, { cache: "no-store" });
+      if (!res.ok) { setError(ui.failed); return; }
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `kyvorix-browser-${(host(session?.url ?? null) || "session").replace(/[^a-z0-9.-]/gi, "_")}.xlsx`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    } catch {
+      setError(ui.failed);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function clearSavedLogin(origin: string) {
+    try {
+      const res = await authenticatedFetch(`/api/browser-agent/saved-session?origin=${encodeURIComponent(origin)}`, { method: "DELETE" });
+      if (res.ok) setSavedOrigins((prev) => ({ ...prev, origins: prev.origins.filter((o) => o !== origin) }));
+    } catch { /* ignore */ }
+  }
+
   const live = !session || !FINISHED.includes(session.status);
   const yours = session?.control === "user" && live;
+  const activeOrigin = originOf(session?.url ?? null);
+  const hasSavedLogin = Boolean(activeOrigin && savedOrigins.origins.includes(activeOrigin));
   const stage = !session || session.status === "starting" ? ui.starting : !session.url ? ui.opening : ui.first;
   const stageIndex = picture ? 3 : session?.url ? 2 : session && session.status !== "starting" ? 1 : 0;
   const shownPicture = past?.src ?? picture;
   const latestStep = session?.steps[session.steps.length - 1] ?? null;
-  const shotSteps = (session?.steps ?? []).map((step, index) => ({ step, index })).filter((entry) => Boolean(entry.step.shot));
   const isDesktopAspect = frameSize.w > frameSize.h;
   const frameStyle = isDesktopAspect
     ? { width: "100%", aspectRatio: `${frameSize.w} / ${frameSize.h}` }
@@ -431,7 +619,24 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
         </ul>
       )}
 
-      <figure className={`mt-3 overflow-hidden rounded-2xl border border-edge bg-panel/60 ${live ? "kvx-live" : ""}`}>
+      <figure ref={cardRef} className={`mt-3 overflow-hidden rounded-2xl border border-edge bg-panel/60 ${live ? "kvx-live" : ""}`}>
+        {/* Multi-tab bar when 2+ tabs exist */}
+        {tabs.length > 1 && (
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-edge/60 bg-void/50 px-2 py-1">
+            {tabs.map((tab) => (
+              <button
+                key={tab.i}
+                type="button"
+                onClick={() => void act("input", { type: "tab", index: tab.i })}
+                className={`max-w-[9rem] shrink-0 truncate rounded-md border px-2 py-0.5 text-[10px] font-medium ${tab.active ? "border-cyan/60 bg-cyan/15 text-cyan" : "border-edge/50 bg-panel/60 text-ink-muted hover:text-ink"}`}
+                title={tab.url}
+              >
+                {host(tab.url) || `${ui.tab} ${tab.i + 1}`}
+              </button>
+            ))}
+          </div>
+        )}
+
         <figcaption className="flex items-center gap-2 border-b border-edge/70 px-3 py-2 text-[11px] text-ink-muted">
           <span className="flex shrink-0 gap-1" aria-hidden="true">
             <i className="h-2 w-2 rounded-full bg-rose-400/70" />
@@ -477,7 +682,7 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
             : live ? (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300">
                 <i className="h-1.5 w-1.5 rounded-full bg-rose-400 motion-safe:animate-pulse" />
-                {streamMode === "sse" ? ui.live : ui.poll}
+                {streamMode === "ws" ? ui.ws : streamMode === "sse" ? ui.live : ui.poll}
               </span>
             ) : <span className="shrink-0">{ui.last}</span>}
           {shownPicture && <button type="button" onClick={() => setOpen(true)} aria-label={ui.view} className="shrink-0"><Maximize2 className="h-3.5 w-3.5" /></button>}
@@ -500,6 +705,12 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
                 }}
                 className="kvx-frame-smooth h-full w-full object-contain object-top"
               />
+              {/* Optimistic user tap ripple */}
+              {!past && tapRipple && (
+                <span key={tapRipple.at} style={{ left: `${tapRipple.x * 100}%`, top: `${tapRipple.y * 100}%` }} className="pointer-events-none absolute">
+                  <span className="kvx-ripple" />
+                </span>
+              )}
               {!past && live && session?.cursor && (
                 <span key={session.cursor.at} style={{ left: `${session.cursor.x * 100}%`, top: `${session.cursor.y * 100}%` }} className="pointer-events-none absolute transition-all duration-300">
                   <span className="kvx-ripple" />
@@ -560,11 +771,68 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
           </div>
         )}
 
+        {/* Replay & Export toolbar */}
+        {session && (shotSteps.length > 0 || !live) && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-edge/60 bg-void/25 px-2.5 py-1.5">
+            {shotSteps.length > 1 && (
+              <button
+                type="button"
+                onClick={() => (replaying ? closePast() : setReplaying(true))}
+                className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60"
+              >
+                {replaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                {replaying ? ui.stopReplay : ui.replay}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={exportMarkdown}
+              className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60"
+            >
+              <Download className="h-3 w-3" />
+              {ui.exportMd}
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void exportExcel()}
+              className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3 w-3" />
+              {ui.exportXlsx}
+            </button>
+          </div>
+        )}
+
         {live && session && session.pendingKind !== "plan" && (
           <div className="space-y-2 border-t border-edge/70 p-2">
             {yours ? (
               <>
-                <p className="px-1 text-xs text-amber-300">{ui.yours}</p>
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <p className="text-xs text-amber-300">{ui.yours}</p>
+                  {savedOrigins.available && activeOrigin && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void act("input", { type: "save_login" })}
+                        className="inline-flex items-center gap-1 rounded-md border border-edge bg-panel px-2 py-0.5 text-[10px] font-medium text-ink hover:border-cyan/60"
+                      >
+                        <Bookmark className="h-2.5 w-2.5" />
+                        {loginSavedFlash ? ui.loginSaved : ui.saveLogin}
+                      </button>
+                      {hasSavedLogin && (
+                        <button
+                          type="button"
+                          onClick={() => void clearSavedLogin(activeOrigin)}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-300"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                          {ui.clearLogin}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (draft) void act("input", { type: "text", text: draft }).then((ok) => ok && setDraft("")); }}>
                   <div className="relative flex min-w-0 flex-1 items-center">
                     <input
@@ -618,6 +886,30 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
           </button>
         )}
       </figure>
+
+      {/* Floating Mini-Player (PiP) when scrolled away during a live run */}
+      {live && !inView && picture && !pipClosed && (
+        <div className="fixed bottom-24 right-3 z-40 w-40 overflow-hidden rounded-xl border border-cyan/50 bg-void/95 shadow-2xl sm:bottom-6 sm:right-6 sm:w-52">
+          <div className="flex items-center justify-between gap-1 border-b border-edge/70 px-2 py-1 text-[10px] text-ink">
+            <span className="inline-flex min-w-0 items-center gap-1 truncate">
+              <i className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400 motion-safe:animate-pulse" />
+              <span className="truncate">{host(session?.url ?? null) || ui.live}</span>
+            </span>
+            <button type="button" aria-label={ui.close} onClick={() => setPipClosed(true)} className="shrink-0 text-ink-muted hover:text-ink">
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            aria-label={ui.jumpBack}
+            className="block w-full bg-black/40"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={picture} alt={ui.view} className="h-28 w-full object-cover object-top" />
+          </button>
+        </div>
+      )}
 
       {session?.pendingKind === "plan" && (
         <div className="mt-2 rounded-2xl border border-cyan/40 bg-cyan/10 p-3 text-sm text-ink" data-browser-plan>

@@ -16,6 +16,15 @@ export interface PageElement {
   box?: { x: number; y: number; w: number; h: number };
   /** Visible option labels for <select> controls (capped). */
   options?: string[];
+  /** Same-origin iframe index when the element lives inside an embedded frame. */
+  frameIdx?: number;
+}
+
+export interface TabInfo {
+  i: number;
+  title: string;
+  url: string;
+  active: boolean;
 }
 
 export interface PageMeta {
@@ -34,6 +43,8 @@ export type BrowserAction =
   | { action: "goto"; url: string; note: string; sensitive: boolean }
   | { action: "click"; index: number; note: string; sensitive: boolean }
   | { action: "type"; index: number; text: string; enter: boolean; note: string; sensitive: boolean }
+  | { action: "select"; index: number; value: string; note: string; sensitive: boolean }
+  | { action: "tab"; index: number; note: string; sensitive: boolean }
   | { action: "scroll"; direction: "up" | "down"; note: string; sensitive: boolean }
   | { action: "back" | "wait"; note: string; sensitive: boolean }
   | { action: "tool"; name: string; args: Record<string, unknown>; note: string; sensitive: boolean }
@@ -66,6 +77,15 @@ export function parseBrowserAction(raw: string, elements: readonly PageElement[]
     case "goto": return isPublicWebUrl(data.url) ? { action: "goto", url: data.url, note, sensitive } : null;
     case "click": return element() ? { action: "click", index: data.index as number, note, sensitive } : null;
     case "type": return element() ? { action: "type", index: data.index as number, text: clean(data.text, 1000), enter: data.enter === true, note, sensitive } : null;
+    case "select": {
+      const target = element();
+      const value = clean(data.value, 160);
+      return target && target.tag === "select" && value ? { action: "select", index: data.index as number, value, note, sensitive } : null;
+    }
+    case "tab": {
+      const idx = typeof data.index === "number" && Number.isInteger(data.index) && data.index >= 0 && data.index < 20 ? data.index : -1;
+      return idx >= 0 ? { action: "tab", index: idx, note, sensitive } : null;
+    }
     case "scroll": return { action: "scroll", direction: data.direction === "up" ? "up" : "down", note, sensitive };
     case "back":
     case "wait": return { action: data.action, note, sensitive };
@@ -92,7 +112,9 @@ export type UserInput =
   | { type: "scroll"; direction: "up" | "down" }
   | { type: "back" }
   | { type: "goto"; url: string }
-  | { type: "viewport"; mode: "mobile" | "desktop" };
+  | { type: "viewport"; mode: "mobile" | "desktop" }
+  | { type: "tab"; index: number }
+  | { type: "save_login" };
 
 /** What the user may send to the browser while in control, or null. */
 export function parseUserInput(raw: unknown): UserInput | null {
@@ -106,6 +128,8 @@ export function parseUserInput(raw: unknown): UserInput | null {
     case "back": return { type: "back" };
     case "goto": return isPublicWebUrl(data.url) ? { type: "goto", url: data.url } : null;
     case "viewport": return data.mode === "mobile" || data.mode === "desktop" ? { type: "viewport", mode: data.mode } : null;
+    case "tab": return typeof data.index === "number" && Number.isInteger(data.index) && data.index >= 0 && data.index < 20 ? { type: "tab", index: data.index } : null;
+    case "save_login": return { type: "save_login" };
     default: return null;
   }
 }
@@ -131,7 +155,7 @@ export function detectStuckLoop(history: readonly string[], currentUrl: string |
 
 /** refuse: never done. ask: only after the user taps Approve. */
 export function gateBrowserAction(action: BrowserAction, elements: readonly PageElement[]): ActionGate {
-  if (action.action === "done" || action.action === "fail" || action.action === "handoff") return "allow";
+  if (action.action === "done" || action.action === "fail" || action.action === "handoff" || action.action === "tab") return "allow";
   // A page's own tool can do anything and its description is the page's word, so the user always decides.
   if (action.action === "tool") return "ask";
   const target = action.action === "click" || action.action === "type" ? elements.find((item) => item.i === action.index) : undefined;
