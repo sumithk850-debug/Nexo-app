@@ -22,5 +22,6 @@ jobs:
       - run: npm run test:agent-intelligence
       - run: npm run test:token-accounting
       - run: npm run test:file-edit-engine
+      - run: npm run test:response-renderer
       - run: npm run lint
       - run: npm run build
