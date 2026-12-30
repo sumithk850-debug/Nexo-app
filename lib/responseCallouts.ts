@@ -42,7 +42,8 @@ export function remarkKyvorixCallouts() {
         if (match && firstText) {
           const kind = match[1].toUpperCase() as keyof typeof CALLOUTS;
           const config = CALLOUTS[kind];
-          firstText.value = firstText.value.slice(match[0].length);
+          const remainingText = (firstText.value ?? "").slice(match[0].length);
+          firstText.value = remainingText;
           node.data = {
             ...node.data,
             hName: "div",
@@ -53,7 +54,7 @@ export function remarkKyvorixCallouts() {
               "aria-label": kind.toLowerCase(),
             },
           };
-          if (!firstText.value.trim() && paragraph?.children) {
+          if (!remainingText.trim() && paragraph?.children) {
             paragraph.children = paragraph.children.filter((child) => child !== firstText);
           }
         }
