@@ -4,6 +4,7 @@ on:
     branches:
       - feature/ai-sdk-7-1-intelligence-v1
       - feat/universal-mcp-github-tooling
+      - feat/kyvorix-smart-response-renderer
   pull_request:
     branches:
       - main
@@ -22,5 +23,6 @@ jobs:
       - run: npm run test:agent-intelligence
       - run: npm run test:token-accounting
       - run: npm run test:file-edit-engine
+      - run: npm run test:response-renderer
       - run: npm run lint
       - run: npm run build
