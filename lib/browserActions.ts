@@ -111,6 +111,7 @@ export type UserInput =
   | { type: "key"; key: "Enter" | "Backspace" | "Tab" }
   | { type: "scroll"; direction: "up" | "down" }
   | { type: "back" }
+  | { type: "forward" }
   | { type: "goto"; url: string }
   | { type: "viewport"; mode: "mobile" | "desktop" }
   | { type: "tab"; index: number }
@@ -126,6 +127,7 @@ export function parseUserInput(raw: unknown): UserInput | null {
     case "key": return data.key === "Enter" || data.key === "Backspace" || data.key === "Tab" ? { type: "key", key: data.key } : null;
     case "scroll": return { type: "scroll", direction: data.direction === "up" ? "up" : "down" };
     case "back": return { type: "back" };
+    case "forward": return { type: "forward" };
     case "goto": return isPublicWebUrl(data.url) ? { type: "goto", url: data.url } : null;
     case "viewport": return data.mode === "mobile" || data.mode === "desktop" ? { type: "viewport", mode: data.mode } : null;
     case "tab": return typeof data.index === "number" && Number.isInteger(data.index) && data.index >= 0 && data.index < 20 ? { type: "tab", index: data.index } : null;
@@ -163,4 +165,16 @@ export function gateBrowserAction(action: BrowserAction, elements: readonly Page
   if (action.action === "click" && target?.submits) return "ask";
   if (action.action === "type" && action.enter && target?.submits) return "ask";
   return action.sensitive ? "ask" : "allow";
+}
+
+/** The newest browser run among a chat's messages. */
+export function latestBrowserJobId(messages: ReadonlyArray<{ actionEvents?: ReadonlyArray<{ details?: Record<string, unknown> }> }>): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const events = messages[i].actionEvents ?? [];
+    for (let j = events.length - 1; j >= 0; j -= 1) {
+      const details = events[j].details;
+      if (details?.browser && typeof details.jobId === "string") return details.jobId;
+    }
+  }
+  return undefined;
 }

@@ -604,6 +604,8 @@ async function browse() {
   }
   const browser = await playwright.chromium.launch({ executablePath: executable, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   let timer = null;
+  // Declared out here because the cleanup below needs it: a function declared inside "try" is not visible in "finally".
+  let stopCast = async () => {};
   try {
     const VIEWPORTS = {
       mobile: { width: 412, height: 800, quality: 52 },
@@ -781,6 +783,8 @@ async function browse() {
       }
     }
 
+    stopCast = stopScreencast;
+
     async function startScreencast() {
       await stopScreencast();
       try {
@@ -850,6 +854,20 @@ async function browse() {
         await pause(300);
       }
     }
+    // A page that is still navigating throws while being read. Wait for it rather than telling the model it is empty.
+    async function readPageWhenReady() {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const seen = await page.evaluate(readPage);
+          if (seen.text || seen.elements.length || attempt === 3) return seen;
+        } catch (error) {
+          if (attempt === 3) log("The page could not be read: " + String(error && error.message ? error.message : error).split("\n")[0].slice(0, 200) + "\n");
+        }
+        await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined);
+        await pause(700);
+      }
+      return { title: "", text: "", elements: [], meta: {} };
+    }
     // What the user did while in control. It is never logged: it can be a password.
     async function userInput(input) {
       const cfg = VIEWPORTS[viewportMode] || VIEWPORTS.mobile;
@@ -859,6 +877,7 @@ async function browse() {
       else if (input.type === "key") await page.keyboard.press(input.key);
       else if (input.type === "scroll") { movingFast = true; await page.mouse.wheel(0, input.direction === "up" ? -600 : 600); setTimeout(() => { movingFast = false; }, 600); }
       else if (input.type === "back") await page.goBack({ timeout: 15000 });
+      else if (input.type === "forward") await page.goForward({ timeout: 15000 });
       else if (input.type === "goto") await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
       else if (input.type === "viewport") await applyViewport(input.mode);
       else if (input.type === "tab") await switchTab(input.index);
@@ -945,7 +964,7 @@ async function browse() {
         // While only waiting, the page is not read again, so the numbers of a held action stay valid.
         const seen = holding && !byUser
           ? { title: "", text: "", elements: [], meta: {}, held: true }
-          : await page.evaluate(readPage).catch(() => ({ title: "", text: "", elements: [], meta: {} }));
+          : await readPageWhenReady();
         const tabs = readTabs();
         if (seen.meta && typeof seen.meta === "object") seen.meta.tabCount = tabs.length;
         const cleanSnap = await picture(true);
@@ -982,7 +1001,7 @@ async function browse() {
     return cancelledByServer || (command && command.failed) ? 1 : 0;
   } finally {
     if (timer) clearInterval(timer);
-    await stopScreencast().catch(() => undefined);
+    await stopCast().catch(() => undefined);
     await browser.close().catch(() => undefined);
   }
 }

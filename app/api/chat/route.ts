@@ -71,6 +71,7 @@ import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
 import { MEDIA_GUIDE } from "@/lib/researchMedia";
+import { browserRunContext } from "@/lib/browserAgent.server";
 import { verifyNativeToolContext } from "@/lib/nativeToolSignature.server";
 import { normalizeProviderUsage } from "@/lib/tokenAccounting";
 import { shouldUseParallelSubAgents } from "@/lib/subAgentContract";
@@ -1535,6 +1536,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     };
     if (isCoderMode) coderRemainingTokens = requestTokenBudget;
 
+    systemPrompt += userId ? await browserRunContext(userId, body.browserJobId).catch(() => "") : "";
     const nativeToolVerified = verifyNativeToolContext(body.nativeToolToken, userId, latestResearchQuery);
     const parallelAgentsRequested = body.parallelAgentsEnabled === true;
     const useParallelSubAgents =

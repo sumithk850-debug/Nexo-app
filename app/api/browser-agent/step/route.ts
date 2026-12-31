@@ -5,7 +5,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MAX_BODY_BYTES = 700_000;
+// An observation carries two pictures (clean and numbered), each up to MAX_IMAGE_BASE64_CHARS, plus the page text.
+const MAX_BODY_BYTES = 1_200_000;
 const HEADERS = { "Cache-Control": "no-store" };
 
 /** Called by the browser runner. No user session: the job's one-time token is the proof. */

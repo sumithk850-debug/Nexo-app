@@ -1,32 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  Bookmark,
-  Check,
-  CornerDownLeft,
-  Delete,
-  Download,
-  Eye,
-  EyeOff,
-  FileSpreadsheet,
-  Globe,
-  Hand,
-  Loader2,
-  Lock,
-  Maximize2,
-  Monitor,
-  MousePointerClick,
-  Pause,
-  Play,
-  Send,
-  Smartphone,
-  Square,
-  Trash2,
-  X,
+  ArrowDown, ArrowUp, Bookmark, ChevronLeft, ChevronRight, CornerDownLeft, Delete, Download, Eye, EyeOff, FileSpreadsheet,
+  History, Keyboard, Loader2, Monitor, MousePointerClick, Pause, Play, Send, Smartphone, Square, Trash2, X,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 import { supabase } from "@/lib/supabase";
@@ -57,42 +35,30 @@ type ViewportMode = "mobile" | "desktop";
 
 const POLL_MS = 650;
 const FINISHED = ["done", "failed", "cancelled"];
-const DEFAULT_SCREEN = { w: 412, h: 800 };
-const DESKTOP_SCREEN = { w: 1280, h: 800 };
 
 const TEXT = {
   en: {
-    view: "Live browser", live: "LIVE", ws: "LIVE HD", poll: "SYNC", last: "Last picture",
-    starting: "Starting a private browser…", opening: "Opening the website…", first: "Capturing the first frame…",
-    stageQueue: "Queued", stageBoot: "Launching Chrome", stageOpen: "Opening page", stageLive: "Streaming",
+    browser: "Browser", yours: "You are in control", connecting: "Connecting to live view...",
+    takeover: "Take control", giveback: "Resume task", history: "View history", stop: "Stop", pause: "Pause", resume: "Resume",
     plan: "Here is my plan", start: "Start", cancel: "Cancel", ask: "Allow this step?", approve: "Approve", deny: "Don't allow",
-    handoff: "This step needs you", handoffNote: "Take over, do it yourself on the picture, then give control back. Nothing you type is put in the chat or shown to the AI as text.",
-    takeover: "Take over", giveback: "Give control back", pause: "Pause", resume: "Resume", stop: "Stop",
-    paused: "Paused. The browser is waiting for you.", yours: "You are in control. Tap the picture to click.",
-    typeHere: "Type into the page", goUrl: "Enter https:// URL and press Enter", send: "Send", back: "Back",
-    showText: "Show text", hideText: "Hide text", mobile: "Mobile view", desktop: "Desktop view",
+    handoff: "This step needs you", handoffNote: "Take control, do it, then press Resume task. What you type is not put in the chat.",
+    paused: "Paused", keyboard: "Keyboard", typeHere: "Type into the page", goUrl: "Go to https:// address", send: "Send",
+    back: "Back", forward: "Forward", showText: "Show text", hideText: "Hide text", mobile: "Mobile view", desktop: "Desktop view",
     pick: "Select from screen", picking: "Tap an item on the picture to add it to your message",
-    close: "Close", step: "Picture after this step", now: "Back to live", timeline: "Steps",
-    replay: "Replay", stopReplay: "Stop replay", exportMd: "Report", exportXlsx: "Excel",
-    saveLogin: "Save login", loginSaved: "Login saved", clearLogin: "Clear login",
-    jumpBack: "Back to viewer", tab: "Tab",
+    close: "Close", step: "Picture after this step", replay: "Replay", stopReplay: "Stop replay", exportMd: "Report", exportXlsx: "Excel",
+    saveLogin: "Save login", loginSaved: "Login saved", clearLogin: "Clear login", tab: "Tab",
     failed: "That did not go through. Try again.",
   },
   si: {
-    view: "Browser එක සජීවීව", live: "සජීවී", ws: "සජීවී WS", poll: "SYNC", last: "අන්තිම පින්තූරය",
-    starting: "පෞද්ගලික browser එකක් පටන් ගන්නවා…", opening: "වෙබ් අඩවිය විවෘත කරනවා…", first: "පළමු පින්තූරය ගන්නවා…",
-    stageQueue: "පෝලිමේ", stageBoot: "Chrome පටන්ගනිමින්", stageOpen: "පිටුව විවෘත කරමින්", stageLive: "සජීවී දසුන",
+    browser: "Browser", yours: "පාලනය ඔයා ළඟයි", connecting: "සජීවී දසුනට සම්බන්ධ වෙනවා...",
+    takeover: "පාලනය ගන්න", giveback: "Task එක දිගටම කරන්න", history: "History බලන්න", stop: "අවසන් කරන්න", pause: "නවත්තන්න", resume: "දිගටම කරන්න",
     plan: "මගේ සැලැස්ම මෙන්න", start: "පටන් ගන්න", cancel: "එපා", ask: "මේ පියවරට ඉඩ දෙනවද?", approve: "ඉඩ දෙනවා", deny: "ඉඩ නොදෙන්න",
-    handoff: "මේ පියවර ඔයා කරන්න ඕන", handoffNote: "පාලනය අරගෙන පින්තූරය උඩම කරලා, ආයෙත් පාලනය දෙන්න. ඔයා type කරන දේ chat එකට යන්නේවත් AI එකට text විදිහට පෙන්නන්නේවත් නැහැ.",
-    takeover: "පාලනය ගන්න", giveback: "පාලනය ආපහු දෙන්න", pause: "නවත්තන්න", resume: "දිගටම කරන්න", stop: "අවසන් කරන්න",
-    paused: "තාවකාලිකව නවතා ඇත. Browser එක ඔයා එනකම් ඉන්නවා.", yours: "පාලනය ඔයා ළඟයි. Click කරන්න පින්තූරය tap කරන්න.",
-    typeHere: "Page එකේ type කරන්න", goUrl: "https:// URL එක ලියා Enter ඔබන්න", send: "යවන්න", back: "ආපහු",
-    showText: "අකුරු පෙන්වන්න", hideText: "අකුරු සඟවන්න", mobile: "Mobile දසුන", desktop: "Desktop දසුන",
+    handoff: "මේ පියවර ඔයා කරන්න ඕන", handoffNote: "පාලනය අරගෙන ඒක කරලා, “Task එක දිගටම කරන්න” ඔබන්න. ඔයා type කරන දේ chat එකට යන්නේ නැහැ.",
+    paused: "නවතා ඇත", keyboard: "Keyboard", typeHere: "Page එකේ type කරන්න", goUrl: "https:// address එකකට යන්න", send: "යවන්න",
+    back: "ආපහු", forward: "ඉදිරියට", showText: "අකුරු පෙන්වන්න", hideText: "අකුරු සඟවන්න", mobile: "Mobile දසුන", desktop: "Desktop දසුන",
     pick: "Screen එකෙන් තෝරන්න", picking: "ඔයාගේ message එකට දාන්න පින්තූරයේ දෙයක් tap කරන්න",
-    close: "වසන්න", step: "මේ පියවරෙන් පස්සේ පින්තූරය", now: "සජීවී දසුනට", timeline: "පියවර",
-    replay: "Replay", stopReplay: "Replay නවතන්න", exportMd: "Report", exportXlsx: "Excel",
-    saveLogin: "Login save කරන්න", loginSaved: "Login save වුණා", clearLogin: "Login මකන්න",
-    jumpBack: "Viewer එකට", tab: "Tab",
+    close: "වසන්න", step: "මේ පියවරෙන් පස්සේ පින්තූරය", replay: "Replay", stopReplay: "Replay නවතන්න", exportMd: "Report", exportXlsx: "Excel",
+    saveLogin: "Login save කරන්න", loginSaved: "Login save වුණා", clearLogin: "Login මකන්න", tab: "Tab",
     failed: "ඒක යැවුණේ නැහැ. නැවත උත්සාහ කරන්න.",
   },
 };
@@ -172,34 +138,31 @@ function StepThumb({ jobId, shot, label, active, onClick }: { jobId: string; sho
   );
 }
 
-/** The browser run inside the reply's timeline: Realtime WS + SSE stream, WebP double-buffering, PiP, tabs, replay & exports. */
+/** The browser run inside the reply's timeline: a plain picture card, a full-screen live view and a history page. */
 export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { jobId: string; lang: "en" | "si"; answered: boolean; onStatusChange?: (jobId: string, status: string) => void }) {
   const ui = TEXT[lang];
   const [session, setSession] = useState<Session | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const [past, setPast] = useState<{ index: number; src: string } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [screen, setScreen] = useState<"closed" | "live" | "history">("closed");
   const [picking, setPicking] = useState(false);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [urlDraft, setUrlDraft] = useState("");
-  const [editingUrl, setEditingUrl] = useState(false);
   const [maskInput, setMaskInput] = useState(true);
+  const [keyboard, setKeyboard] = useState(false);
   const [viewport, setViewport] = useState<ViewportMode>("mobile");
-  const [frameSize, setFrameSize] = useState<{ w: number; h: number }>(DEFAULT_SCREEN);
-  const [streamMode, setStreamMode] = useState<"ws" | "sse" | "poll">("sse");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [tabs, setTabs] = useState<TabInfo[]>([]);
   const [tapRipple, setTapRipple] = useState<{ x: number; y: number; at: number } | null>(null);
-  const [inView, setInView] = useState(true);
-  const [pipClosed, setPipClosed] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [savedOrigins, setSavedOrigins] = useState<{ available: boolean; origins: string[] }>({ available: false, origins: [] });
   const [loginSavedFlash, setLoginSavedFlash] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
 
-  const cardRef = useRef<HTMLElement | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const shownSeq = useRef(0);
   const wsLastAt = useRef(0);
   const wsActiveTopic = useRef<string | null>(null);
@@ -245,25 +208,16 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     }
   }, [jobId, swapPicture]);
 
-  // Watch visibility of the browser card so a floating PiP mini-player shows when scrolled away.
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => setInView(entries[0]?.isIntersecting ?? true),
-      { threshold: 0.12 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   useEffect(() => {
     if (session?.pendingKind === "handoff") setMaskInput(true);
   }, [session?.pendingKind]);
 
   useEffect(() => {
-    if (!editingUrl) setUrlDraft(session?.url ?? "");
-  }, [session?.url, editingUrl]);
+    if (screen === "closed") return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [screen]);
 
   // Load saved login origins (gracefully silent if table migration is not run yet).
   useEffect(() => {
@@ -307,7 +261,6 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
         const url = base64ToBlobUrl(payload.data, payload.mime || "image/jpeg");
         if (!url) return;
         wsLastAt.current = Date.now();
-        setStreamMode("ws");
         if (Array.isArray(payload.tabs)) setTabs(payload.tabs);
         void swapPicture(url, () => stopped);
       })
@@ -347,7 +300,6 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
     };
 
     const startPolling = async () => {
-      if (Date.now() - wsLastAt.current >= 3000) setStreamMode("poll");
       let misses = 0;
       const poll = async () => {
         if (stopped || finished || document.hidden) return;
@@ -368,7 +320,6 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       if (stopped || finished || document.hidden) return;
       controller = new AbortController();
       try {
-        if (Date.now() - wsLastAt.current >= 3000) setStreamMode("sse");
         const response = await authenticatedFetch(`/api/browser-agent/stream?id=${jobId}`, {
           cache: "no-store",
           signal: controller.signal,
@@ -484,12 +435,7 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   async function toggleViewport() {
     const next: ViewportMode = viewport === "mobile" ? "desktop" : "mobile";
     setViewport(next);
-    setFrameSize(next === "desktop" ? DESKTOP_SCREEN : DEFAULT_SCREEN);
-    const ok = await act("input", { type: "viewport", mode: next });
-    if (!ok) {
-      setViewport(viewport);
-      setFrameSize(viewport === "desktop" ? DESKTOP_SCREEN : DEFAULT_SCREEN);
-    }
+    if (!await act("input", { type: "viewport", mode: next })) setViewport(viewport);
   }
 
   async function showStep(index: number, shot: number) {
@@ -507,11 +453,12 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
   }
 
   function tapScreen(event: MouseEvent<HTMLDivElement>) {
+    if (swiped.current) { swiped.current = false; return; }
     const area = event.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (event.clientX - area.left) / area.width));
     const y = Math.min(1, Math.max(0, (event.clientY - area.top) / area.height));
-    if (session?.control === "user" && !past) {
-      // Optimistic tap ripple immediately on touch (zero waiting for round-trip).
+    if (session?.control === "user") {
+      // Shown at once, without waiting for the round trip.
       const at = Date.now();
       setTapRipple({ x, y, at });
       window.setTimeout(() => setTapRipple((prev) => (prev?.at === at ? null : prev)), 750);
@@ -523,16 +470,46 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
       if (!hit) return;
       window.dispatchEvent(new CustomEvent(BROWSER_PICK_EVENT, { detail: `[${host(session.url)}: ${hit.tag}${hit.label ? ` "${hit.label}"` : ""}]` }));
       setPicking(false);
-    } else setOpen(true);
+      setScreen("closed");
+    }
+  }
+
+  // A vertical swipe on the picture scrolls the page while the user is in control.
+  function touchBegin(event: TouchEvent<HTMLDivElement>) {
+    swiped.current = false;
+    const touch = event.touches[0];
+    touchStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }
+  function touchFinish(event: TouchEvent<HTMLDivElement>) {
+    const from = touchStart.current;
+    const touch = event.changedTouches[0];
+    touchStart.current = null;
+    if (!from || !touch || session?.control !== "user") return;
+    const dy = touch.clientY - from.y;
+    if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(touch.clientX - from.x)) return;
+    swiped.current = true;
+    void act("input", { type: "scroll", direction: dy > 0 ? "up" : "down" });
   }
 
   function submitUrl() {
     const trimmed = urlDraft.trim();
     if (!trimmed) return;
     const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    void act("input", { type: "goto", url: normalized }).then((ok) => {
-      if (ok) setEditingUrl(false);
-    });
+    void act("input", { type: "goto", url: normalized }).then((ok) => { if (ok) setUrlDraft(""); });
+  }
+
+  // Taking over always lands on the live view, where the user can actually touch the page.
+  async function takeControl() {
+    closePast();
+    setPicking(false);
+    setScreen("live");
+    await act("takeover");
+  }
+  function closeScreen() {
+    closePast();
+    setPicking(false);
+    setKeyboard(false);
+    setScreen("closed");
   }
 
   function exportMarkdown() {
@@ -582,379 +559,230 @@ export function BrowserLiveView({ jobId, lang, answered, onStatusChange }: { job
 
   const live = !session || !FINISHED.includes(session.status);
   const yours = session?.control === "user" && live;
+  const planning = session?.pendingKind === "plan";
+  const canAct = live && Boolean(session) && !planning;
   const activeOrigin = originOf(session?.url ?? null);
   const hasSavedLogin = Boolean(activeOrigin && savedOrigins.origins.includes(activeOrigin));
-  const stage = !session || session.status === "starting" ? ui.starting : !session.url ? ui.opening : ui.first;
-  const stageIndex = picture ? 3 : session?.url ? 2 : session && session.status !== "starting" ? 1 : 0;
-  const shownPicture = past?.src ?? picture;
-  const latestStep = session?.steps[session.steps.length - 1] ?? null;
-  const isDesktopAspect = frameSize.w > frameSize.h;
-  const frameStyle = isDesktopAspect
-    ? { width: "100%", aspectRatio: `${frameSize.w} / ${frameSize.h}` }
-    : { width: `min(100%, calc(62vh * ${frameSize.w} / ${frameSize.h}))`, aspectRatio: `${frameSize.w} / ${frameSize.h}` };
+  // Before the first page opens the runner only has an empty white tab to show.
+  const shot = session?.url === "about:blank" ? null : picture;
+  const connecting = live && !shot && !planning;
 
-  const secondary = "inline-flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 rounded-xl border border-edge bg-panel px-2.5 text-xs font-semibold text-ink disabled:opacity-50";
-  const primary = "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-sm font-semibold text-black disabled:opacity-50";
+  const blue = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-blue-600 px-6 text-sm font-semibold text-white disabled:opacity-50";
+  const plain = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-edge bg-panel px-6 text-sm font-semibold text-ink disabled:opacity-50";
+  const round = "inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-edge bg-panel text-ink disabled:opacity-40";
+  const icon = "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink disabled:opacity-40";
+
+  const frame = (source: string) => (
+    <div className={`relative w-full select-none ${yours || picking ? "cursor-crosshair" : ""}`} onClick={tapScreen} onTouchStart={touchBegin} onTouchEnd={touchFinish} style={yours ? { touchAction: "none" } : undefined} data-browser-screen>
+      {/* No key on img: a remount would flash blank between live frames. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={source} alt={host(session?.url ?? null)} draggable={false} className="kvx-frame-smooth mx-auto block h-auto w-full" />
+      {tapRipple && !past && (
+        <span key={tapRipple.at} style={{ left: `${tapRipple.x * 100}%`, top: `${tapRipple.y * 100}%` }} className="pointer-events-none absolute"><span className="kvx-ripple" /></span>
+      )}
+      {!past && live && !yours && session?.cursor && (
+        <span key={session.cursor.at} style={{ left: `${session.cursor.x * 100}%`, top: `${session.cursor.y * 100}%` }} className="pointer-events-none absolute">
+          <span className="kvx-ripple" />
+          <MousePointerClick className="h-5 w-5 text-white drop-shadow-[0_0_4px_rgba(0,0,0,0.9)]" aria-hidden="true" />
+        </span>
+      )}
+      {!past && picking && session?.elements.map((item, index) => (
+        <span key={index} aria-hidden="true" className="pointer-events-none absolute rounded border border-blue-500 bg-blue-500/15" style={{ left: `${item.box.x * 100}%`, top: `${item.box.y * 100}%`, width: `${item.box.w * 100}%`, height: `${item.box.h * 100}%` }} />
+      ))}
+    </div>
+  );
+
+  const connectingPill = (
+    <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-sm font-medium text-white" role="status">
+      <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />{ui.connecting}
+    </span>
+  );
+
+  // What the run is waiting on the user for. Shown in the chat and in the live view, so neither is a dead end.
+  const question = session && live ? (
+    session.pendingKind === "plan" ? (
+      <div className="rounded-2xl border border-edge bg-panel p-3 text-sm text-ink" data-browser-plan>
+        <p className="font-semibold">{ui.plan}</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-5">{session.plan.map((step, index) => <li key={index} className="break-words">{step}</li>)}</ol>
+        <div className="mt-3 flex gap-2">
+          <button type="button" disabled={sending} onClick={() => void act("approve")} className={blue}>{ui.start}</button>
+          <button type="button" disabled={sending} onClick={() => void act("deny")} className={plain}>{ui.cancel}</button>
+        </div>
+      </div>
+    ) : session.pendingKind === "handoff" ? (
+      <div className="rounded-2xl border border-amber-400/50 bg-panel p-3 text-sm text-ink" data-browser-handoff>
+        <p className="font-semibold">{ui.handoff}</p>
+        <p className="mt-1 break-words text-xs">{session.pending}</p>
+        <p className="mt-1 text-xs text-ink-muted">{ui.handoffNote}</p>
+        <button type="button" disabled={sending} onClick={() => void act("deny")} className="mt-2 text-xs font-semibold text-ink-muted underline underline-offset-4">{ui.cancel}</button>
+      </div>
+    ) : session.pendingKind === "action" ? (
+      <div className="rounded-2xl border border-amber-400/50 bg-panel p-3 text-sm text-ink">
+        <p className="font-semibold">{ui.ask}</p>
+        <p className="mt-1 break-words text-xs text-ink-muted">{session.pending}</p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" disabled={sending} onClick={() => void act("approve")} className={blue}>{ui.approve}</button>
+          <button type="button" disabled={sending} onClick={() => void act("deny")} className={plain}>{ui.deny}</button>
+        </div>
+      </div>
+    ) : null
+  ) : null;
+
+  const stepRows = (withPictures: boolean) => session && (
+    <ul>
+      {session.steps.map((step, index) => (
+        <li key={`${index}-${step.label}`} className="relative flex min-w-0 items-start gap-3 pb-3 text-sm leading-5 last:pb-0" data-step-state={step.state}>
+          {index < session.steps.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-[9px] top-6 w-px bg-edge" />}
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+            {step.state === "running" && live ? <Loader2 className="h-4 w-4 text-ink-muted motion-safe:animate-spin" aria-label="running" />
+              : step.state === "failed" ? <X className="h-4 w-4 text-rose-400" aria-label="failed" />
+                : <Monitor className="h-4 w-4 text-ink-muted" aria-label={step.state} />}
+          </span>
+          {withPictures && step.shot ? (
+            <button type="button" onClick={() => void showStep(index, step.shot!)} aria-label={`${ui.step}: ${step.label}`} className={`min-w-0 flex-1 break-words text-left underline underline-offset-4 ${past?.index === index ? "text-blue-400" : "text-ink"}`}>{step.label}</button>
+          ) : <span className="min-w-0 flex-1 break-words text-ink">{step.label}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+
+  const overlay = screen !== "closed" && typeof document !== "undefined" ? createPortal(
+    <div className="fixed inset-0 z-[90] flex flex-col bg-void text-ink" role="dialog" aria-modal="true" aria-label={ui.browser} data-browser-full={screen}>
+      <header className="flex shrink-0 items-center gap-1 px-2 py-2">
+        <button type="button" className={icon} aria-label={ui.close} onClick={() => (screen === "history" && live ? (closePast(), setScreen("live")) : closeScreen())}>
+          {yours && screen === "live" ? <X className="h-5 w-5" /> : <ChevronLeft className="h-6 w-6" />}
+        </button>
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{screen === "history" ? ui.history : yours ? ui.yours : ui.browser}</h2>
+        {screen === "live" && yours && (
+          <>
+            <button type="button" className={icon} aria-label={ui.back} onClick={() => void act("input", { type: "back" })}><ChevronLeft className="h-5 w-5" /></button>
+            <button type="button" className={icon} aria-label={ui.forward} onClick={() => void act("input", { type: "forward" })}><ChevronRight className="h-5 w-5" /></button>
+          </>
+        )}
+        {screen === "live" && canAct && !yours && (
+          <>
+            {shot && session!.elements.length > 0 && (
+              <button type="button" className={`${icon} ${picking ? "bg-blue-600 text-white" : ""}`} aria-label={ui.pick} aria-pressed={picking} onClick={() => setPicking((value) => !value)}><MousePointerClick className="h-5 w-5" /></button>
+            )}
+            <button type="button" disabled={sending} className={icon} aria-label={session!.paused ? ui.resume : ui.pause} onClick={() => void act(session!.paused ? "resume" : "pause")}>
+              {session!.paused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
+            </button>
+            <button type="button" disabled={sending} className={`${icon} text-rose-400`} aria-label={ui.stop} onClick={() => void act("stop")}><Square className="h-4 w-4" /></button>
+          </>
+        )}
+      </header>
+
+      {screen === "live" && tabs.length > 1 && (
+        <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2">
+          {tabs.map((tab) => (
+            <button key={tab.i} type="button" title={tab.url} onClick={() => void act("input", { type: "tab", index: tab.i })} className={`max-w-[10rem] shrink-0 truncate rounded-full border px-3 py-1 text-xs ${tab.active ? "border-blue-500 text-ink" : "border-edge text-ink-muted"}`}>
+              {host(tab.url) || `${ui.tab} ${tab.i + 1}`}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {screen === "history" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+          {past && <div className="mb-4 overflow-hidden rounded-xl border-2 border-blue-500">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={past.src} alt={ui.step} className="block h-auto w-full" /></div>}
+          {stepRows(true)}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {(session?.steps.filter((step) => step.shot).length ?? 0) > 1 && (
+              <button type="button" onClick={() => (replaying ? closePast() : setReplaying(true))} className={plain}>
+                {replaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}{replaying ? ui.stopReplay : ui.replay}
+              </button>
+            )}
+            <button type="button" onClick={exportMarkdown} className={plain}><Download className="h-4 w-4" />{ui.exportMd}</button>
+            <button type="button" disabled={exporting} onClick={() => void exportExcel()} className={plain}><FileSpreadsheet className="h-4 w-4" />{ui.exportXlsx}</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {shot ? <div className="my-auto w-full">{frame(shot)}</div> : <div className="flex flex-1 items-center justify-center">{connecting ? connectingPill : null}</div>}
+            {picking && <p className="px-4 py-2 text-center text-xs text-blue-400">{ui.picking}</p>}
+            {session?.paused && live && <p className="px-4 py-2 text-center text-xs text-amber-400">{ui.paused}</p>}
+          </div>
+
+          <div className="shrink-0 space-y-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+            {error && <p className="text-xs text-rose-400" role="alert">{error}</p>}
+            {!yours && question}
+            {yours && keyboard && (
+              <div className="space-y-2">
+                <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (draft) void act("input", { type: "text", text: draft }).then((ok) => ok && setDraft("")); }}>
+                  <div className="relative flex min-w-0 flex-1 items-center">
+                    <input type={maskInput ? "password" : "text"} autoComplete="off" value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} placeholder={ui.typeHere} aria-label={ui.typeHere} className="min-h-11 min-w-0 flex-1 rounded-full border border-edge bg-panel pl-4 pr-10 text-base text-ink" />
+                    <button type="button" onClick={() => setMaskInput((value) => !value)} aria-label={maskInput ? ui.showText : ui.hideText} className="absolute right-2 inline-flex h-8 w-8 items-center justify-center text-ink-muted">
+                      {maskInput ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <button type="submit" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" aria-label={ui.send}><Send className="h-4 w-4" /></button>
+                </form>
+                <form onSubmit={(event) => { event.preventDefault(); submitUrl(); }}>
+                  <input type="url" inputMode="url" value={urlDraft} onChange={(event) => setUrlDraft(event.target.value)} placeholder={ui.goUrl} aria-label={ui.goUrl} className="min-h-11 w-full rounded-full border border-edge bg-panel px-4 text-base text-ink" />
+                </form>
+                <div className="flex justify-between gap-2">
+                  <button type="button" className={round} aria-label="Enter" onClick={() => void act("input", { type: "key", key: "Enter" })}><CornerDownLeft className="h-4 w-4" /></button>
+                  <button type="button" className={round} aria-label="Backspace" onClick={() => void act("input", { type: "key", key: "Backspace" })}><Delete className="h-4 w-4" /></button>
+                  <button type="button" className={round} aria-label="Scroll up" onClick={() => void act("input", { type: "scroll", direction: "up" })}><ArrowUp className="h-4 w-4" /></button>
+                  <button type="button" className={round} aria-label="Scroll down" onClick={() => void act("input", { type: "scroll", direction: "down" })}><ArrowDown className="h-4 w-4" /></button>
+                  <button type="button" className={round} aria-label={viewport === "mobile" ? ui.desktop : ui.mobile} onClick={() => void toggleViewport()}>{viewport === "mobile" ? <Monitor className="h-4 w-4" /> : <Smartphone className="h-4 w-4" />}</button>
+                </div>
+                {savedOrigins.available && activeOrigin && (
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => void act("input", { type: "save_login" })} className={plain}><Bookmark className="h-4 w-4" />{loginSavedFlash ? ui.loginSaved : ui.saveLogin}</button>
+                    {hasSavedLogin && <button type="button" onClick={() => void clearSavedLogin(activeOrigin)} className={plain}><Trash2 className="h-4 w-4" />{ui.clearLogin}</button>}
+                  </div>
+                )}
+              </div>
+            )}
+            {yours ? (
+              <div className="flex items-center gap-3">
+                <button type="button" disabled={sending} className={round} aria-label={ui.stop} onClick={() => void act("stop")}><Square className="h-4 w-4" /></button>
+                <button type="button" disabled={sending} onClick={() => void act("giveback").then((ok) => { if (ok) setKeyboard(false); })} className={`${blue} flex-1`}>{ui.giveback}</button>
+                <button type="button" className={`${round} ${keyboard ? "bg-blue-600 text-white" : ""}`} aria-label={ui.keyboard} aria-pressed={keyboard} onClick={() => setKeyboard((value) => !value)}><Keyboard className="h-5 w-5" /></button>
+              </div>
+            ) : (
+              <>
+                {canAct && <button type="button" disabled={sending} onClick={() => void takeControl()} className={`${blue} w-full`}>{ui.takeover}</button>}
+                <button type="button" onClick={() => { setPicking(false); setScreen("history"); }} className={`${plain} w-full`}>{ui.history}</button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>,
+    document.body,
+  ) : null;
 
   return (
     <div className="mt-2 min-w-0" data-browser-run={session?.status ?? "loading"}>
-      {session && (
-        <ul className="space-y-1.5">
-          {session.steps.map((step, index) => (
-            <li key={`${index}-${step.label}`} className="flex min-w-0 items-start gap-2 text-sm leading-5" data-step-state={step.state}>
-              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                {step.state === "done" ? <Check className="h-4 w-4 text-emerald-400" aria-label="done" />
-                  : step.state === "failed" ? <X className="h-4 w-4 text-rose-400" aria-label="failed" />
-                    : step.state === "running" && live ? <Loader2 className="h-3.5 w-3.5 text-cyan motion-safe:animate-spin" aria-label="running" />
-                      : <span className="h-3 w-3 rounded-full border border-amber-300" aria-label="waiting" />}
-              </span>
-              <span className="min-w-0 flex-1 break-words text-ink">{step.label}</span>
-              {step.shot && (
-                <button type="button" onClick={() => void showStep(index, step.shot!)} aria-label={ui.step} className={`mt-0.5 shrink-0 text-xs ${past?.index === index ? "text-cyan" : "text-ink-muted hover:text-ink"}`}>
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      {stepRows(false)}
 
-      <figure ref={cardRef} className={`mt-3 overflow-hidden rounded-2xl border border-edge bg-panel/60 ${live ? "kvx-live" : ""}`}>
-        {/* Multi-tab bar when 2+ tabs exist */}
-        {tabs.length > 1 && (
-          <div className="flex items-center gap-1 overflow-x-auto border-b border-edge/60 bg-void/50 px-2 py-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.i}
-                type="button"
-                onClick={() => void act("input", { type: "tab", index: tab.i })}
-                className={`max-w-[9rem] shrink-0 truncate rounded-md border px-2 py-0.5 text-[10px] font-medium ${tab.active ? "border-cyan/60 bg-cyan/15 text-cyan" : "border-edge/50 bg-panel/60 text-ink-muted hover:text-ink"}`}
-                title={tab.url}
-              >
-                {host(tab.url) || `${ui.tab} ${tab.i + 1}`}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <figcaption className="flex items-center gap-2 border-b border-edge/70 px-3 py-2 text-[11px] text-ink-muted">
-          <span className="flex shrink-0 gap-1" aria-hidden="true">
-            <i className="h-2 w-2 rounded-full bg-rose-400/70" />
-            <i className="h-2 w-2 rounded-full bg-amber-300/70" />
-            <i className="h-2 w-2 rounded-full bg-emerald-400/70" />
-          </span>
-          {yours && editingUrl ? (
-            <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); submitUrl(); }}>
-              <input
-                type="url"
-                value={urlDraft}
-                onChange={(e) => setUrlDraft(e.target.value)}
-                onBlur={() => setEditingUrl(false)}
-                autoFocus
-                placeholder={ui.goUrl}
-                className="min-w-0 flex-1 rounded-full border border-cyan/50 bg-void px-2.5 py-0.5 text-[11px] text-ink outline-none"
-              />
-            </form>
-          ) : (
-            <button
-              type="button"
-              disabled={!yours}
-              onClick={() => { if (yours) { setUrlDraft(session?.url ?? "https://"); setEditingUrl(true); } }}
-              className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-void/60 px-2.5 py-1 text-left ${yours ? "cursor-text hover:ring-1 hover:ring-cyan/40" : "cursor-default"}`}
-              title={yours ? ui.goUrl : session?.url ?? ui.view}
-            >
-              {session?.url ? <><Lock className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{host(session.url)}</span></> : <><Globe className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{ui.view}</span></>}
-            </button>
-          )}
-          {live && session && (
-            <button
-              type="button"
-              onClick={() => void toggleViewport()}
-              aria-label={viewport === "mobile" ? ui.desktop : ui.mobile}
-              title={viewport === "mobile" ? ui.desktop : ui.mobile}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-edge/60 bg-void/50 text-ink-muted hover:text-ink"
-            >
-              {viewport === "mobile" ? <Monitor className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
-            </button>
-          )}
-          {live && <span className="hidden shrink-0 font-mono text-[10px] text-ink-muted sm:inline">{formatElapsed(elapsedMs)}</span>}
-          {past ? <button type="button" onClick={closePast} className="shrink-0 font-semibold text-cyan">{ui.now}</button>
-            : live ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300">
-                <i className="h-1.5 w-1.5 rounded-full bg-rose-400 motion-safe:animate-pulse" />
-                {streamMode === "ws" ? ui.ws : streamMode === "sse" ? ui.live : ui.poll}
-              </span>
-            ) : <span className="shrink-0">{ui.last}</span>}
-          {shownPicture && <button type="button" onClick={() => setOpen(true)} aria-label={ui.view} className="shrink-0"><Maximize2 className="h-3.5 w-3.5" /></button>}
-        </figcaption>
-
-        <div className="relative mx-auto bg-void/40 transition-all duration-200" style={frameStyle}>
-          {shownPicture ? (
-            <div className={`absolute inset-0 ${yours || picking ? "cursor-crosshair" : "cursor-pointer"}`} onClick={tapScreen} data-browser-screen>
-              {/* No key on img: prevents blank flash/remount flicker between live frames */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={shownPicture}
-                alt={host(session?.url ?? null)}
-                onLoad={(event) => {
-                  if (past) return;
-                  const img = event.currentTarget;
-                  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-                    setFrameSize({ w: img.naturalWidth, h: img.naturalHeight });
-                  }
-                }}
-                className="kvx-frame-smooth h-full w-full object-contain object-top"
-              />
-              {/* Optimistic user tap ripple */}
-              {!past && tapRipple && (
-                <span key={tapRipple.at} style={{ left: `${tapRipple.x * 100}%`, top: `${tapRipple.y * 100}%` }} className="pointer-events-none absolute">
-                  <span className="kvx-ripple" />
-                </span>
-              )}
-              {!past && live && session?.cursor && (
-                <span key={session.cursor.at} style={{ left: `${session.cursor.x * 100}%`, top: `${session.cursor.y * 100}%` }} className="pointer-events-none absolute transition-all duration-300">
-                  <span className="kvx-ripple" />
-                  <MousePointerClick className="h-5 w-5 text-white drop-shadow-[0_0_4px_rgba(0,0,0,0.9)]" aria-hidden="true" />
-                </span>
-              )}
-              {!past && picking && session?.elements.map((item, index) => (
-                <span key={index} aria-hidden="true" className="pointer-events-none absolute rounded border border-cyan/80 bg-cyan/10" style={{ left: `${item.box.x * 100}%`, top: `${item.box.y * 100}%`, width: `${item.box.w * 100}%`, height: `${item.box.h * 100}%` }} />
-              ))}
-            </div>
-          ) : (
-            <div className="absolute inset-0 flex flex-col gap-3 p-4" data-browser-placeholder>
-              <span className="kvx-skeleton h-8 rounded-lg" />
-              <span className="kvx-skeleton h-28 rounded-xl" />
-              <span className="kvx-skeleton h-3 w-4/5 rounded" />
-              <span className="kvx-skeleton h-3 w-3/5 rounded" />
-              <span className="grid grid-cols-2 gap-3"><span className="kvx-skeleton h-20 rounded-xl" /><span className="kvx-skeleton h-20 rounded-xl" /></span>
-              {live && <span className="kvx-scan" />}
-              {live && (
-                <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4" role="status">
-                  <span className="kvx-live flex h-14 w-14 items-center justify-center rounded-full bg-void/90"><Globe className="h-6 w-6 text-cyan motion-safe:animate-pulse" aria-hidden="true" /></span>
-                  <span className="rounded-full bg-void/90 px-3 py-1.5 text-xs font-semibold text-ink">{stage}</span>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {[ui.stageQueue, ui.stageBoot, ui.stageOpen, ui.stageLive].map((label, idx) => (
-                      <span key={label} className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${idx < stageIndex ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300" : idx === stageIndex ? "border-cyan/60 bg-cyan/15 text-cyan" : "border-edge/60 bg-void/70 text-ink-muted"}`}>
-                        {label}
-                      </span>
-                    ))}
-                  </div>
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Live narration strip */}
-        {live && latestStep && session && session.pendingKind !== "plan" && (
-          <div className="flex items-center gap-2 border-t border-edge/60 bg-void/40 px-3 py-1.5 text-[11px] text-ink-muted">
-            <Loader2 className="h-3 w-3 shrink-0 text-cyan motion-safe:animate-spin" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">{latestStep.label}</span>
-            <span className="shrink-0 font-mono text-[10px] sm:hidden">{formatElapsed(elapsedMs)}</span>
-          </div>
-        )}
-
-        {/* Horizontal step thumbnail timeline strip */}
-        {shotSteps.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto border-t border-edge/60 bg-void/30 px-2.5 py-2" aria-label={ui.timeline}>
-            {shotSteps.map(({ step, index }) => (
-              <StepThumb
-                key={`${index}-${step.shot}`}
-                jobId={jobId}
-                shot={step.shot!}
-                label={step.label}
-                active={past?.index === index}
-                onClick={() => void showStep(index, step.shot!)}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Replay & Export toolbar */}
-        {session && (shotSteps.length > 0 || !live) && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-edge/60 bg-void/25 px-2.5 py-1.5">
-            {shotSteps.length > 1 && (
-              <button
-                type="button"
-                onClick={() => (replaying ? closePast() : setReplaying(true))}
-                className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60"
-              >
-                {replaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                {replaying ? ui.stopReplay : ui.replay}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={exportMarkdown}
-              className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60"
-            >
-              <Download className="h-3 w-3" />
-              {ui.exportMd}
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={() => void exportExcel()}
-              className="inline-flex items-center gap-1 rounded-lg border border-edge/70 bg-panel px-2 py-1 text-[11px] font-medium text-ink hover:border-cyan/60 disabled:opacity-50"
-            >
-              <FileSpreadsheet className="h-3 w-3" />
-              {ui.exportXlsx}
-            </button>
-          </div>
-        )}
-
-        {live && session && session.pendingKind !== "plan" && (
-          <div className="space-y-2 border-t border-edge/70 p-2">
-            {yours ? (
-              <>
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <p className="text-xs text-amber-300">{ui.yours}</p>
-                  {savedOrigins.available && activeOrigin && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void act("input", { type: "save_login" })}
-                        className="inline-flex items-center gap-1 rounded-md border border-edge bg-panel px-2 py-0.5 text-[10px] font-medium text-ink hover:border-cyan/60"
-                      >
-                        <Bookmark className="h-2.5 w-2.5" />
-                        {loginSavedFlash ? ui.loginSaved : ui.saveLogin}
-                      </button>
-                      {hasSavedLogin && (
-                        <button
-                          type="button"
-                          onClick={() => void clearSavedLogin(activeOrigin)}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-300"
-                        >
-                          <Trash2 className="h-2.5 w-2.5" />
-                          {ui.clearLogin}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (draft) void act("input", { type: "text", text: draft }).then((ok) => ok && setDraft("")); }}>
-                  <div className="relative flex min-w-0 flex-1 items-center">
-                    <input
-                      type={maskInput ? "password" : "text"}
-                      autoComplete="off"
-                      value={draft}
-                      maxLength={500}
-                      onChange={(event) => setDraft(event.target.value)}
-                      placeholder={ui.typeHere}
-                      aria-label={ui.typeHere}
-                      className="min-h-10 min-w-0 flex-1 rounded-xl border border-edge bg-void pl-3 pr-9 text-sm text-ink"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setMaskInput((v) => !v)}
-                      aria-label={maskInput ? ui.showText : ui.hideText}
-                      className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:text-ink"
-                    >
-                      {maskInput ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                  <button type="submit" className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan text-black" aria-label={ui.send}><Send className="h-4 w-4" /></button>
-                </form>
-                <div className="flex gap-1.5">
-                  <button type="button" className={secondary} aria-label="Enter" onClick={() => void act("input", { type: "key", key: "Enter" })}><CornerDownLeft className="h-4 w-4" /></button>
-                  <button type="button" className={secondary} aria-label="Backspace" onClick={() => void act("input", { type: "key", key: "Backspace" })}><Delete className="h-4 w-4" /></button>
-                  <button type="button" className={secondary} aria-label="Scroll up" onClick={() => void act("input", { type: "scroll", direction: "up" })}><ArrowUp className="h-4 w-4" /></button>
-                  <button type="button" className={secondary} aria-label="Scroll down" onClick={() => void act("input", { type: "scroll", direction: "down" })}><ArrowDown className="h-4 w-4" /></button>
-                  <button type="button" className={secondary} aria-label={ui.back} onClick={() => void act("input", { type: "back" })}><ArrowLeft className="h-4 w-4" /></button>
-                </div>
-                <button type="button" disabled={sending} onClick={() => void act("giveback")} className={`${primary} w-full`}><Check className="h-4 w-4" />{ui.giveback}</button>
-              </>
-            ) : (
-              <>
-                {session.paused && <p className="px-1 text-xs text-amber-300">{ui.paused}</p>}
-                {picking && <p className="px-1 text-xs text-cyan">{ui.picking}</p>}
-                <div className="flex gap-1.5">
-                  <button type="button" disabled={sending} className={secondary} onClick={() => void act("takeover")}><Hand className="h-4 w-4" />{ui.takeover}</button>
-                  {session.paused
-                    ? <button type="button" disabled={sending} className={secondary} onClick={() => void act("resume")}><Play className="h-4 w-4" />{ui.resume}</button>
-                    : <button type="button" disabled={sending} className={secondary} onClick={() => void act("pause")}><Pause className="h-4 w-4" />{ui.pause}</button>}
-                  <button type="button" disabled={sending} className={`${secondary} text-rose-300`} onClick={() => void act("stop")}><Square className="h-3.5 w-3.5" />{ui.stop}</button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-        {session && !past && picture && session.elements.length > 0 && !yours && (
-          <button type="button" onClick={() => setPicking((value) => !value)} aria-pressed={picking} className="flex min-h-10 w-full items-center justify-center gap-1.5 border-t border-edge/70 text-xs font-semibold text-cyan">
-            <MousePointerClick className="h-4 w-4" />{picking ? ui.cancel : ui.pick}
+      <div className="mt-3 rounded-3xl border border-edge bg-panel p-3">
+        <div className="relative">
+          <button type="button" onClick={() => setScreen("live")} aria-label={ui.browser} className="block aspect-[4/3] w-full overflow-hidden rounded-xl border-2 border-blue-500 bg-edge/30" data-browser-card>
+            {shot
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={shot} alt={host(session?.url ?? null)} className="h-full w-full object-cover object-top" />
+              : connecting ? <Loader2 className="mx-auto h-5 w-5 text-ink-muted motion-safe:animate-spin" aria-label={ui.connecting} /> : null}
           </button>
-        )}
-      </figure>
-
-      {/* Floating Mini-Player (PiP) when scrolled away during a live run */}
-      {live && !inView && picture && !pipClosed && (
-        <div className="fixed bottom-24 right-3 z-40 w-40 overflow-hidden rounded-xl border border-cyan/50 bg-void/95 shadow-2xl sm:bottom-6 sm:right-6 sm:w-52">
-          <div className="flex items-center justify-between gap-1 border-b border-edge/70 px-2 py-1 text-[10px] text-ink">
-            <span className="inline-flex min-w-0 items-center gap-1 truncate">
-              <i className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400 motion-safe:animate-pulse" />
-              <span className="truncate">{host(session?.url ?? null) || ui.live}</span>
-            </span>
-            <button type="button" aria-label={ui.close} onClick={() => setPipClosed(true)} className="shrink-0 text-ink-muted hover:text-ink">
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            aria-label={ui.jumpBack}
-            className="block w-full bg-black/40"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={picture} alt={ui.view} className="h-28 w-full object-cover object-top" />
+          <button type="button" onClick={() => setScreen("history")} aria-label={ui.history} className="absolute bottom-2 left-2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-edge bg-panel text-ink shadow">
+            <History className="h-5 w-5" />
           </button>
         </div>
-      )}
+        {canAct && (shot || yours) && (
+          <div className="mt-3 flex justify-center">
+            <button type="button" disabled={sending} onClick={() => void takeControl()} className={yours ? blue : plain}>{yours ? ui.yours : ui.takeover}</button>
+          </div>
+        )}
+      </div>
 
-      {session?.pendingKind === "plan" && (
-        <div className="mt-2 rounded-2xl border border-cyan/40 bg-cyan/10 p-3 text-sm text-ink" data-browser-plan>
-          <p className="font-semibold">{ui.plan}</p>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-5">{session.plan.map((step, index) => <li key={index} className="break-words">{step}</li>)}</ol>
-          <div className="mt-3 flex gap-2">
-            <button type="button" disabled={sending} onClick={() => void act("approve")} className={primary}><Play className="h-4 w-4" />{ui.start}</button>
-            <button type="button" disabled={sending} onClick={() => void act("deny")} className={secondary}>{ui.cancel}</button>
-          </div>
-        </div>
-      )}
-      {session?.pendingKind === "handoff" && (
-        <div className="mt-2 rounded-2xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm text-ink" data-browser-handoff>
-          <p className="font-semibold">{ui.handoff}</p>
-          <p className="mt-1 break-words text-xs">{session.pending}</p>
-          <p className="mt-1 text-xs text-ink-muted">{ui.handoffNote}</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" disabled={sending} onClick={() => void act("takeover")} className={primary}><Hand className="h-4 w-4" />{ui.takeover}</button>
-            <button type="button" disabled={sending} onClick={() => void act("deny")} className={secondary}>{ui.cancel}</button>
-          </div>
-        </div>
-      )}
-      {session?.pendingKind === "action" && (
-        <div className="mt-2 rounded-2xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm text-ink">
-          <p className="font-semibold">{ui.ask}</p>
-          <p className="mt-1 break-words text-xs text-ink-muted">{session.pending}</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" disabled={sending} onClick={() => void act("approve")} className={primary}>{ui.approve}</button>
-            <button type="button" disabled={sending} onClick={() => void act("deny")} className={secondary}>{ui.deny}</button>
-          </div>
-        </div>
-      )}
-      {error && <p className="mt-1 text-xs text-rose-300" role="alert">{error}</p>}
+      {question && <div className="mt-2">{question}</div>}
+      {error && screen === "closed" && <p className="mt-1 text-xs text-rose-400" role="alert">{error}</p>}
 
       {session && !answered && session.answer && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink" data-browser-answer="true">{session.answer}</p>}
-
-      {open && shownPicture && (
-        <div className="fixed inset-0 z-[80] flex flex-col bg-black/90" role="dialog" aria-modal="true" onClick={() => setOpen(false)}>
-          <button type="button" className="m-3 inline-flex h-10 w-10 items-center justify-center self-end rounded-full bg-white/10 text-white" aria-label={ui.close}><X className="h-5 w-5" /></button>
-          <div className="min-h-0 flex-1 overflow-auto px-3 pb-6">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={shownPicture} alt={host(session?.url ?? null)} className="mx-auto h-auto max-w-full rounded-lg" />
-          </div>
-        </div>
-      )}
+      {overlay}
     </div>
   );
 }

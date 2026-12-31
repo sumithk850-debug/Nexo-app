@@ -538,19 +538,10 @@ button, a, input, textarea, select {
 .prose-kyvorix hr { border: 0; border-top: 1px solid rgba(127, 127, 127, 0.25); margin: 0.75rem 0; }
 
 /* Live browser view */
-@keyframes kvx_shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes kvx_scan { from { top: -20%; } to { top: 100%; } }
-@keyframes kvx_frame_in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes kvx_ripple { from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.3); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.8); } }
-@keyframes kvx_glow { 0%, 100% { box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25), 0 0 18px rgba(34, 211, 238, 0.1); } 50% { box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.55), 0 0 30px rgba(129, 140, 248, 0.25); } }
-.kvx-live { animation: kvx_glow 2.6s ease-in-out infinite; }
-.kvx-skeleton { position: relative; overflow: hidden; background: rgba(148, 163, 184, 0.14); }
-.kvx-skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent); animation: kvx_shimmer 1.6s infinite; }
-.kvx-scan { position: absolute; left: 0; right: 0; height: 20%; background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.16), transparent); animation: kvx_scan 2.4s linear infinite; pointer-events: none; }
-.kvx-frame { animation: kvx_frame_in 0.35s ease-out; }
 .kvx-frame-smooth { transition: opacity 0.14s ease-out; }
 .kvx-ripple { position: absolute; width: 38px; height: 38px; border-radius: 9999px; border: 2px solid #22d3ee; background: rgba(34, 211, 238, 0.25); animation: kvx_ripple 0.9s ease-out 3 both; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .kvx-live, .kvx-frame, .kvx-skeleton::after, .kvx-scan, .kvx-ripple { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kvx-ripple { animation: none; } }
 
 
 /* Semantic AI response callouts — independent of the user's accent theme. */
