@@ -828,7 +828,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
         latestOutput,
         ...(logTruncated ? { outputHead, outputTail, logTruncated: true } : { logTruncated: false }),
         note: finished
-          ? "The workflow finished. Read outcomeSummary, all steps, failedStep, lastError, and latestOutput carefully, then tell the user the exact final status, key verified findings/errors, and clear next steps."
+          ? "The workflow finished. A successful status does not mean there is no problem: judge from the output itself and tell the user plainly if something went wrong. Read outcomeSummary, all steps, failedStep, lastError, and latestOutput carefully, then tell the user the exact final status, key verified findings/errors, and clear next steps."
           : "Still running. Keep polling with kyvorix_get_development_task_status (wait_seconds=60) while time budget remains. If budget expires before completion, report honestly that it is still running in Mission Control and do not claim pass/fail.",
       };
     }
@@ -999,6 +999,7 @@ function cardDetails(result: unknown): Record<string, string> | undefined {
     ...(plan ? { plan } : {}),
     ...(repository ? { repository, url: "https://github.com/" + repository } : {}),
     ...(jobId ? { jobId } : {}),
+    ...(jobId && record.finished === true ? { jobDone: "1" } : {}),
     ...(jobId && Array.isArray(job?.tasks) && job.tasks.includes("browse") ? { browser: "1", ...(record.finished === true ? { browserDone: "1" } : {}) } : {}),
   };
   return Object.keys(details).length ? details : undefined;

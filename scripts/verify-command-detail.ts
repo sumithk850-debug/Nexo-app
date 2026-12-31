@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { stepOutput, stepState } from "../lib/commandDetail";
+import { jobDigest, stepOutput, stepState } from "../lib/commandDetail";
 import { redactSecrets } from "../lib/redact";
 
 const log = "KYVORIX runner starting job x\n\n=== Build project ===\n$ npm run build\nok\n[Build project] exit code 0\n\n=== Run command ===\n$ echo a\necho b\na\nb\n[Run command] exit code 2\n\nKYVORIX runner finished: FAILED\nPushed abc to main.\n";
@@ -19,4 +19,7 @@ const secrets = [
 ];
 for (const secret of secrets) assert.ok(redactSecrets(`run ${secret} now`).includes("***"), secret);
 assert.equal(redactSecrets("GITHUB_TOKEN=$TOKEN npm run build https://example.com/a@b"), "GITHUB_TOKEN=$TOKEN npm run build https://example.com/a@b");
+const digest = jobDigest({ status: "failed", log_tail: log, progress: [{ name: "Build project", status: "completed", conclusion: "success", command: "detected build command" }, { name: "Run command", status: "completed", conclusion: "failure", command: "echo a\necho b" }] });
+assert.equal(digest.finished, true);
+assert.deepEqual(digest.steps.map((step) => [step.command, step.state, step.output]), [["npm run build", "passed", "ok"], ["echo a\necho b", "failed", "a\nb"]]);
 console.log("Command detail checks passed.");

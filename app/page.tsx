@@ -70,7 +70,7 @@ import { getCurrentUser, onAuthStateChange, signOut, type AuthUser } from "@/lib
 import { MAX_ATTACHMENTS_PER_MESSAGE, prepareAttachmentsForVision } from "@/lib/attachmentProcessing";
 import { routeIntentOnClient } from "@/lib/intentClient";
 import { FIX_PREVIEW_EVENT } from "@/lib/appPreview";
-import { BROWSER_PICK_EVENT, latestBrowserJobId } from "@/lib/browserActions";
+import { BROWSER_PICK_EVENT, latestBrowserJobId, recentCommandJobIds } from "@/lib/browserActions";
 import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { EXPORT_PROJECT_EVENT, projectFolder } from "@/lib/studioProject";
 import { beginTurn, clearOpenTurn, readOpenTurnChatId, type TurnHandle } from "@/lib/turnClient";
@@ -1689,6 +1689,7 @@ export default function ChatPage() {
           messages: conversationSoFar.map((m) => ({ role: m.role, content: m.content })),
           // The browser run shown in this chat, so the model can be told what it found.
           browserJobId: latestBrowserJobId(latestMessagesRef.current),
+          commandJobIds: recentCommandJobIds(latestMessagesRef.current),
           persona: activePersona,
           webResearchToken,
           nativeToolToken,

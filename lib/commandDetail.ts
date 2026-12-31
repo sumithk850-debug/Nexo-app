@@ -60,3 +60,38 @@ export function stepState(step: CommandStep, jobActive: boolean): StepState {
   if (step.status === "completed") return step.conclusion === "failure" ? "failed" : step.conclusion === "skipped" ? "skipped" : "passed";
   return jobActive ? "running" : "stopped";
 }
+
+export interface DigestJob {
+  title?: string | null;
+  repo_full_name?: string | null;
+  status: string;
+  last_error?: string | null;
+  log_tail?: string | null;
+  progress?: unknown;
+}
+
+const tail = (text: string, max: number) => (text.length > max ? `…(earlier output left out)\n${text.slice(-max)}` : text);
+
+/** Every step of a job with its command, outcome and output, sized for a model's context. */
+export function jobDigest(job: DigestJob, budget = 12_000) {
+  const steps = (Array.isArray(job.progress) ? job.progress : []) as CommandStep[];
+  const log = typeof job.log_tail === "string" ? job.log_tail : "";
+  const active = job.status === "queued" || job.status === "running";
+  const failed = steps.filter((step) => step.conclusion === "failure").length;
+  // Failed steps matter most, so they get three shares of the space.
+  const share = Math.floor(budget / Math.max(1, steps.length + failed * 2));
+  return {
+    title: job.title ?? null,
+    repository: job.repo_full_name ?? null,
+    status: job.status,
+    finished: !active,
+    lastError: job.last_error ?? null,
+    steps: steps.map((step) => {
+      const result = stepOutput(log, step);
+      const state = stepState(step, active);
+      return { name: step.name, state, command: result.request.slice(0, 600), exitCode: result.exitCode, output: tail(result.output, state === "failed" ? share * 3 : share) };
+    }),
+    // Output that no step claims (older runners) is still given.
+    ...(steps.length === 0 && log ? { output: tail(log, budget) } : {}),
+  };
+}

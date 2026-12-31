@@ -178,3 +178,10 @@ export function latestBrowserJobId(messages: ReadonlyArray<{ actionEvents?: Read
   }
   return undefined;
 }
+
+/** The last few command runs among a chat's messages, oldest first. */
+export function recentCommandJobIds(messages: ReadonlyArray<{ actionEvents?: ReadonlyArray<{ operation?: string; details?: Record<string, unknown> }> }>): string[] {
+  const ids = messages.flatMap((message) => (message.actionEvents ?? []).flatMap((event) =>
+    event.operation?.startsWith("kyvorix_") && !event.details?.browser && typeof event.details?.jobId === "string" ? [event.details.jobId] : []));
+  return [...new Set(ids.reverse())].slice(0, 2).reverse();
+}

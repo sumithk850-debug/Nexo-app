@@ -5,11 +5,12 @@ import { AlertCircle, Check, ChevronDown, Clock3, Layers, Loader2, Send, SkipFor
 import { authenticatedFetch } from "@/lib/authFetch";
 import type { ActionEvent } from "@/lib/actionEngine";
 import {
-  buildActivityRows, formatTimelineDuration, groupActivityRows, groupSubtitle, groupTitle, timelineElapsedMs, timelineOutcome,
+  buildActivityRows, formatTimelineDuration, isCommandOperation, groupActivityRows, groupSubtitle, groupTitle, timelineElapsedMs, timelineOutcome,
   type ActivityKind, type ActivityRow,
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, type MessageProgress } from "@/lib/progressSteps";
 import { latestPlanFromEvents, unfinishedPlanItems } from "@/lib/taskPlan";
+import { useCommandJobs } from "@/lib/useCommandJobs";
 import { BrowserLiveView } from "./BrowserLiveView";
 import { ActivityRowView, CommandRunDetail, KIND_ICON, StatusMark } from "./ActivityRows";
 
@@ -115,7 +116,22 @@ export function InlineActivity({
     return liveStatus === "failed" || liveStatus === "timed_out";
   });
   const hasCancelledBrowser = browserJobIds.some((id) => browserStatuses[id] === "cancelled");
-  const isActive = streaming || hasLiveBrowser;
+  // Command runs report their own result: the tool call that started one succeeds even when the run fails.
+  const commandJobIds = useMemo(
+    () => [...new Set(actionEvents.filter((event) => isCommandOperation(event.operation) && event.details?.jobId && !event.details.browser).map((event) => String(event.details!.jobId)))],
+    [actionEvents],
+  );
+  const seenByReply = useMemo(
+    () => new Set(actionEvents.filter((event) => event.details?.jobDone && event.details.jobId).map((event) => String(event.details!.jobId))),
+    [actionEvents],
+  );
+  const commandJobs = useCommandJobs(commandJobIds, seenByReply, lang);
+  // The newest run decides: a later run that passed means the earlier failure was dealt with.
+  const latestRun = commandJobs[commandJobIds[commandJobIds.length - 1] ?? ""];
+  const commandRunning = latestRun?.status === "queued" || latestRun?.status === "running";
+  const commandFailed = Boolean(latestRun && (latestRun.status === "failed" || latestRun.status === "timed_out" || latestRun.stepFailed || latestRun.report?.problem));
+  const reports = commandJobIds.flatMap((id) => (commandJobs[id]?.report ? [{ id, ...commandJobs[id]!.report! }] : []));
+  const isActive = streaming || hasLiveBrowser || commandRunning;
 
   useEffect(() => {
     if (!isActive) return;
@@ -135,7 +151,9 @@ export function InlineActivity({
   let outcome = timelineOutcome(rows, isActive);
   // Never claim "completed" while a live browser run or checklist item is still unfinished.
   if (hasLiveBrowser) outcome = "working";
-  else if (hasFailedBrowser) outcome = "issues";
+  else if (commandRunning) outcome = "working";
+  else if (hasFailedBrowser || commandFailed) outcome = "issues";
+  else if (outcome === "completed" && latestRun?.status === "cancelled") outcome = "stopped";
   else if (outcome === "completed" && hasCancelledBrowser) outcome = "stopped";
   else if (outcome === "completed" && unfinishedPlanItems(plan).length > 0) outcome = "stopped";
   else if (outcome === "completed" && plan.some((item) => item.status === "skipped")) outcome = "issues";
@@ -213,6 +231,10 @@ export function InlineActivity({
           )}
         </span>
       </button>
+
+      {reports.map((report) => (
+        <p key={report.id} className={`mt-1 whitespace-pre-line break-words pl-7 text-sm leading-6 ${report.problem ? "text-rose-200" : "text-ink"}`} data-command-report={report.problem ? "problem" : "ok"}>{report.summary}</p>
+      ))}
 
       {said && !open && (
         <p className="mt-1 break-words pl-7 text-sm leading-5 text-ink-muted" data-progress-line="true">{said.title}</p>
