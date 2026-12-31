@@ -338,9 +338,13 @@ export function isFailedToolResult(result: unknown, toolName?: string): boolean 
 }
 
 /** Stable key so a retried request cannot queue the same command job twice (2-minute window). */
-function commandIdempotencyKey(userId: string, args: Record<string, unknown>, userMessage: string | undefined): string {
-  const bucket = Math.floor(Date.now() / 120_000);
-  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.screenshot_paths ?? "", args.browse_goal ?? "", args.browse_url ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", bucket])).digest("hex").slice(0, 40);
+function commandIdempotencyKey(userId: string, args: Record<string, unknown>, userMessage: string | undefined, turnStartedAt?: number): string {
+  // Tie idempotency to the current chat turn so retries inside one turn dedupe,
+  // while a brand-new task sent right after the previous one always gets a fresh job ID.
+  const turnKey = typeof turnStartedAt === "number" && Number.isFinite(turnStartedAt)
+    ? `turn:${Math.trunc(turnStartedAt)}`
+    : `bucket:${Math.floor(Date.now() / 120_000)}`;
+  const digest = createHash("sha256").update(JSON.stringify([userId, userMessage ?? "", args.repository ?? "", args.ref ?? "", args.tasks ?? [], args.command ?? "", args.screenshot_paths ?? "", args.browse_goal ?? "", args.browse_url ?? "", args.push_branch ?? "", args.push_message ?? "", args.approval_id ?? "", args.title ?? "", turnKey])).digest("hex").slice(0, 40);
   return "native:" + digest;
 }
 
@@ -720,7 +724,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
           userMessage: context.userMessage,
           turnStartedAt: context.turnStartedAt,
           title: typeof args.title === "string" ? args.title : undefined,
-          idempotencyKey: commandIdempotencyKey(userId, args, context.userMessage),
+          idempotencyKey: commandIdempotencyKey(userId, args, context.userMessage, context.turnStartedAt),
         });
         return {
           ok: true,
@@ -1308,8 +1312,30 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let mustRun = false;
   let judged = false;
   let cannotRun: string | null = null;
-  // A command or a proposed write is a real action; reading is not.
-  const acted = () => executed.some((item) => COMMAND_TOOL_NAMES.has(item.name) || catalogEntry(item.name)?.risk === "approval_required");
+  const NON_RETRYABLE_RUN_CODES = new Set([
+    "approval_required",
+    "token_required",
+    "environment_access_disabled",
+    "github_not_connected",
+    "runner_permission",
+    "task_already_active",
+    "push_needs_write",
+  ]);
+  const isRealRunOutcome = (item: { name: string; result: unknown }): boolean => {
+    const result = item.result && typeof item.result === "object" && !Array.isArray(item.result)
+      ? item.result as Record<string, unknown>
+      : {};
+    if (item.name === RUN_TOOL_NAME) {
+      if (result.ok === true && result.job && typeof result.job === "object" && typeof (result.job as Record<string, unknown>).id === "string") {
+        return true;
+      }
+      return typeof result.code === "string" && NON_RETRYABLE_RUN_CODES.has(result.code);
+    }
+    return !COMMAND_TOOL_NAMES.has(item.name) && catalogEntry(item.name)?.risk === "approval_required";
+  };
+  let runInputRetried = false;
+  // A failed validation attempt or checking an older run's status does NOT count as starting a new task.
+  const acted = () => executed.some(isRealRunOutcome);
   const previousReply = [...input.messages].reverse().find((message) => message.role === "assistant")?.content ?? "";
   const judge = (draft: string) => turnRequiresRun({ previousReply, message: latest, draft, signal: input.signal });
 
@@ -1479,6 +1505,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         if (!toolTextRetried && containsLeakedToolCallText(typed)) {
           toolTextRetried = true;
           markerRetryPending = true;
+          if (allowed.has(RUN_TOOL_NAME)) loadedGroups.add("command");
           const retry = "You printed a tool call or browse JSON payload as plain text, so nothing actually executed. Do NOT write XML tags like <wikipedia_search> or JSON payloads like {\"task\":\"browse\"}. Call the real function tool now (if the tool you need is not loaded yet, call kyvorix_load_tools with groups: [\"command\"] first, then invoke kyvorix_run_development_tasks).";
           if (useGemini) {
             if (payload?.candidates?.[0]?.content) geminiContents.push(payload.candidates[0].content);
@@ -1633,6 +1660,15 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           if (status === "queued" || status === "running") {
             developmentTaskWaiting = true;
           }
+        } else if (
+          item.call.name === "kyvorix_run_development_tasks" &&
+          result.ok === false &&
+          !(typeof result.code === "string" && NON_RETRYABLE_RUN_CODES.has(result.code)) &&
+          !runInputRetried
+        ) {
+          // Recover once from invalid arguments so the model fixes the call instead of giving up or leaking text.
+          runInputRetried = true;
+          continuationRounds += 1;
         } else if (item.call.name === "kyvorix_get_development_task_status") {
           developmentTaskWaiting = result.ok !== false && result.finished !== true;
         }

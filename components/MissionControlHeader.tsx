@@ -41,7 +41,8 @@ export function MissionControlHeader({
 
   const LIVE_PHASES = new Set(["queued", "running", "verifying"]);
   const latestTool = toolEvents[toolEvents.length - 1];
-  const runningTool = [...toolEvents].reverse().find((e) => LIVE_PHASES.has(e.phase));
+  const isWorking = streaming || attachmentState === "preparing";
+  const runningTool = streaming ? [...toolEvents].reverse().find((e) => LIVE_PHASES.has(e.phase)) : undefined;
   const toolLabel = latestTool ? getToolDisplayLabel(latestTool.operation) : "";
 
   if (needsAttention) {
@@ -137,7 +138,7 @@ export function MissionControlHeader({
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[9px] text-ink-muted">
               <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" ? " animate-pulse" : "")} />
-              <span>{streaming || runningTool ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
+              <span>{isWorking ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
               <span className="text-ink-faint">·</span><span className="truncate max-w-[112px]">{displayedModel}</span>
             </span>
           </span>
@@ -181,7 +182,7 @@ export function MissionControlHeader({
         </div>
         <div className="flex items-center gap-2 rounded-full border border-edge bg-void/60 px-3 py-1.5">
           <span className={"h-1.5 w-1.5 rounded-full " + statusDot + (streaming || attachmentState === "preparing" ? " animate-pulse" : "")} />
-          <span className="text-[10px] font-semibold text-ink-muted">{streaming ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
+          <span className="text-[10px] font-semibold text-ink-muted">{isWorking ? "WORKING" : needsAttention ? "ATTENTION" : "STANDBY"}</span>
         </div>
       </div>
 

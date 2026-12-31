@@ -80,6 +80,9 @@ const KNOWN_TOOL_SET = new Set<string>(KNOWN_TOOL_NAMES);
 const BROWSE_PAYLOAD_KEYS = new Set(["task", "tasks", "browse_goal", "browse_url", "repository", "ref", "title"]);
 const CALL_KEY_RE = new RegExp(`\\{\\s*"(?:name|tool|tool_name|function|recipient_name)"\\s*:\\s*"(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})"`, "g");
 const BROWSE_KEY_RE = /\{\s*"(?:task|tasks)"\s*:\s*(?:"browse"|\[[^\]]*"browse")/g;
+const FENCE_TOOL_LANG_RE = /^(?:tool[ _-]?call|tool[ _-]?calls|tool[ _-]?code|tool[ _-]?use|function[ _-]?call|function[ _-]?calls)$/i;
+const FENCE_DIRECT_TOOL_CALL_RE = new RegExp(`^(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})\\s*\\(`, "im");
+
 const STREAMING_TOOL_JSON_START_RE = new RegExp(
   `^\\{\\s*(?:"(?:name|tool|tool_name|function|recipient_name)"\\s*:\\s*"(?:functions\\.)?(?:${TOOL_NAME_ALTERNATION})"|"(?:task|tasks)"\\s*:\\s*(?:"browse"|\\[[^\\]]*"browse"))`,
   "i",
@@ -147,8 +150,17 @@ function shouldDropFence(fence: string, streaming: boolean): boolean {
   const lang = (match[2] ?? "").trim().toLowerCase();
   const body = (match[3] ?? "").trim();
   const closed = Boolean(match[4]);
-  // Only inspect json / untagged triple-backtick fences; preserve xml/js/~~~ documentation examples.
-  if (marker !== "```" || (lang !== "" && lang !== "json")) return false;
+  // Preserve ~~~ fences and normal documentation fences (xml, js, ts, python, etc.).
+  if (marker !== "```") return false;
+  // Drop ```tool_call / ```function_call / ```tool_code fences unconditionally once they start.
+  if (FENCE_TOOL_LANG_RE.test(lang)) {
+    return true;
+  }
+  if (lang !== "" && lang !== "json") return false;
+  // Drop untagged fences containing a bare call to a known tool (e.g. kyvorix_run_development_tasks(...)).
+  if (lang === "" && FENCE_DIRECT_TOOL_CALL_RE.test(body)) {
+    return true;
+  }
   if (!body.startsWith("{")) return false;
   if (closed) {
     try {
@@ -257,7 +269,7 @@ function stripSegment(segment: string, streaming: boolean): string {
 }
 
 const FAST_TOOL_SYNTAX_RE = new RegExp(
-  `<(?:tool|function|invoke|antml|\\|)|<｜|<\\|python_tag|\\[TOOL_CALLS\\]|call-tool|tool[ _-]?call|calling\\s+(?:the\\s+)?tool|using\\s+(?:the\\s+)?tool|functions\\.|"(?:name|tool|tool_name|function|recipient_name|task|tasks)"\\s*:|<\\/?(?:${TOOL_NAME_ALTERNATION})\\b`,
+  `<(?:tool|function|invoke|antml|\\|)|<｜|<\\|python_tag|\\[TOOL_CALLS\\]|call-tool|tool[ _-]?call|calling\\s+(?:the\\s+)?tool|using\\s+(?:the\\s+)?tool|functions\\.|"(?:name|tool|tool_name|function|recipient_name|task|tasks)"\\s*:|<\\/?(?:${TOOL_NAME_ALTERNATION})\\b|(?:${TOOL_NAME_ALTERNATION})\\s*\\(|function[ _-]?call`,
   "i",
 );
 

@@ -1719,7 +1719,7 @@ Structure your review with clear sections and use code examples where helpful.`;
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "no-cache",
-          "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24), 4_500),
+          "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24).map((event) => (event.phase === "running" || event.phase === "queued" || event.phase === "verifying") ? { ...event, phase: "failed" as const, summary: event.summary || "Task did not start." } : event), 4_500),
           "X-Kyvorix-Token-Requests": encodeHeaderJson(nativeToolResult.tokenRequests ?? [], 1_500),
           ...(connectRequests.length ? { [CONNECT_REQUEST_HEADER]: encodeHeaderJson(connectRequests, 1_500) } : {}),
         },
