@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 14
+# kyvorix-runner-version: 15
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
@@ -1352,7 +1352,7 @@ jobs:
           git checkout -B "$KYVORIX_PUSH_BRANCH"
           report "Applying the confirmed changes to $KYVORIX_PUSH_BRANCH"
           git apply --index --binary "$RUNNER_TEMP/kyvorix-changes/kyvorix-changes.patch" || { REPORT_STATUS=completed REPORT_CONCLUSION=failure report "The changes could not be applied."; exit 1; }
-          git commit -m "${KYVORIX_PUSH_MESSAGE:-KYVORIX: apply confirmed changes}"
+          git commit -m "${KYVORIX_PUSH_MESSAGE:-KYVORIX: apply confirmed changes}" -m "Co-Authored-By: KYVORIX AI <noreply@nexo-app-delta.vercel.app>"
           if git push origin "HEAD:refs/heads/$KYVORIX_PUSH_BRANCH"; then
             REPORT_STATUS=completed REPORT_CONCLUSION=success report "Pushed $(git rev-parse --short HEAD) to $KYVORIX_PUSH_BRANCH."
           else

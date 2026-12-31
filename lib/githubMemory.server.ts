@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
+import { withKyvorixCoAuthor } from "./commitAttribution";
 
 const MEMORY_ROOT = ".kyvorix-memory";
 const INDEX_PATH = `${MEMORY_ROOT}/index.json`;
@@ -137,7 +138,7 @@ async function writeJsonFile(repo: string, token: string, path: string, content:
     method: "PUT",
     headers: headers(token),
     body: JSON.stringify({
-      message,
+      message: withKyvorixCoAuthor(message),
       content: Buffer.from(JSON.stringify(content, null, 2) + "\n", "utf-8").toString("base64"),
       ...(sha ? { sha } : {}),
     }),

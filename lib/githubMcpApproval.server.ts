@@ -8,6 +8,7 @@ import { getGitHubMcpToolDefinitions, callGitHubMcpTool } from "@/lib/githubMcp.
 import { isMcpWriteToolName, isSupportedGitHubMcpWriteToolName } from "@/lib/githubMcpSchema";
 import { validateToolCall } from "@/lib/toolCallGuard";
 import { detectTruncationMarkers, validateFileSyntax } from "@/lib/fileEditEngine";
+import { withKyvorixCoAuthor } from "./commitAttribution";
 
 export interface PendingGitHubMcpWriteApproval {
   id: string;
@@ -160,6 +161,10 @@ export async function createGitHubMcpWriteApproval(userId: string, toolName: str
   }
   if (Buffer.byteLength(stableJson(validation.args), "utf8") > 1_000_000) {
     throw new Error("This GitHub write proposal exceeds the 1 MB approval payload limit. Split it into smaller changes.");
+  }
+  // Added before the approval is stored, so the user sees the exact message and its hash covers it.
+  if (/^(create_or_update_file|create_file|update_file|push_files|delete_file)$/i.test(originalTool) && typeof validation.args.message === "string") {
+    validation.args.message = withKyvorixCoAuthor(validation.args.message);
   }
   const id = randomUUID();
   const now = new Date();

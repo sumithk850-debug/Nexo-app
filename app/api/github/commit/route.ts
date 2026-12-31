@@ -11,6 +11,7 @@ import {
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { classifyApprovalReply } from "@/lib/commandApproval";
 import { runFileEditPipeline, type FileEditIssue } from "@/lib/fileEditEngine";
+import { withKyvorixCoAuthor } from "@/lib/commitAttribution";
 
 export const runtime = "nodejs";
 
@@ -376,7 +377,7 @@ export async function POST(req: NextRequest) {
   const newCommitResponse = await githubRequest(api("git/commits"), {
     method: "POST",
     headers,
-    body: JSON.stringify({ message, tree: newTree.sha, parents: [baseCommitSha] }),
+    body: JSON.stringify({ message: withKyvorixCoAuthor(message), tree: newTree.sha, parents: [baseCommitSha] }),
   });
   if (!newCommitResponse.response.ok) {
     return json({ error: `GitHub could not create the approved commit: ${safeGitHubMessage(newCommitResponse.text)}` }, 400);

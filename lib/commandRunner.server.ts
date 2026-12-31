@@ -2,6 +2,7 @@ import "server-only";
 
 import { githubApiHeaders } from "@/lib/githubApp.server";
 import { RUNNER_WORKFLOW_TEMPLATE, RUNNER_WORKFLOW_VERSION } from "@/lib/runnerWorkflowTemplate";
+import { withKyvorixCoAuthor } from "./commitAttribution";
 
 export const RUNNER_WORKFLOW_PATH = ".github/workflows/kyvorix-environment-runner.yml";
 export const RUNNER_WORKFLOW_FILE = "kyvorix-environment-runner.yml";
@@ -68,7 +69,7 @@ async function openInstallPullRequest(input: { repo: string; token: string; defa
   const committed = await githubRequest(`${base}/contents/${RUNNER_WORKFLOW_PATH}`, token, {
     method: "PUT",
     body: JSON.stringify({
-      message: "Install KYVORIX environment runner",
+      message: withKyvorixCoAuthor("Install KYVORIX environment runner"),
       content: Buffer.from(RUNNER_WORKFLOW_TEMPLATE, "utf8").toString("base64"),
       branch,
       ...(existingSha ? { sha: existingSha } : {}),
@@ -135,7 +136,7 @@ export async function ensureRunnerWorkflow(input: {
     const written = await githubRequest(`${base}/contents/${RUNNER_WORKFLOW_PATH}`, token, {
       method: "PUT",
       body: JSON.stringify({
-        message: version === 0 ? "Install KYVORIX environment runner" : "Update KYVORIX environment runner",
+        message: withKyvorixCoAuthor(version === 0 ? "Install KYVORIX environment runner" : "Update KYVORIX environment runner"),
         content: Buffer.from(RUNNER_WORKFLOW_TEMPLATE, "utf8").toString("base64"),
         branch: defaultBranch,
         ...(sha ? { sha } : {}),

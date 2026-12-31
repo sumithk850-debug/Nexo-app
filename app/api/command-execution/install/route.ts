@@ -6,6 +6,7 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
+import { withKyvorixCoAuthor } from "@/lib/commitAttribution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
 
   const workflowWriteUrl = `https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`;
   const workflowWriteBody = JSON.stringify({
-    message: "Add KYVORIX universal environment runner",
+    message: withKyvorixCoAuthor("Add KYVORIX universal environment runner"),
     content: Buffer.from(workflowContent, "utf8").toString("base64"),
     branch,
   });

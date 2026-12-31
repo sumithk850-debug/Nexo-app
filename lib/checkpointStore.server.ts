@@ -8,6 +8,7 @@ import {
   type CheckpointTaskType,
   type ExecutionCheckpoint,
 } from "@/lib/checkpointSupervisor";
+import { withKyvorixCoAuthor } from "./commitAttribution";
 
 const CHECKPOINT_BRANCH = "kyvorix/checkpoints";
 const CHECKPOINT_DIR = ".kyvorix-memory/checkpoints";
@@ -221,7 +222,7 @@ async function writeCheckpointToGithub(
       method: "PUT",
       headers,
       body: JSON.stringify({
-        message: `kyvorix: save execution checkpoint ${checkpoint.checkpointId.slice(0, 12)} (cycle ${checkpoint.cycle})`,
+        message: withKyvorixCoAuthor(`kyvorix: save execution checkpoint ${checkpoint.checkpointId.slice(0, 12)} (cycle ${checkpoint.cycle})`),
         content: Buffer.from(JSON.stringify(sanitized, null, 2) + "\n", "utf-8").toString("base64"),
         ...(branch ? { branch } : {}),
         ...(sha ? { sha } : {}),
