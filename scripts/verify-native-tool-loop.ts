@@ -23,6 +23,7 @@ const fakeAdmin = {
 };
 const stubs: Record<string, unknown> = {
   "server-only": {},
+  "@/lib/runGuard.server": { turnRequiresRun: async () => mustRunVerdict },
   "@/lib/supabaseAdmin.server": { getSupabaseAdmin: () => fakeAdmin },
   "@/lib/githubApp.server": { createInstallationAccessToken: async () => ({ token: "gh-token-scoped", expiresAt: "2099-01-01T00:00:00Z" }), githubApiHeaders: (token: string) => ({ Authorization: "Bearer " + token }), resolveGithubConnectionCredential: async () => ({ token: "gh-token", source: "github-app" }) },
   "@/lib/supabaseClient.server": { SupabaseClient: class {} },
@@ -51,6 +52,9 @@ let githubCalls: string[] = [];
 let readOffsets: unknown[] = [];
 const JOB = "11111111-1111-4111-8111-111111111111";
 let offered: string[][] = [];
+let mustRunVerdict = false;
+let guard: "announce" | "obeys" | "refuses" | null = null;
+let choices: string[] = [];
 
 function toolCallResponse(args: Record<string, unknown>, name = "github_read_file") {
   return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
@@ -60,6 +64,14 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   if (url.includes("openrouter.ai")) {
     modelCalls += 1;
     const body = JSON.parse(String(init?.body ?? "{}"));
+    if (guard) {
+      choices.push(body.tool_choice);
+      const done = (body.messages ?? []).some((m: { role: string }) => m.role === "tool");
+      const text = Response.json({ choices: [{ message: { role: "assistant", content: "I am starting to clone your repository." } }] });
+      if (done || body.tool_choice !== "required" || guard === "announce") return text;
+      if (guard === "refuses") return toolCallResponse({ message: "Which repository?" }, "kyvorix_cannot_run");
+      return toolCallResponse({ tasks: ["clone"] }, "kyvorix_run_development_tasks");
+    }
     if (scenario.run) {
       const done = (body.messages ?? []).filter((m: { role: string }) => m.role === "tool").length;
       offered.push((body.tools ?? []).map((t: { function: { name: string } }) => t.function.name));
@@ -187,6 +199,32 @@ async function main() {
   out = await run();
   assert.match(out.result.contextBlock, /NOT FINISHED/);
   assert.match(out.result.unfinishedPlan?.[0]?.title ?? "", /11111111-1111-4111-8111-111111111111/);
+
+  // 11. A reply that only announces a run is rejected, and the call is forced.
+  scenario = { file: null, githubStatus: 200, fileText: "" };
+  mustRunVerdict = true;
+  guard = "obeys"; choices = [];
+  out = await run();
+  assert.deepEqual(choices.slice(0, 2), ["auto", "required"]);
+  assert.ok(out.result.usedTools.includes("kyvorix_run_development_tasks"), "the announced run really starts");
+  assert.equal(out.result.notRun, undefined);
+
+  // 12. A model that keeps announcing never gets its words shown: the server marks the run as not started.
+  guard = "announce"; choices = [];
+  out = await run();
+  assert.deepEqual(out.result.notRun, { message: "" });
+  assert.ok(!out.result.usedTools.includes("kyvorix_run_development_tasks"));
+
+  // 13. When it truly cannot run, only its question is shown.
+  guard = "refuses";
+  out = await run();
+  assert.deepEqual(out.result.notRun, { message: "Which repository?" });
+
+  // 14. An ordinary answer is left alone.
+  mustRunVerdict = false; guard = "announce";
+  out = await run();
+  assert.equal(out.result.notRun, undefined);
+  guard = null;
 
   console.log("Native tool loop behavior checks passed: live lifecycle order, disconnect safety, failure reasons, chunked reads.");
 }

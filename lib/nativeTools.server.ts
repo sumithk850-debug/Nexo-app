@@ -117,6 +117,8 @@ import { cancelPendingApprovals, getPendingApproval } from "@/lib/commandApprova
 import { normalizeCommandTasks } from "@/lib/commandExecutionPolicy";
 import { cleanHeadline } from "@/lib/progressSteps";
 import { TASK_SUMMARY_RULE } from "@/lib/progressStream.server";
+import { CANNOT_RUN_DEFINITION, CANNOT_RUN_TOOL_NAME, RUN_RETRY_INSTRUCTION, RUN_TOOL_NAME } from "@/lib/runGuard";
+import { turnRequiresRun } from "@/lib/runGuard.server";
 import { TASK_PLAN_MAX_CALLS, TASK_PLAN_MAX_REMINDERS, TASK_PLAN_MAX_ROUNDS, TASK_PLAN_MAX_UPDATES, TASK_PLAN_TOOL_NAME, encodeTaskPlan, normalizeTaskPlan, planReminder, unfinishedPlanItems, unfinishedPlanNotice, type TaskPlanItem } from "@/lib/taskPlan";
 import { containsLeakedToolCallText } from "@/lib/toolTextGuard";
 import { runCapabilityGuide } from "@/lib/capabilityGuide.server";
@@ -194,6 +196,8 @@ export interface NativeToolLoopResult {
   tokenRequests?: string[];
   /** Checklist with open items after real progress, so the task can be picked up in another request. */
   unfinishedPlan?: TaskPlanItem[];
+  /** Set when a run was needed and none happened: the chat then shows this (or a fixed warning), never a model reply. */
+  notRun?: { message: string };
 }
 
 /** Tools that start or inspect isolated development-task runs. */
@@ -1263,6 +1267,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     if (developmentTaskWaiting) return definitions.filter((definition) => definition.name === "kyvorix_get_development_task_status");
     const loader = loadToolsDefinition(availableNames, loadedGroups);
     const chosen = definitions.filter((definition) => { const group = toolGroupOf(definition.name); return group === null || loadedGroups.has(group); });
+    if (mustRun && !acted()) chosen.push(CANNOT_RUN_DEFINITION as unknown as NativeToolDefinition);
     return loader ? [...chosen, loader as NativeToolDefinition] : chosen;
   };
   let loadRounds = 0;
@@ -1297,6 +1302,14 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let markerRetryPending = false;
   let toolTextRetried = false;
   const MAX_NARRATIONS = 10;
+  // "Never say it will run without running it": see lib/runGuard.ts.
+  let mustRun = false;
+  let judged = false;
+  let cannotRun: string | null = null;
+  // A command or a proposed write is a real action; reading is not.
+  const acted = () => executed.some((item) => COMMAND_TOOL_NAMES.has(item.name) || catalogEntry(item.name)?.risk === "approval_required");
+  const previousReply = [...input.messages].reverse().find((message) => message.role === "assistant")?.content ?? "";
+  const judge = (draft: string) => turnRequiresRun({ previousReply, message: latest, draft, signal: input.signal });
 
   const loopDeadlineAt = typeof input.softDeadlineAt === "number" && Number.isFinite(input.softDeadlineAt)
     ? Math.min(turnStartedAt + TOOL_LOOP_BUDGET_MS, input.softDeadlineAt)
@@ -1315,7 +1328,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
     for (let round = 0; round < (currentPlan().length ? TASK_PLAN_MAX_ROUNDS : developmentTaskWaiting ? Math.max(baseMaxRounds, 8) : baseMaxRounds) + loadRounds + continuationRounds; round++) {
       // Once the runner acknowledges a queue, the only legal next operation is a status read.
       // This prevents a queue receipt from becoming a premature success/failure answer.
-      const forced = (executed.length === 0 && forceFirstTool) || markerRetryPending || developmentTaskWaiting;
+      const forced = (executed.length === 0 && forceFirstTool) || markerRetryPending || developmentTaskWaiting || (mustRun && !acted());
       markerRetryPending = false;
       // Out of time for another model round: answer from what was already verified.
       if (input.signal?.aborted) throw new DOMException("The tool request was cancelled.", "AbortError");
@@ -1430,6 +1443,23 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         const typed = useGemini
           ? (payload?.candidates?.[0]?.content?.parts ?? []).map((part: any) => part?.text ?? "").join("")
           : String(payload?.choices?.[0]?.message?.content ?? "");
+        if (!judged && !acted() && !input.resume) {
+          judged = true;
+          if (await judge(typed)) {
+            mustRun = true;
+            if (!allowed.has(RUN_TOOL_NAME)) break;
+            loadedGroups.add("command");
+            continuationRounds += 1;
+            if (useGemini) {
+              if (payload?.candidates?.[0]?.content) geminiContents.push(payload.candidates[0].content);
+              geminiContents.push({ role: "user", parts: [{ text: RUN_RETRY_INSTRUCTION }] });
+            } else {
+              if (typed) openMessages.push({ role: "assistant", content: typed });
+              openMessages.push({ role: "user", content: RUN_RETRY_INSTRUCTION });
+            }
+            continue;
+          }
+        }
         const wroteReadMarker = /\[\s*reading\s+file\s*\]/i.test(typed);
         if (!markerRetried && wroteReadMarker) {
           markerRetried = true;
@@ -1487,6 +1517,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           }
           continue;
         }
+        // Still nothing run although it had to be: let the next provider try rather than accept the text.
+        if (mustRun && !acted()) break;
         if (executed.length > 0) return loopResult(executed, round, input.resume?.plan, idPrefix);
         if (!forced) return { contextBlock: "", usedTools: [], rounds: round };
         if (round === 0) {
@@ -1495,6 +1527,11 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
           else openMessages.push({ role: "user", content: retryInstruction });
           continue;
         }
+        break;
+      }
+      const refusal = calls.find((call) => call.name === CANNOT_RUN_TOOL_NAME);
+      if (refusal) {
+        cannotRun = String((refusal.args as { message?: unknown } | null)?.message ?? "").slice(0, 600);
         break;
       }
       if (!taskSummarySent && input.onTaskSummary) {
@@ -1617,7 +1654,14 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       }
       if (totalCalls >= baseCallLimit + diagnosisCalls && !developmentTaskWaiting && !(partiallyReadFiles(executed).length && continuationReads < MAX_CONTINUATION_READS)) break;
     }
-    if (executed.length > 0) return { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS), input.resume?.plan, idPrefix), timedOutNearBudget };
+    if (cannotRun !== null) break;
+    if (executed.length > 0 && !(mustRun && !acted())) return { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS), input.resume?.plan, idPrefix), timedOutNearBudget };
+  }
+  // No provider produced a usable round at all: the final reply must still not pretend.
+  if (!judged && !mustRun && !acted() && !input.resume && !input.signal?.aborted) mustRun = await judge("");
+  if (cannotRun !== null || (mustRun && !acted())) {
+    const sofar = executed.length ? loopResult(executed, MAX_TOOL_ROUNDS, input.resume?.plan, idPrefix) : { contextBlock: "", usedTools: [] as string[], rounds: 0 };
+    return { ...sofar, unfinishedPlan: undefined, notRun: { message: cannotRun ?? "" } };
   }
   return executed.length
     ? { ...loopResult(executed, Math.min(input.maxRounds ?? MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS), input.resume?.plan, idPrefix), timedOutNearBudget }

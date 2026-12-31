@@ -1,3 +1,4 @@
+import { RUN_TOOL_NAME, notRunReply } from "@/lib/runGuard";
 import { buildFallbackToolAnswer } from "@/lib/toolFallbackAnswer";
 import { after, NextRequest } from "next/server";
 import { getClientIp, guestNetworkKey, GUEST_NETWORK_LIMIT_MULTIPLIER } from "@/lib/guestNetworkLimit";
@@ -1621,6 +1622,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       githubActivities: nativeToolVerified.githubActivities,
       actionEvents: nativeToolVerified.actionEvents,
       tokenRequests: nativeToolVerified.tokenRequests,
+      notRun: nativeToolVerified.notRun,
     } : parallelResult ? {
       contextBlock: parallelResult.contextBlock,
       usedTools: parallelResult.usedTools,
@@ -1693,6 +1695,33 @@ Structure your review with clear sections and use code examples where helpful.`;
       progress.skip("tools");
     }
 
+    // A task had to be run and nothing was: the server writes this reply itself, so no model can claim otherwise.
+    const notRun = "notRun" in nativeToolResult ? nativeToolResult.notRun : undefined;
+    if (notRun && !isAutomaticContinuation && !accumulatedPrefix) {
+      const text = notRunReply(notRun.message, baseProgressLanguage);
+      await finalizeReservationOnce(nativeToolActualTokens, nativeToolActualTokens === 0);
+      if (isBackgroundDurable && durableChatId && verifiedDurableMessageId) {
+        await flushBackgroundAssistantMessage({
+          chatId: durableChatId,
+          sessionId,
+          messageId: verifiedDurableMessageId,
+          content: text,
+          modelId: persistedModelId || modelId,
+          backgroundStatus: "completed",
+          progress: progress.snapshot(),
+        });
+      }
+      return new Response(text, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-cache",
+          "X-Kyvorix-Action-Events": encodeHeaderJson((nativeToolResult.actionEvents ?? []).slice(-24), 4_500),
+          "X-Kyvorix-Token-Requests": encodeHeaderJson(nativeToolResult.tokenRequests ?? [], 1_500),
+          ...(connectRequests.length ? { [CONNECT_REQUEST_HEADER]: encodeHeaderJson(connectRequests, 1_500) } : {}),
+        },
+      });
+    }
+
     // A tool of a service was actually used: load that service's guide even if the router did not ask for it.
     loadIntegrationGuides([
       ...(githubContextBlock || nativeToolResult.usedTools.some((name) => name.startsWith("github")) ? ["github"] : []),
@@ -1715,6 +1744,7 @@ Structure your review with clear sections and use code examples where helpful.`;
     systemPrompt += buildSkillPromptContext();
 
     systemPrompt += NO_RAW_TOOL_SYNTAX_RULE;
+    if (!nativeToolResult.usedTools.includes(RUN_TOOL_NAME) && !parallelResult) systemPrompt += "\n\nNOTHING WAS RUN IN THIS TURN: no command, repository task or browser was started for this reply. Never say or imply that you are starting, running or will now run one. If the user wants one run, ask them to send the request again.";
     systemPrompt += APP_PREVIEW_RULE;
     if (answerNow) systemPrompt += "\n\nANSWER NOW: Write the final answer to the user directly, in plain text, using the verified material above. Do not spend time deliberating and do not call any tool.";
 

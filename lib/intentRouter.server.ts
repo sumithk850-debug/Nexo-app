@@ -60,6 +60,26 @@ async function askOpenAiCompatible(endpoint: string, key: string | undefined, mo
   return typeof text === "string" && text.trim() ? text.trim() : null;
 }
 
+/** One small JSON question to the first free model that answers, or null. */
+export async function askRouterModel(system: string, user: string, signal?: AbortSignal): Promise<string | null> {
+  const attempts: Array<() => Promise<string | null>> = [
+    () => askGemini(system, user, signal),
+    () => askOpenAiCompatible(GROQ_ENDPOINT, process.env.GROQ_API_KEY, "openai/gpt-oss-20b", system, user, signal),
+    () => askOpenAiCompatible(OPENROUTER_ENDPOINT, process.env.OPENROUTER_API_KEY, "openrouter/free", system, user, signal),
+    () => askOpenAiCompatible(VAAYA_ENDPOINT, process.env.VAAYA_API_KEY, "deepseek/deepseek-v4.1-flash:free", system, user, signal),
+  ];
+  for (const attempt of attempts) {
+    if (signal?.aborted) break;
+    try {
+      const reply = await attempt();
+      if (reply) return reply;
+    } catch {
+      // try the next free provider
+    }
+  }
+  return null;
+}
+
 /**
  * Asks a small free model to route one message. Never throws: on any failure (no key, timeout, bad reply)
  * it returns the safe default, which is ordinary chat with no parallel workers.

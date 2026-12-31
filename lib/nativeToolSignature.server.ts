@@ -4,7 +4,7 @@ import { normalizeTaskPlan } from "./taskPlan";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NativeToolLoopResult } from "@/lib/nativeTools.server";
 
-type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests" | "unfinishedPlan"> & { segment?: number };
+type VerifiedNativeToolContext = Pick<NativeToolLoopResult, "contextBlock" | "usedTools" | "githubActivities" | "actionEvents" | "tokenRequests" | "unfinishedPlan" | "notRun"> & { segment?: number };
 type SignedNativeToolPayload = VerifiedNativeToolContext & { userId: string; query: string; issuedAt: number };
 
 /** toolContext caps its JSON at 130k chars; the signed copy must hold all of it or the model would see a cut-off result. */
@@ -28,6 +28,7 @@ export function signNativeToolContext(input: { userId: string; query: string; re
     actionEvents: trimActionEvents(input.result.actionEvents ?? [], 24),
     tokenRequests: (input.result.tokenRequests ?? []).slice(0, 3),
     ...(input.result.unfinishedPlan ? { unfinishedPlan: input.result.unfinishedPlan } : {}),
+    ...(input.result.notRun ? { notRun: { message: input.result.notRun.message.slice(0, 600) } } : {}),
     segment: input.segment ?? 0,
     issuedAt: Date.now(),
   };
@@ -62,6 +63,7 @@ export function verifyNativeToolContext(token: unknown, userId: string | undefin
       githubActivities: payload.githubActivities,
       actionEvents: payload.actionEvents,
       ...(payload.unfinishedPlan ? { unfinishedPlan: normalizeTaskPlan(payload.unfinishedPlan) } : {}),
+      ...(typeof payload.notRun?.message === "string" ? { notRun: { message: payload.notRun.message.slice(0, 600) } } : {}),
       segment: Number.isInteger(payload.segment) ? payload.segment : 0,
       tokenRequests: Array.isArray(payload.tokenRequests) ? payload.tokenRequests.filter((item): item is string => typeof item === "string").slice(0, 3) : [],
     };
