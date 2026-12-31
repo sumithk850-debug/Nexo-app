@@ -11,8 +11,9 @@ import {
 } from "@/lib/activityTimeline";
 import { PROGRESS_UI_TEXT, formatElapsedDuration, type ProgressLanguage } from "@/lib/progressSteps";
 import type { JobImageInfo } from "@/lib/commandImages";
+import { CommandSteps } from "./CommandSteps";
 import { ScreenshotGallery } from "./ScreenshotGallery";
-import { ACTIVE, LiveOutput, TASK_LABELS, statusText, stepIcon, type CommandJob } from "./CommandExecutionPanel";
+import { ACTIVE, LiveOutput, TASK_LABELS, statusText, type CommandJob } from "./CommandExecutionPanel";
 
 export const KIND_ICON: Record<ActivityKind, typeof Circle> = {
   thinking: Sparkles, step: Circle, subagent: Users, read: FileSearch, search: Search, database: Database, deploy: Rocket,
@@ -43,7 +44,7 @@ export function StatusMark({ status, streaming }: { status: ActivityStatus; stre
 }
 
 /** A command job's live steps and output, polled only while the row is open and the job is still running. */
-function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: ProgressLanguage; streaming: boolean }) {
+export function CommandRunDetail({ jobId, lang, streaming, compact = false }: { jobId: string; lang: ProgressLanguage; streaming: boolean; compact?: boolean }) {
   const ui = PROGRESS_UI_TEXT[lang];
   const [job, setJob] = useState<CommandJob | null>(null);
   const [images, setImages] = useState<JobImageInfo[]>([]);
@@ -81,6 +82,8 @@ function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: Pro
   }
 
   if (!job) return <p className="mt-2 text-xs text-ink-faint">{failed ? "…" : "Loading…"}</p>;
+  // In a closed group only the tappable steps are shown.
+  if (compact) return job.progress.length > 0 ? <CommandSteps jobId={job.id} steps={job.progress} log={job.log_tail ?? ""} repository={job.repo_full_name} active={ACTIVE.has(job.status)} lang={lang} /> : null;
   return (
     <div className="mt-3 min-w-0">
       <p className="break-words text-xs text-ink-muted">{job.repo_full_name} · {statusText(job.status)}</p>
@@ -88,17 +91,9 @@ function CommandRunDetail({ jobId, lang, streaming }: { jobId: string; lang: Pro
         {job.tasks.map((task) => <span key={task} className="rounded-full border border-edge px-2 py-0.5 text-[11px] text-ink-muted">{TASK_LABELS[task] ?? task}</span>)}
       </div>
       {job.progress.length > 0 && (
-        <ol className="mt-3 space-y-2">
-          {job.progress.map((step, index) => (
-            <li key={`${job.id}-${index}`} className="flex items-start gap-2 text-xs">
-              <span className="mt-0.5">{stepIcon(step)}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block break-words leading-5 text-ink">{step.name}</span>
-                {step.command && <code className="block break-all font-mono text-[11px] leading-4 text-ink-faint">{step.command}</code>}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <div className="mt-3">
+          <CommandSteps jobId={job.id} steps={job.progress} log={job.log_tail ?? ""} repository={job.repo_full_name} active={ACTIVE.has(job.status)} lang={lang} />
+        </div>
       )}
       {images.length > 0 && <ScreenshotGallery jobId={job.id} images={images} lang={lang} />}
       <LiveOutput job={job} defaultOpen={ACTIVE.has(job.status)} />

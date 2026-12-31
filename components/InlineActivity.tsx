@@ -11,7 +11,7 @@ import {
 import { PROGRESS_UI_TEXT, type MessageProgress } from "@/lib/progressSteps";
 import { latestPlanFromEvents, unfinishedPlanItems } from "@/lib/taskPlan";
 import { BrowserLiveView } from "./BrowserLiveView";
-import { ActivityRowView, KIND_ICON, StatusMark } from "./ActivityRows";
+import { ActivityRowView, CommandRunDetail, KIND_ICON, StatusMark } from "./ActivityRows";
 
 const NO_EVENTS: readonly ActionEvent[] = [];
 const FADE_IN = "motion-safe:animate-[kvx-activity-in_0.28s_ease-out]";
@@ -23,6 +23,7 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
   const [override, setOverride] = useState<boolean | null>(null);
   const expanded = override ?? liveCommand;
   const Icon = KIND_ICON[kind];
+  const commandJobs = kind === "command" ? [...new Set(rows.flatMap((row) => (row.jobId ? [row.jobId] : [])))] : [];
   const failed = rows.some((row) => row.status === "failed");
   return (
     <div className={`min-w-0 ${FADE_IN}`} data-kind={kind} data-group="true">
@@ -46,7 +47,13 @@ function TimelineGroup({ kind, rows, lang, streaming, clock }: { kind: ActivityK
         </div>
       ) : (
         <ul className="ml-6 space-y-1 border-l border-edge/70 pl-3 py-1">
-          {rows.map((row) => (
+          {/* A command job shows its steps, each one touchable; several rows can be about the same job. */}
+          {commandJobs.map((jobId) => (
+            <li key={jobId} className="min-w-0 py-1">
+              <CommandRunDetail jobId={jobId} lang={lang} streaming={streaming} compact />
+            </li>
+          ))}
+          {rows.filter((row) => !(row.kind === "command" && row.jobId)).map((row) => (
             <li key={row.id} className="flex min-w-0 items-start gap-2 py-1" data-status={row.status}>
               <span className="min-w-0 flex-1">
                 {row.target && <span className="block break-words text-[12.5px] font-medium leading-4 text-ink">{row.target}</span>}

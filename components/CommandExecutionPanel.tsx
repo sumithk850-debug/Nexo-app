@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Ban, CheckCircle2, ChevronDown, Clock3, Copy, ExternalLink, Loader2, MinusCircle, RefreshCw, Terminal, XCircle } from "lucide-react";
+import { CommandSteps } from "./CommandSteps";
 import { authenticatedFetch } from "@/lib/authFetch";
 
 export type JobStep = { name: string; status: string; conclusion: string | null; command?: string };
@@ -268,20 +269,9 @@ export function CommandExecutionPanel({ onAuthRequired }: { onAuthRequired?: () 
               ))}
             </div>
             {job.progress.length > 0 && (
-              <ol className="mt-3 space-y-2">
-                {job.progress.map((step, index) => (
-                  <li key={`${job.id}-${index}`} className="flex items-start gap-2 text-xs">
-                    <span className="mt-0.5">{stepIcon(step)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words leading-5 text-ink">{step.name}</span>
-                      {step.command && <code className="block break-all font-mono text-[11px] leading-4 text-ink-faint">{step.command}</code>}
-                    </span>
-                    <span className={`shrink-0 text-[11px] ${step.conclusion === "success" ? "text-emerald-400" : step.status === "in_progress" ? "text-cyan" : step.conclusion === "failure" ? "text-red-400" : "text-ink-faint"}`}>
-                      {step.conclusion ?? step.status.replace("_", " ")}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <CommandSteps jobId={job.id} steps={job.progress} log={job.log_tail ?? ""} repository={job.repo_full_name} active={ACTIVE.has(job.status)} lang="en" />
+              </div>
             )}
             <LiveOutput job={job} defaultOpen={ACTIVE.has(job.status) && jobIndex === 0} />
             {job.last_error && <p className="mt-3 break-words text-xs leading-5 text-red-400">{job.last_error}</p>}

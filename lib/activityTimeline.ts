@@ -3,6 +3,7 @@
 // Pure and dependency-free (type imports only) so it is tested directly and used by the browser as-is.
 // Nothing here is written by a model: rows come from steps the app performed and tool events it verified.
 
+import { redactSecrets } from "./redact";
 import type { ActionEvent } from "./actionEngine";
 import { TASK_PLAN_TOOL_NAME } from "./taskPlan";
 import { getToolDisplayLabel } from "./toolCallDisplay";
@@ -150,12 +151,10 @@ export function countRows(rows: readonly ActivityRow[]): ActivityCounts {
 
 /** Keeps a command log readable and safe to show: no credentials, no control characters, bounded size. */
 export function sanitizeCommandOutput(text: string, maxChars = 12_000): string {
-  return text
+  return redactSecrets(text
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,})\b/g, "[redacted]")
-    .replace(/(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+/gi, "$1[redacted]")
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, ""), "[redacted]")
     .slice(-maxChars);
 }
 

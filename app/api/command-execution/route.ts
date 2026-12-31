@@ -5,6 +5,7 @@ import { githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githu
 import { getCommandDeadline, normalizeRepositoryFullName } from "@/lib/commandExecutionPolicy";
 import { CommandExecutionError, queueCommandExecutionForUser } from "@/lib/commandExecution.server";
 import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
+import { redactSecrets } from "@/lib/redact";
 import { listJobImages } from "@/lib/commandImages.server";
 
 export const runtime = "nodejs";
@@ -173,5 +174,8 @@ export async function GET(req: NextRequest) {
   if (["queued", "running"].includes(job.status)) await refreshCommandJobFromGithub(auth.user.id, job);
 
   const images = Array.isArray(job.tasks) && job.tasks.includes("screenshot") ? await listJobImages(admin, auth.user.id, id) : [];
+  // Output stored by an older runner is cleaned on the way out.
+  const row = job as unknown as Record<string, unknown>;
+  if (typeof row.log_tail === "string") row.log_tail = redactSecrets(row.log_tail);
   return NextResponse.json({ job, images }, { headers: { "Cache-Control": "no-store" } });
 }

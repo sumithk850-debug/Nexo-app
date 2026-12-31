@@ -4,16 +4,16 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { MAX_IMAGES_PER_JOB, validateRunnerImage, type ValidRunnerImage } from "@/lib/commandImages";
 import { storeJobImages } from "@/lib/commandImages.server";
+import { redactSecrets } from "./redact";
 
 export const LOG_TAIL_MAX_CHARS = 60_000;
 const MAX_EVENTS = 40;
 const MAX_STEPS = 40;
-const SECRET_PATTERN = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g;
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** The runner stops being trusted this long after the job was queued (the hard run limit plus slack). */
 const CALLBACK_WINDOW_MS = 5 * 60 * 60 * 1000;
 
-export type RunnerStep = { name: string; status: string; conclusion: string | null; command?: string };
+export type RunnerStep = { name: string; status: string; conclusion: string | null; command?: string; startedAt?: string; endedAt?: string };
 
 export type CallbackResult = { ok: true } | { ok: false; status: number; error: string };
 
@@ -53,7 +53,7 @@ export async function applyRunnerEvents(input: { jobId: unknown; token: string; 
       const image = images.length < MAX_IMAGES_PER_JOB ? validateRunnerImage(event) : null;
       if (image) images.push(image);
     } else if (event.type === "log" && typeof event.text === "string" && event.text.length <= 8_000) {
-      tail += event.text.replace(SECRET_PATTERN, "***").replace(/\u0000/g, "");
+      tail += redactSecrets(event.text).replace(/\u0000/g, "");
     } else if (event.type === "step" && typeof event.name === "string" && event.name.length > 0) {
       const status = event.status === "completed" ? "completed" : "in_progress";
       const conclusion = event.conclusion === "success" || event.conclusion === "failure" || event.conclusion === "skipped" ? event.conclusion : null;
@@ -61,11 +61,14 @@ export async function applyRunnerEvents(input: { jobId: unknown; token: string; 
         name: event.name.slice(0, 120),
         status,
         conclusion,
-        ...(typeof event.command === "string" && event.command ? { command: event.command.replace(SECRET_PATTERN, "***").slice(0, 300) } : {}),
+        ...(typeof event.command === "string" && event.command ? { command: redactSecrets(event.command).slice(0, 4_000) } : {}),
       };
       const index = progress.findIndex((item) => item.name === step.name);
-      if (index >= 0) progress[index] = { ...progress[index], ...step };
-      else if (progress.length < MAX_STEPS) progress.push(step);
+      // Times are the server's, so a step's duration can be shown.
+      const now = new Date().toISOString();
+      const timed = { ...step, startedAt: progress[index]?.startedAt ?? now, ...(status === "completed" ? { endedAt: progress[index]?.endedAt ?? now } : {}) };
+      if (index >= 0) progress[index] = { ...progress[index], ...timed };
+      else if (progress.length < MAX_STEPS) progress.push(timed);
     }
   }
   if (tail.length > LOG_TAIL_MAX_CHARS) tail = tail.slice(tail.length - LOG_TAIL_MAX_CHARS);

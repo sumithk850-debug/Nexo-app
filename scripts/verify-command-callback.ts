@@ -61,7 +61,9 @@ async function main() {
   assert.deepEqual(result, { ok: true });
   assert.equal(jobs[0].log_tail, "$ npm test\nok\n");
   assert.equal(jobs[0].progress.length, 3, "steps are upserted by name, GitHub's own steps are kept");
-  assert.deepEqual(jobs[0].progress.find((s: Row) => s.name === "Run tests"), { name: "Run tests", status: "completed", conclusion: "success", command: "detected test command" });
+  const { startedAt, endedAt, ...tests } = jobs[0].progress.find((s: Row) => s.name === "Run tests");
+  assert.deepEqual(tests, { name: "Run tests", status: "completed", conclusion: "success", command: "detected test command" });
+  assert.ok(Date.parse(startedAt) <= Date.parse(endedAt), "the server records when a step started and ended");
 
   // Output accumulates, tokens are masked, the tail is bounded.
   await applyRunnerEvents({ jobId: JOB, token: TOKEN, events: [{ type: "log", text: "leak ghp_abcdefghijklmnopqrstuvwxyz0123456789 end\n" }] });

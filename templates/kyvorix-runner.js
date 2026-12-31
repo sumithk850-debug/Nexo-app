@@ -22,7 +22,10 @@ const childEnv = Object.assign({}, env);
 for (const key of ["KYVORIX_CALLBACK_URL", "KYVORIX_CALLBACK_TOKEN", "KYVORIX_COMMAND", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL"]) delete childEnv[key];
 
 const SECRET_PATTERN = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g;
-const mask = (text) => text.replace(SECRET_PATTERN, "***");
+const mask = (text) => text
+  .replace(SECRET_PATTERN, "***")
+  .replace(/\b(vc[pkir]_[A-Za-z0-9]{20,}|sbp_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})/g, "***")
+  .replace(/(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)[^\s"']+/gi, "$1***");
 
 // ---- live reporting ---------------------------------------------------------------
 const queue = [];
@@ -84,7 +87,7 @@ function stopCurrentChild() {
 
 function step(name, command, status, conclusion) {
   if (!callbackUrl) return;
-  queue.push({ type: "step", name: name.slice(0, 120), command: String(command || "").slice(0, 300), status, conclusion });
+  queue.push({ type: "step", name: name.slice(0, 120), command: mask(String(command || "")).slice(0, 4000), status, conclusion });
 }
 
 function flush() {
@@ -1025,7 +1028,7 @@ const definitions = {
   "durable-missions": { name: "Verify KYVORIX durable missions", display: "pnpm test:durable-missions", run: () => exec("pnpm", ["test:durable-missions"]) },
   browse: { name: "Live browser", display: "carry out the goal in a real browser", run: browse },
   screenshot: { name: "Capture app screenshots", display: "start the app, open pages in Chrome, save mobile + desktop screenshots", run: screenshots },
-  command: { name: "Run command", display: userCommand.split("\n")[0], run: () => exec("bash", ["-e", "-o", "pipefail", "-c", userCommand], userCommand) },
+  command: { name: "Run command", display: userCommand, run: () => exec("bash", ["-e", "-o", "pipefail", "-c", userCommand], userCommand) },
   push: { name: "Prepare changes to push", display: "git add -A && git diff --cached --binary", run: preparePush },
 };
 

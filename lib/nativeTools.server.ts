@@ -78,6 +78,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin.server";
 import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { callRemoteMcpTool, getRemoteMcpToolDefinitions, remoteMcpStatus } from "@/lib/remoteMcp.server";
 import { remoteMcpToolName } from "@/lib/remoteMcpNames";
+import { redactSecrets } from "./redact";
 import { readBrowserSession } from "@/lib/browserAgent.server";
 import { callGitHubMcpTool, getGitHubMcpToolDefinitions } from "@/lib/githubMcp.server";
 import { createGitHubMcpWriteApproval, executeApprovedGitHubMcpWrite, getPendingGitHubMcpWriteApproval, cancelPendingGitHubMcpWriteApprovals } from "@/lib/githubMcpApproval.server";
@@ -789,7 +790,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       const steps = Array.isArray(job.progress) ? job.progress : [];
       const failedStep = steps.find((step: { conclusion?: string | null }) => step?.conclusion === "failure") ?? null;
       const finished = ["completed", "failed", "cancelled", "timed_out"].includes(job.status);
-      const rawLog = typeof job.log_tail === "string" ? job.log_tail : "";
+      const rawLog = typeof job.log_tail === "string" ? redactSecrets(job.log_tail) : "";
       const logTruncated = rawLog.length > 12_000;
       const outputHead = logTruncated ? rawLog.slice(0, 2_500) : null;
       const outputTail = rawLog.length > 0 ? rawLog.slice(-9_500) : null;

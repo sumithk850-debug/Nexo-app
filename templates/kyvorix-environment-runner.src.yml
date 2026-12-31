@@ -1,4 +1,4 @@
-# kyvorix-runner-version: 15
+# kyvorix-runner-version: 16
 name: KYVORIX Universal Environment Runner
 run-name: KYVORIX Environment ${{ inputs.job_id }}
 
