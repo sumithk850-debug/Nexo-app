@@ -110,6 +110,7 @@ import { hasFailedRun, runVerdict, withRunFollowUp } from "@/lib/runTracking";
 import { resumeInstructions } from "@/lib/taskContinuation";
 import { LOAD_TOOLS_NAME, initialToolGroups, loadToolsDefinition, requestedToolGroups, toolGroupOf } from "@/lib/toolGroups";
 import { getModelToolCapability } from "@/lib/modelToolCapabilities";
+import { CODER_ENGINE_API_ENDPOINT } from "@/lib/providers.server";
 import { queueCommandExecutionForUser, CommandExecutionError } from "@/lib/commandExecution.server";
 import { getCommandSetupGuidance, COMMAND_SETUP_GUIDANCE_RULE } from "@/lib/commandSetupGuidance.server";
 import { queryCommandJobs, refreshCommandJobFromGithub } from "@/lib/commandStatus.server";
@@ -128,7 +129,7 @@ import { mapWithConcurrency } from "@/lib/agentIntelligence";
 import { requireProviderUsage } from "@/lib/tokenAccounting";
 import { reserveIntelligenceTokens, finalizeIntelligenceTokens, type IntelligenceMode } from "@/lib/unifiedUsage.server";
 
-export type NativeToolProvider = "openrouter" | "gemini" | "groq" | "vaaya";
+export type NativeToolProvider = "openrouter" | "gemini" | "groq" | "vaaya" | "coder_engine";
 export type { NativeToolDefinition };
 export { toOpenRouterTools };
 export interface NativeToolMessage { role: "user" | "assistant"; content: string; }
@@ -152,6 +153,7 @@ export interface NativeToolLoopInput {
   githubEnabled: boolean;
   openRouterApiKey?: string;
   vaayaApiKey?: string;
+  coderEngineApiKey?: string;
   geminiApiKey?: string;
   groqApiKey?: string;
   /** Optional Free Credit multiplier applied when this loop manages its own reservation. */
@@ -1345,10 +1347,11 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
   let timedOutNearBudget = false;
   for (const candidate of candidates) {
     const candidateProvider = nativeToolProviderForCandidate(input, candidate);
+    const useCoderEngine = candidateProvider === "coder_engine";
     const useVaaya = candidateProvider === "vaaya";
     const useGroq = candidateProvider === "groq";
     const useGemini = candidateProvider === "gemini";
-    const apiKey = useVaaya ? input.vaayaApiKey : useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
+    const apiKey = useCoderEngine ? input.coderEngineApiKey : useVaaya ? input.vaayaApiKey : useGroq ? input.groqApiKey : useGemini ? input.geminiApiKey : input.openRouterApiKey;
     if (!apiKey) continue;
     const openMessages: any[] = [{ role: "system", content: toolSystemPrompt }, ...history.map((message) => ({ role: message.role, content: message.content }))];
     const geminiContents: any[] = history.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
@@ -1372,10 +1375,10 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       if (!useGemini) openMessages[0] = { role: "system", content: roundPrompt };
       const providerUrl = useGemini
         ? GEMINI_API_BASE + "/" + encodeURIComponent(candidate) + ":generateContent?key=" + encodeURIComponent(apiKey)
-        : useVaaya ? VAAYA_ENDPOINT : useGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT;
+        : useCoderEngine ? CODER_ENGINE_API_ENDPOINT : useVaaya ? VAAYA_ENDPOINT : useGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT;
       const providerInit: RequestInit = {
         method: "POST",
-        headers: useGemini ? { "Content-Type": "application/json" } : { "Content-Type": "application/json", Authorization: "Bearer " + apiKey, ...(useGroq || useVaaya ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI" }) },
+        headers: useGemini ? { "Content-Type": "application/json" } : { "Content-Type": "application/json", Authorization: "Bearer " + apiKey, ...(useGroq || useVaaya || useCoderEngine ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI" }) },
         body: JSON.stringify(useGemini ? {
           system_instruction: { parts: [{ text: roundPrompt }] },
           contents: geminiContents,
@@ -1415,7 +1418,7 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
       }
       if (!response || !response.ok) {
         // Status only (never the URL, which can carry a key): 413/429 here means the provider's size or rate limit.
-        console.warn("[tool-loop] provider round failed", JSON.stringify({ model: candidate, status: response?.status ?? null, round }));
+        console.warn("[tool-loop] provider round failed", JSON.stringify({ model: useCoderEngine ? "coder-engine" : candidate, status: response?.status ?? null, round }));
         if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
         break;
       }
@@ -1424,8 +1427,8 @@ export async function runNativeToolLoop(input: NativeToolLoopInput): Promise<Nat
         if (usageReservationId) await finalizeIntelligenceTokens(usageReservationId, 0, true).catch(() => {});
         break;
       }
-      const providerName: NativeToolProvider = useGemini ? "gemini" : useVaaya ? "vaaya" : useGroq ? "groq" : "openrouter";
-      logToolRound({ model: candidate, provider: providerName, round, forced, payload, useGemini, startedAt: turnStartedAt });
+      const providerName: NativeToolProvider = useGemini ? "gemini" : useCoderEngine ? "coder_engine" : useVaaya ? "vaaya" : useGroq ? "groq" : "openrouter";
+      logToolRound({ model: useCoderEngine ? "coder-engine" : candidate, provider: providerName, round, forced, payload, useGemini, startedAt: turnStartedAt });
       if (input.usageReservationManagedExternally || usageReservationId) {
         let usage: ReturnType<typeof requireProviderUsage> | null = null;
         try {

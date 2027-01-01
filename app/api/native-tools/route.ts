@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import type { ActionEvent } from "@/lib/actionEngine";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { EPHEMERAL_TOKEN_REQUEST_HEADER, ephemeralKinds, ephemeralTokenPrompt, parseEphemeralTokens, stripSecretTokens } from "@/lib/ephemeralTokens";
-import { PROVIDER_CONFIG, INTELLIGENCE_MODE_PROVIDER_CONFIG, CRAFT_V5_PROVIDER_CONFIG, type ProviderConfig } from "@/lib/providers.server";
+import { PROVIDER_CONFIG, INTELLIGENCE_MODE_PROVIDER_CONFIG, CRAFT_V5_PROVIDER_CONFIG, CODER_PROMPT_OVERRIDES, type ProviderConfig } from "@/lib/providers.server";
 import { runNativeToolLoop, type NativeToolMessage } from "@/lib/nativeTools.server";
 import { signNativeToolContext, verifyNativeToolContext, SIGNED_CONTEXT_MAX_CHARS } from "@/lib/nativeToolSignature.server";
 import { canContinueTask, mergeTaskContext, TASK_MAX_SEGMENTS } from "@/lib/taskContinuation";
@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
             vaayaFallbackModels: config.vaayaFallbackModels,
             geminiFallbackModels: config.geminiFallbackModels,
             groqFallbackModels: config.groqFallbackModels,
-            systemPrompt: config.systemPrompt + ephemeralTokenPrompt(ephemeralKinds(ephemeralTokens)),
+            systemPrompt: ((isCoderMode && capabilityModelId in CODER_PROMPT_OVERRIDES ? CODER_PROMPT_OVERRIDES[capabilityModelId as keyof typeof CODER_PROMPT_OVERRIDES] : undefined) ?? config.systemPrompt) + ephemeralTokenPrompt(ephemeralKinds(ephemeralTokens)),
             messages,
             userId: verified.user.id,
             githubEnabled: Boolean(body.githubEnabled),
@@ -104,6 +104,7 @@ export async function POST(request: NextRequest) {
             dailyTokenLimit: intelligenceMode === "max" ? getMaxDailyTokenLimit(verifiedPlan) : FREE_DAILY_TOKEN_LIMIT,
             reasoningEffort: isCoderMode ? "high" : intelligenceMode === "low" ? "low" : intelligenceMode === "medium" || intelligenceMode === "light" ? "medium" : "high",
             maxCompletionTokens: isCoderMode ? 1200 : isLightMode ? 2048 : intelligenceMode === "low" ? 600 : intelligenceMode === "medium" ? 1200 : 2000,
+            coderEngineApiKey: process.env.CODER_ENGINE_API_KEY,
             vaayaApiKey: process.env.VAAYA_API_KEY,
             openRouterApiKey: process.env.OPENROUTER_API_KEY,
             geminiApiKey: process.env.GEMINI_API_KEY,

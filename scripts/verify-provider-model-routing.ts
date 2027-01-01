@@ -32,8 +32,14 @@ assert.equal(nativeToolProviderForCandidate(max, "openai/gpt-oss-120b"), "groq")
 
 assert.deepEqual(candidateModelsFor(max).slice(0, 2), ["gemini-3.8-flash", "openai/gpt-oss-120b"]);
 
-assert.equal(PROVIDER_CONFIG["craft-v3"].provider, "gemini");
-assert.equal(PROVIDER_CONFIG["craft-v3"].model, "gemini-3.8-flash", "Craft V3 Lite must use Gemini 3.8 Flash");
+assert.equal(PROVIDER_CONFIG["craft-v3"].provider, "coder_engine");
+assert.equal(providerForCandidate(PROVIDER_CONFIG["craft-v3"], "gemini-3.8-flash"), "gemini");
+assert.equal(providerForCandidate(PROVIDER_CONFIG["craft-v3"], "openai/gpt-oss-120b"), "groq");
+assert.equal(
+  hasConfiguredProviderKey(PROVIDER_CONFIG["craft-v3"], { openrouter: false, gemini: false, groq: false, coder_engine: true }),
+  true,
+  "Code Mode must pass the provider-key gate when only CODER_ENGINE_API_KEY is available",
+);
 
 
 assert.equal(
@@ -60,12 +66,14 @@ assert.equal(
 console.log("Provider model routing checks passed.");
 
 // Craft V5 uses a dedicated internal engine whose model id is never exposed to clients.
-assert.equal(CRAFT_V5_PROVIDER_CONFIG.provider, "gemini");
-assert.equal(CRAFT_V5_PROVIDER_CONFIG.model, "gemini-helium");
-assert.deepEqual(candidateModelsFor(CRAFT_V5_PROVIDER_CONFIG).slice(0, 3), ["gemini-helium", "gemini-3.8-flash", "openai/gpt-oss-120b"]);
+assert.equal(CRAFT_V5_PROVIDER_CONFIG.provider, "coder_engine");
+assert.equal(CRAFT_V5_PROVIDER_CONFIG.model, PROVIDER_CONFIG["craft-v3"].model, "All Code Mode profiles must share the private engineering engine");
+assert.deepEqual(candidateModelsFor(CRAFT_V5_PROVIDER_CONFIG).slice(1, 3), ["gemini-3.8-flash", "openai/gpt-oss-120b"]);
 assert.equal(providerForCandidate(CRAFT_V5_PROVIDER_CONFIG, "gemini-3.8-flash"), "gemini");
 assert.equal(providerForCandidate(CRAFT_V5_PROVIDER_CONFIG, "openai/gpt-oss-120b"), "groq");
 import { readFileSync as readSrc } from "node:fs";
-for (const file of ["components/CoderModelSelector.tsx", "components/CraftV5LaunchScreen.tsx", "components/RateLimitationPanel.tsx", "lib/modelDisplay.ts", "lib/coderModels.ts"]) {
-  assert.ok(!/helium/i.test(readSrc(file, "utf8")), file + " must not mention the internal Craft V5 engine");
+for (const file of ["components/CoderModelSelector.tsx", "components/CraftV5LaunchScreen.tsx", "components/RateLimitationPanel.tsx", "lib/modelDisplay.ts", "lib/coderModels.ts", "lib/models.ts", "app/page.tsx"]) {
+  const src = readSrc(file, "utf8");
+  assert.ok(!/helium/i.test(src), file + " must not mention the internal Craft V5 engine");
+  assert.ok(!/dl\.new|dl_sk_|deepseek|openrelay|v4\.1-flash/i.test(src), file + " must not leak the private Code Mode provider or model");
 }

@@ -5,6 +5,7 @@ import type { NexoModelId } from "@/lib/models";
 import { runNativeToolLoop } from "@/lib/nativeTools.server";
 import {
   candidateModelsFor,
+  CODER_ENGINE_API_ENDPOINT,
   CODER_PROMPT_OVERRIDES,
   CRAFT_V5_PROVIDER_CONFIG,
   INTELLIGENCE_MODE_PROVIDER_CONFIG,
@@ -122,6 +123,7 @@ async function synthesizeSubAgentFinding(input: {
   config: ProviderConfig;
   systemPrompt: string;
   userPrompt: string;
+  coderEngineApiKey?: string;
   vaayaApiKey?: string;
   openRouterApiKey?: string;
   geminiApiKey?: string;
@@ -134,9 +136,10 @@ async function synthesizeSubAgentFinding(input: {
   for (const candidateModel of candidates) {
     if (input.signal?.aborted) break;
     const provider = providerForCandidate(input.config, candidateModel);
-    const apiKey = provider === "vaaya" ? input.vaayaApiKey : provider === "groq" ? input.groqApiKey : provider === "gemini" ? input.geminiApiKey : input.openRouterApiKey;
+    const apiKey = provider === "coder_engine" ? input.coderEngineApiKey : provider === "vaaya" ? input.vaayaApiKey : provider === "groq" ? input.groqApiKey : provider === "gemini" ? input.geminiApiKey : input.openRouterApiKey;
     if (!apiKey) continue;
 
+    const useCoderEngine = provider === "coder_engine";
     const useVaaya = provider === "vaaya";
     const useGemini = provider === "gemini";
     const useGroq = provider === "groq";
@@ -144,8 +147,10 @@ async function synthesizeSubAgentFinding(input: {
       const response = await fetch(
         useGemini
           ? `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
-          : useVaaya
-            ? VAAYA_ENDPOINT
+          : useCoderEngine
+            ? CODER_ENGINE_API_ENDPOINT
+            : useVaaya
+              ? VAAYA_ENDPOINT
             : useGroq
               ? GROQ_ENDPOINT
               : OPENROUTER_ENDPOINT,
@@ -156,7 +161,7 @@ async function synthesizeSubAgentFinding(input: {
             : {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${apiKey}`,
-                ...(useGroq || useVaaya ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI Sub-Agent" }),
+                ...(useGroq || useVaaya || useCoderEngine ? {} : { "HTTP-Referer": "https://nexo-app-delta.vercel.app", "X-Title": "KYVORIX AI Sub-Agent" }),
               },
           body: JSON.stringify(
             useGemini
@@ -414,6 +419,7 @@ export async function POST(req: NextRequest) {
         .filter(Boolean)
         .join("\n\n");
 
+      const coderEngineApiKey = process.env.CODER_ENGINE_API_KEY;
       const vaayaApiKey = process.env.VAAYA_API_KEY;
       const openRouterApiKey = process.env.OPENROUTER_API_KEY;
       const geminiApiKey = process.env.GEMINI_API_KEY;
@@ -443,6 +449,7 @@ export async function POST(req: NextRequest) {
         reasoningEffort: mode === "chat" && modelId === "nexio-1.1" ? "low" : "medium",
         maxCompletionTokens: Math.min(1200, Math.max(150, Math.floor(maxUsageTokens * 0.45))),
         maxRounds: 3,
+        coderEngineApiKey,
         vaayaApiKey,
         openRouterApiKey,
         geminiApiKey,
@@ -532,6 +539,7 @@ export async function POST(req: NextRequest) {
           config: baseConfig,
           systemPrompt: synthesisSystemPrompt,
           userPrompt: synthesisPrompt,
+          coderEngineApiKey,
           vaayaApiKey,
           openRouterApiKey,
           geminiApiKey,

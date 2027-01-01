@@ -13,6 +13,7 @@ import {
   hasConfiguredProviderKey,
   CRAFT_V5_PROVIDER_CONFIG,
   VAAYA_API_ENDPOINT,
+  CODER_ENGINE_API_ENDPOINT,
   type ProviderId,
 } from "@/lib/providers.server";
 import { readUrlsFromText, captureScreenshotsFromText } from "@/lib/urlReader.server";
@@ -903,6 +904,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
     }
 
     const isLightMode = !isCoderMode && modelId === "velox-2.0";
+    const coderEngineApiKey = process.env.CODER_ENGINE_API_KEY;
     const vaayaApiKey = process.env.VAAYA_API_KEY;
     const geminiApiKey = process.env.GEMINI_API_KEY;
     const groqApiKey = process.env.GROQ_API_KEY;
@@ -914,6 +916,7 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
       gemini: Boolean(geminiApiKey),
       groq: Boolean(groqApiKey),
       vaaya: Boolean(vaayaApiKey),
+      coder_engine: Boolean(coderEngineApiKey),
     });
 
     if (!hasProviderKey) {
@@ -1678,6 +1681,7 @@ Structure your review with clear sections and use code examples where helpful.`;
       messages,
       userId,
       githubEnabled,
+      coderEngineApiKey,
       vaayaApiKey,
       openRouterApiKey,
       geminiApiKey,
@@ -1893,18 +1897,21 @@ Structure your review with clear sections and use code examples where helpful.`;
     providerAttempt:
     for (const candidateModel of candidateModels) {
       const candidateProvider = providerForCandidate(config, candidateModel);
+      const useCoderEngine = candidateProvider === "coder_engine";
       const useVaaya = candidateProvider === "vaaya";
       const useGroq = candidateProvider === "groq";
       const useGemini = candidateProvider === "gemini";
-      const maxRetries = useVaaya ? 1 : MAX_RETRIES_PER_MODEL;
+      const maxRetries = useVaaya || useCoderEngine ? 1 : MAX_RETRIES_PER_MODEL;
 
-      const candidateApiKey = useVaaya
-        ? vaayaApiKey
-        : useGroq
-          ? groqApiKey
-          : useGemini
-            ? geminiApiKey
-            : openRouterApiKey;
+      const candidateApiKey = useCoderEngine
+        ? coderEngineApiKey
+        : useVaaya
+          ? vaayaApiKey
+          : useGroq
+            ? groqApiKey
+            : useGemini
+              ? geminiApiKey
+              : openRouterApiKey;
 
       if (!candidateApiKey) continue;
 
@@ -1917,8 +1924,10 @@ Structure your review with clear sections and use code examples where helpful.`;
           upstreamRes = await fetch(
             useGemini
               ? `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(candidateApiKey)}`
-              : useVaaya
-                ? VAAYA_API_ENDPOINT
+              : useCoderEngine
+                ? CODER_ENGINE_API_ENDPOINT
+                : useVaaya
+                  ? VAAYA_API_ENDPOINT
                 : useGroq
                   ? GROQ_API_BASE
                   : OPENROUTER_ENDPOINT,
@@ -1933,7 +1942,7 @@ Structure your review with clear sections and use code examples where helpful.`;
                     "Content-Type":
                       "application/json",
                     Authorization: `Bearer ${candidateApiKey}`,
-                    ...(useGroq || useVaaya
+                    ...(useGroq || useVaaya || useCoderEngine
                       ? {}
                       : {
                           "HTTP-Referer":
@@ -2058,14 +2067,16 @@ Structure your review with clear sections and use code examples where helpful.`;
           upstreamRes = null;
 
           console.warn(
-            `[chat] Provider request timed out or failed for ${candidateModel}`,
+            `[chat] Provider request timed out or failed for ${useCoderEngine ? "coder-engine" : candidateModel}`,
             error
           );
         }
 
         if (upstreamRes?.ok && upstreamRes.body) {
-          activeProvider = useVaaya
-            ? "vaaya"
+          activeProvider = useCoderEngine
+            ? "coder_engine"
+            : useVaaya
+              ? "vaaya"
             : useGroq
               ? "groq"
               : useGemini

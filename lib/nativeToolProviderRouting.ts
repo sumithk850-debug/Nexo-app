@@ -1,4 +1,4 @@
-export type NativeToolProvider = "openrouter" | "gemini" | "groq" | "vaaya";
+export type NativeToolProvider = "openrouter" | "gemini" | "groq" | "vaaya" | "coder_engine";
 
 export interface NativeToolProviderConfig {
   provider: NativeToolProvider;
