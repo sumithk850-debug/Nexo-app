@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { jobDigest, stepOutput, stepState } from "../lib/commandDetail";
+import { commandView, jobDigest, stepOutput, stepState } from "../lib/commandDetail";
 import { redactSecrets } from "../lib/redact";
 
 const log = "KYVORIX runner starting job x\n\n=== Build project ===\n$ npm run build\nok\n[Build project] exit code 0\n\n=== Run command ===\n$ echo a\necho b\na\nb\n[Run command] exit code 2\n\nKYVORIX runner finished: FAILED\nPushed abc to main.\n";
@@ -22,4 +22,10 @@ assert.equal(redactSecrets("GITHUB_TOKEN=$TOKEN npm run build https://example.co
 const digest = jobDigest({ status: "failed", log_tail: log, progress: [{ name: "Build project", status: "completed", conclusion: "success", command: "detected build command" }, { name: "Run command", status: "completed", conclusion: "failure", command: "echo a\necho b" }] });
 assert.equal(digest.finished, true);
 assert.deepEqual(digest.steps.map((step) => [step.command, step.state, step.output]), [["npm run build", "passed", "ok"], ["echo a\necho b", "failed", "a\nb"]]);
+const done = (name: string, conclusion: string, command?: string) => ({ name, status: "completed", conclusion, command });
+const view = commandView([done("Set up Node.js", "success"), done("Audit repository", "success", "audit"), done("Run tests", "failure", "detected test command")], false)!;
+assert.deepEqual([view.steps.map((step) => step.name), view.state, view.current.name], [["Audit repository", "Run tests"], "failed", "Run tests"]);
+assert.equal(commandView([done("Enable Corepack", "failure")], false)!.steps.length, 1);
+assert.equal(commandView([{ name: "Set up Node.js", status: "in_progress", conclusion: null }], true)!.state, "running");
+assert.equal(commandView([], false), null);
 console.log("Command detail checks passed.");

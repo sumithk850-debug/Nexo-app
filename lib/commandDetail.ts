@@ -61,6 +61,30 @@ export function stepState(step: CommandStep, jobActive: boolean): StepState {
   return jobActive ? "running" : "stopped";
 }
 
+export interface CommandView {
+  /** The steps that are commands of the run; the workflow's own setup steps are left out unless they failed. */
+  steps: CommandStep[];
+  state: StepState;
+  /** The step the one-line row should name: the running or failed one, else the first command. */
+  current: CommandStep;
+}
+
+/** A whole run shown as one thing. */
+export function commandView(all: CommandStep[], jobActive: boolean): CommandView | null {
+  if (all.length === 0) return null;
+  const meaningful = all.filter((step) => step.command || step.conclusion === "failure");
+  const steps = meaningful.length > 0 ? meaningful : [all.find((step) => step.status !== "completed") ?? all[all.length - 1]];
+  const states = all.map((step) => stepState(step, jobActive));
+  const state: StepState = states.includes("failed") ? "failed"
+    : jobActive ? "running"
+    : states.includes("stopped") ? "stopped"
+    : states.every((item) => item === "skipped") ? "skipped" : "passed";
+  const current = steps.find((step) => stepState(step, jobActive) === "failed")
+    ?? (jobActive ? steps.find((step) => step.status !== "completed") : undefined)
+    ?? steps[0];
+  return { steps, state, current };
+}
+
 export interface DigestJob {
   title?: string | null;
   repo_full_name?: string | null;
