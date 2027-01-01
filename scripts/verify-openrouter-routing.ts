@@ -19,16 +19,21 @@ const expectedRoutes = {
   "spadec-3.5": { model: "gemma-4-26b-a4b-it", fallbacks: ["google/gemma-4-31b-it:free", "openai/gpt-oss-20b:free"] },
   "galex-4.0": { model: "gemma-4-31b-it", fallbacks: ["dots-studio/dots-3-note-preview:free", "nvidia/nemotron-3-super-120b-a12b:free"] },
   "brainex-10.8": { model: "openai/gpt-oss-120b", fallbacks: ["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"] },
-  "craft-v3": { model: "gemini-3.8-flash", fallbacks: ["dots-studio/dots-3-note-preview:free", "cohere/north-mini-code:free"] },
 } as const;
 
 for (const [id, expected] of Object.entries(expectedRoutes)) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
-  const expectedProvider = id === "craft-v3" || id === "spadec-3.5" || id === "galex-4.0" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
+  const expectedProvider = id === "spadec-3.5" || id === "galex-4.0" ? "gemini" : id === "brainex-10.8" ? "groq" : "openrouter";
   assert(config.provider === expectedProvider, `${id} provider route is incorrect`);
   assert(config.model === expected.model, `${id} primary route is incorrect`);
   assert(JSON.stringify(config.fallbackModels ?? []) === JSON.stringify(expected.fallbacks), `${id} fallback order is incorrect`);
 }
+
+assert(PROVIDER_CONFIG["craft-v3"].provider === "coder_engine", "Craft V3 must use the private engineering engine");
+assert(PROVIDER_CONFIG["craft-v3"].model.length > 0, "Craft V3 primary route must be configured");
+assert(JSON.stringify(PROVIDER_CONFIG["craft-v3"].geminiFallbackModels ?? []) === JSON.stringify(["gemini-3.8-flash"]), "Craft V3 Gemini fallback is incorrect");
+assert(JSON.stringify(PROVIDER_CONFIG["craft-v3"].groqFallbackModels ?? []) === JSON.stringify(["openai/gpt-oss-120b"]), "Craft V3 Groq fallback is incorrect");
+assert(JSON.stringify(PROVIDER_CONFIG["craft-v3"].fallbackModels ?? []) === JSON.stringify(["nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-20b:free"]), "Craft V3 fallback order is incorrect");
 
 for (const id of ["nexio-1.1", "spadec-3.5", "galex-4.0"]) {
   const config = PROVIDER_CONFIG[id as keyof typeof PROVIDER_CONFIG];
@@ -60,19 +65,18 @@ const medium = getModelToolCapability("spadec-3.5");
 const max = getModelToolCapability("brainex-10.8");
 assert(low.maxRounds === medium.maxRounds && medium.maxRounds === max.maxRounds && low.maxCalls === medium.maxCalls && medium.maxCalls === max.maxCalls, "All public modes must share tool capability limits");
 
-assert(CRAFT_V3_PRO_ENGINE_CONFIG.provider === "openrouter", "Craft V3 Pro must use OpenRouter only");
-assert(CRAFT_V3_PRO_ENGINE_CONFIG.model === "poolside/laguna-s-2.1:free", "Craft V3 Pro primary route is incorrect");
+assert(CRAFT_V3_PRO_ENGINE_CONFIG.provider === "coder_engine", "Craft V3 Pro must use the private engineering engine");
+assert(CRAFT_V3_PRO_ENGINE_CONFIG.model === PROVIDER_CONFIG["craft-v3"].model, "Craft V3 Pro must share the private engineering engine");
 assert(JSON.stringify(CRAFT_V3_PRO_ENGINE_CONFIG.fallbackModels) === JSON.stringify([
-  "dots-studio/dots-3-note-preview:free",
-  "cohere/north-mini-code:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "openai/gpt-oss-20b:free",
 ]), "Craft V3 Pro fallback order is incorrect");
 
-assert(CRAFT_V4_ENGINE_CONFIG.provider === "openrouter", "Craft V4 must use OpenRouter only");
-assert(CRAFT_V4_ENGINE_CONFIG.model === "poolside/laguna-s-2.1:free", "Craft V4 primary route is incorrect");
+assert(CRAFT_V4_ENGINE_CONFIG.provider === "coder_engine", "Craft V4 must use the private engineering engine");
+assert(CRAFT_V4_ENGINE_CONFIG.model === PROVIDER_CONFIG["craft-v3"].model, "Craft V4 must share the private engineering engine");
 assert(JSON.stringify(CRAFT_V4_ENGINE_CONFIG.fallbackModels) === JSON.stringify([
-  "nvidia/nemotron-3-super-120b-a12b:free",
-  "dots-studio/dots-3-note-preview:free",
-  "cohere/north-mini-code:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "openai/gpt-oss-20b:free",
 ]), "Craft V4 fallback order is incorrect");
 
 console.log("KYVORIX model routing verification passed.");
