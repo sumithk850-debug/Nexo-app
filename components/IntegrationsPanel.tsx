@@ -28,7 +28,7 @@ interface IntegrationStatus {
     selectedRepo: string | null;
     hasAppInstallation?: boolean;
   };
-  vercel: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
+  vercel: { mcp?: boolean; connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
   supabase: { connected: boolean; username: string | null; state?: "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects" };
 }
 
@@ -124,6 +124,8 @@ function vercelCallbackError(reason: string | null): string {
   switch (reason) {
     case "save_failed":
       return "The connection could not be saved. Please check the Integrations page and try connecting again.";
+    case "mcp_token_failed":
+      return "Vercel MCP sign-in could not be completed. Please select Connect Vercel MCP again.";
     case "token_exchange_failed":
       return "Vercel did not return a valid access token. Please check your Vercel OAuth app credentials and try again.";
     case "missing_code":
@@ -336,7 +338,7 @@ export function IntegrationsPanel({
     if (open && status.vercel.connected) void loadVercelData();
   }, [open, status.vercel.connected, loadVercelData]);
 
-  async function beginOAuth(path: "/api/github/login" | "/api/github/app-install" | "/api/vercel/login" | "/api/supabase/login") {
+  async function beginOAuth(path: "/api/github/login" | "/api/github/app-install" | "/api/vercel/login" | "/api/vercel/mcp/login" | "/api/supabase/login") {
     const response = await authenticatedFetch(path, { method: "POST" });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || typeof data.authorizationUrl !== "string") {
@@ -900,6 +902,18 @@ export function IntegrationsPanel({
                 <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                   Deployments, build output, and project status from your Vercel account. Promotion to production requires approval.
                 </p>
+                {status.vercel.mcp ? (
+                  <p className="mt-2 text-[11px] font-semibold text-emerald-300">Vercel MCP connected</p>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!userId}
+                    onClick={() => void beginOAuth("/api/vercel/mcp/login").catch((error) => setConnectionMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not start Vercel MCP sign-in." }))}
+                    className="mt-2 min-h-9 rounded-lg border border-edge bg-panel px-3 text-xs font-semibold text-ink disabled:opacity-50"
+                  >
+                    Connect Vercel MCP
+                  </button>
+                )}
                 {status.vercel.connected && (
                   <p className="mt-2 truncate font-mono text-[11px] text-ink-faint" title={status.vercel.username ?? undefined}>
                     {status.vercel.username}

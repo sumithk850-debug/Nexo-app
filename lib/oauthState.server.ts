@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 
-type OAuthProvider = "github" | "supabase" | "vercel";
+type OAuthProvider = "github" | "supabase" | "vercel" | "vercel-mcp";
 const MAX_AGE_MS = 10 * 60 * 1000;
 
 function stateKey() {

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getVercelConnection } from "@/lib/vercelClient.server";
+import { disconnectVercelMcp } from "@/lib/vercelMcp.server";
 
 export const runtime = "nodejs";
 
@@ -44,5 +45,6 @@ export async function DELETE(req: NextRequest) {
   if (verified.response) return verified.response;
   const supabase = getSupabaseAdmin();
   await supabase.from("vercel_connections").delete().eq("user_id", verified.user.id);
+  await disconnectVercelMcp(verified.user.id);
   return new Response(JSON.stringify({ success: true }), { status: 200 });
 }

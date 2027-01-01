@@ -4,6 +4,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { mapMcpToolDefinition } from "@/lib/githubMcpSchema";
 import { getSupabaseConnection } from "@/lib/supabaseClient.server";
 import { getVercelConnection } from "@/lib/vercelClient.server";
+import { getVercelMcpToken } from "@/lib/vercelMcp.server";
 import type { NativeToolDefinition } from "@/lib/nativeToolDefinitions";
 import { validateToolCall } from "@/lib/toolCallGuard";
 import { classifyRemoteMcpError, remoteMcpToolName, type RemoteMcpProvider, type RemoteMcpState } from "@/lib/remoteMcpNames";
@@ -23,6 +24,9 @@ interface Discovery { expiresAt: number; state: RemoteMcpState; definitions: Nat
 const cache = new Map<string, Discovery>();
 
 async function accessToken(provider: RemoteMcpProvider, userId: string, signal?: AbortSignal): Promise<string | null> {
+  // The MCP sign-in has its own token; the ordinary Vercel connection is the fallback.
+  const mcpToken = provider === "vercel" ? await getVercelMcpToken(userId) : null;
+  if (mcpToken) return mcpToken;
   const connection = provider === "supabase" ? await getSupabaseConnection(userId, { signal }) : await getVercelConnection(userId, { signal });
   return connection?.accessToken ?? null;
 }
@@ -88,7 +92,7 @@ export async function remoteMcpStatus(provider: RemoteMcpProvider, userId: strin
     connected: `${label} MCP accepted this account. Its read tools are listed here.`,
     not_connected: `${label} is not connected to this KYVORIX account. Connect it in Settings.`,
     rejected: provider === "vercel"
-      ? "Vercel MCP refused this sign-in. Vercel only accepts MCP clients it has reviewed (or that use a Client ID Metadata Document). The built-in Vercel tools still work."
+      ? "Vercel MCP refused this sign-in. Ask the user to press \"Connect Vercel MCP\" on the Vercel card in Integrations. The built-in Vercel tools still work."
       : "Supabase MCP refused this sign-in token. Reconnect Supabase; the built-in Supabase tools still work.",
     unreachable: `${label} MCP could not be reached just now. The built-in ${label} tools still work.`,
   };

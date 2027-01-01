@@ -14,6 +14,7 @@ import { requireVerifiedUser } from "@/lib/requestAuth.server";
 import { getWikipediaEnabled } from "@/lib/wikipediaGate.server";
 import { getVercelConnection, getSupabaseConnection, IntegrationTokenError } from "@/lib/integrationTokenLifecycle.server";
 import { listAccessibleVercelProjects, VercelApiError } from "@/lib/vercelClient.server";
+import { hasVercelMcpConnection } from "@/lib/vercelMcp.server";
 import { SupabaseClient, SupabaseApiError } from "@/lib/supabaseClient.server";
 
 export const runtime = "nodejs";
@@ -91,7 +92,9 @@ export async function GET(req: NextRequest) {
     ? { enabled: await getWikipediaEnabled(userId) }
     : { enabled: false };
 
-  return Response.json({ github, vercel, supabase, wikipedia });
+  const mcp = userId ? await hasVercelMcpConnection(userId) : false;
+
+  return Response.json({ github, vercel: { ...vercel, mcp }, supabase, wikipedia });
 }
 
 type IntegrationHealthState = "disconnected" | "connected" | "expired" | "permission_missing" | "provider_unavailable" | "no_projects";
