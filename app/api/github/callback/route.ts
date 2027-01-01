@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { githubApiHeaders } from "@/lib/githubApp.server";
+import { findUserInstallation, githubApiHeaders } from "@/lib/githubApp.server";
 import { encryptGithubToken } from "@/lib/githubToken.server";
-import { verifyOAuthState } from "@/lib/oauthState.server";
+import { createOAuthState, verifyOAuthState } from "@/lib/oauthState.server";
 
 export const runtime = "nodejs";
 
@@ -24,6 +24,7 @@ function backToApp(req: NextRequest, params: Record<string, string>) {
   }
   const response = NextResponse.redirect(url.toString());
   response.cookies.set({ name: UPGRADE_STATE_COOKIE, value: "", path: "/api/github", maxAge: 0 });
+  response.cookies.set({ name: "nexo_github_install_next", value: "", path: "/api/github", maxAge: 0 });
   response.cookies.set({ name: UPGRADE_STATE_COOKIE, value: "", path: "/api/github/app-callback", maxAge: 0 });
   return response;
 }
@@ -90,6 +91,11 @@ export async function GET(req: NextRequest) {
       }
       verifiedInstallationId = incomingInstallationId;
     }
+    // Started from "Connect GitHub": finish the job by linking the App, or by opening its install screen.
+    const installNext = req.cookies.get("nexo_github_install_next")?.value === "1";
+    if (installNext && !verifiedInstallationId) {
+      verifiedInstallationId = (await findUserInstallation(githubUsername))?.id ?? null;
+    }
     const supabase = getSupabaseAdmin();
     const { data: existingConnection } = await supabase
       .from("github_connections")
@@ -113,6 +119,13 @@ export async function GET(req: NextRequest) {
     if (upsertError) {
       console.error("[github-callback] Failed to store connection:", upsertError.message);
       return backToApp(req, { github: "error", reason: "save_failed" });
+    }
+    const appSlug = process.env.GITHUB_APP_SLUG?.trim();
+    if (installNext && !verifiedInstallationId && appSlug) {
+      const install = NextResponse.redirect(`https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new`);
+      install.cookies.set({ name: UPGRADE_STATE_COOKIE, value: createOAuthState(userId, "github"), httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/api/github", maxAge: 15 * 60 });
+      install.cookies.set({ name: "nexo_github_install_next", value: "", path: "/api/github", maxAge: 0 });
+      return install;
     }
     return backToApp(req, {
       github: "connected",

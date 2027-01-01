@@ -59,6 +59,29 @@ export function createGitHubAppJwt(now = Math.floor(Date.now() / 1000)): string 
   return `${signingInput}.${signature}`;
 }
 
+export interface UserInstallation {
+  id: string;
+  htmlUrl: string | null;
+}
+
+/** The App's installation on a person's account, or null when it is not installed (or cannot be checked). */
+export async function findUserInstallation(username: string): Promise<UserInstallation | null> {
+  if (!isGitHubAppConfigured() || !/^[A-Za-z0-9-]{1,39}$/.test(username)) return null;
+  try {
+    const response = await fetch(`https://api.github.com/users/${username}/installation`, {
+      headers: githubApiHeaders(createGitHubAppJwt()),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as { id?: number; html_url?: string; suspended_at?: string | null };
+    if (!Number.isSafeInteger(payload.id) || payload.suspended_at) return null;
+    return { id: String(payload.id), htmlUrl: payload.html_url?.startsWith("https://github.com/") ? payload.html_url : null };
+  } catch {
+    return null;
+  }
+}
+
 export function githubApiHeaders(token: string, includeJsonContentType = false): Record<string, string> {
   return {
     Authorization: `Bearer ${token}`,
