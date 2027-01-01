@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { ExternalLink, GitPullRequest, Loader2, ShieldCheck, AlertCircle, KeyRound } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, CheckCircle2, GitPullRequest, Loader2, ShieldCheck, AlertCircle, KeyRound } from "lucide-react";
 import { authenticatedFetch } from "@/lib/authFetch";
 
+/** The setup card is shown only while the runner is missing; once it is installed a one-line status remains. */
 export function EnvironmentRunnerSetup() {
+  const [installed, setInstalled] = useState<boolean | null>(null);
+  const [checking, setChecking] = useState(true);
   const [loading, setLoading] = useState(false);
   const [openingPermissions, setOpeningPermissions] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -12,6 +15,24 @@ export function EnvironmentRunnerSetup() {
   const [notice, setNotice] = useState("");
   const [pullRequestUrl, setPullRequestUrl] = useState("");
   const [showPermissionSetup, setShowPermissionSetup] = useState(false);
+
+  const checkInstalled = useCallback(async () => {
+    try {
+      const response = await authenticatedFetch("/api/command-execution/install");
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok && typeof payload.installed === "boolean") setInstalled(payload.installed);
+    } catch {
+      // Keep the setup card available when the check itself fails.
+    } finally { setChecking(false); }
+  }, []);
+
+  useEffect(() => {
+    void checkInstalled();
+    // The user merges the installation pull request on GitHub and then comes back to this screen.
+    const recheck = () => { if (document.visibilityState === "visible") void checkInstalled(); };
+    document.addEventListener("visibilitychange", recheck);
+    return () => document.removeEventListener("visibilitychange", recheck);
+  }, [checkInstalled]);
 
   async function installRunner() {
     if (loading) return;
@@ -32,7 +53,7 @@ export function EnvironmentRunnerSetup() {
         setShowPermissionSetup(payload.permissionRequired === true);
         return;
       }
-      if (payload.alreadyInstalled) setNotice("The KYVORIX runner workflow is already installed in the selected repository.");
+      if (payload.alreadyInstalled) setInstalled(true);
       else if (typeof payload.pullRequestUrl === "string") {
         setPullRequestUrl(payload.pullRequestUrl);
         setNotice("A workflow installation pull request is ready. Review and merge it in GitHub; KYVORIX will not merge it for you.");
@@ -70,6 +91,15 @@ export function EnvironmentRunnerSetup() {
       setError(cause instanceof Error ? cause.message : "Could not start GitHub reconnection.");
       setReconnecting(false);
     }
+  }
+
+  if (checking) return <p className="mt-2 text-[11px] text-ink-faint">Checking runner…</p>;
+  if (installed) {
+    return (
+      <p role="status" className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-500">
+        <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" /> Runner installed
+      </p>
+    );
   }
 
   return (

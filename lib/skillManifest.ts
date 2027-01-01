@@ -59,7 +59,7 @@ export const COMPACT_SKILL_SUMMARY = [
   "- Integrations: GitHub (public repo search/read without auth; OAuth/App connected file read/batch read up to 25 files, MCP tools, dev intelligence, approval-gated commits up to 50 files & repo creation, single-repo <=30d encrypted token panel; legacy personal-token route retired 410); Vercel (OAuth project/deployment list + approval-gated promotion); Supabase (OAuth project/table/schema/redacted row read + approval-gated validated SQL).",
   "- Command Runner: Ephemeral GitHub Actions runner (install/audit/lint/build/test, approval-gated custom commands & git push, screenshot vision) when signed in, GitHub connected, and Settings -> Environment Access is ON.",
   "- Multimodal & Artifacts: Verified web image search (tavily_search_images; AI image generation retired), attachments (up to 10 files / 6 PDF pages), screenshot vision, downloadable Excel (.xlsx) & PowerPoint (.pptx), Live Voice (Nexo Live, 20 min/day, 60s/turn).",
-  "- Autonomy & UX: Parallel sub-agents (2-5), durable background missions (/missions), playbooks, watchers, self-heal loops, browser automation & DOM fix (/browser-automation), live progress, continuation (up to 10), checkpoints, clarification cards, chat folders, Context Bridge (EN/SI), push notifications.",
+  "- Autonomy & UX: Parallel sub-agents (2-5), durable background missions (/missions), playbooks, watchers, self-heal loops, live browser automation on public websites (ON whenever Environment Access is ON and GitHub is connected; no pairing), extension DOM fix (/browser-automation), live progress, continuation (up to 10), checkpoints, clarification cards, chat folders, Context Bridge (EN/SI), push notifications.",
   "- Capability Guide: when you need exact details about what KYVORIX can or cannot do, a step-by-step runbook, or what is connected right now for this user, call the kyvorix_capability_guide tool (sections: full_manifest, runbook_A..runbook_G, live_status, command_runner_status) instead of guessing. You decide when it helps; it is read-only.",
   "- User-Provided Tokens & Safety: A pasted GitHub or Vercel token is removed from the message by the app and held privately for ONE task; you never see it. When present, the matching READ-ONLY tools use it (Vercel: projects and deployments; GitHub: files of one exact owner/repo). A pasted token can never write, deploy, read Vercel logs, or touch Supabase. Never echo, log, save, or commit any token. Never pretend a call ran without verified tool output. Writes need explicit approval through the connected flow. The app adds the revoke reminder itself after the answer.",
 ].join("\n");
@@ -156,6 +156,16 @@ export function formatLiveCapabilitySnapshot(status: LiveCapabilityStatus): stri
           ? "not activated yet (48h trial available)"
           : "unknown";
 
+  // The live cloud browser needs no pairing: the runner workflow is installed by KYVORIX itself on first use.
+  const liveBrowserLabel =
+    status.environmentAccess === true && status.github.connected
+      ? "ON and ready (runs in the GitHub Actions runner, no pairing needed; use the browse task)"
+      : status.environmentAccess === false
+        ? "OFF until Environment Access is turned ON in Settings"
+        : status.github.state === "disconnected"
+          ? "needs GitHub to be connected"
+          : "unknown";
+
   const browserLabel =
     status.browserAutomation.enabled === false
       ? "disabled in Integrations"
@@ -176,7 +186,8 @@ export function formatLiveCapabilitySnapshot(status: LiveCapabilityStatus): stri
     `- Environment Access (Command Runner): ${envLabel}.`,
     `- Wikipedia: ${wikipediaLabel}.`,
     `- Craft V5: ${craftV5Label}.`,
-    `- Browser Automation: ${browserLabel}.`,
+    `- Browser Automation (live browser on public websites): ${liveBrowserLabel}.`,
+    `- Browser Extension (optional, only for reading the user's own open tab): ${browserLabel}.`,
     ...(missing.length > 0
       ? [`- Setup still needed for disconnected features: ${missing.join("; ")}.`]
       : ["- All core integrations and Environment Access are ready."]),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { X, Brain, ScreenShare, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2, Terminal, Palette, SlidersHorizontal } from "lucide-react";
+import { X, Brain, MessageSquareText, Languages, Cpu, Trash2, Save, Check, Github, LogIn, Globe, Code2, Terminal, Palette, SlidersHorizontal } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { linkGithubIdentity } from "@/lib/auth";
 import { authenticatedFetch } from "@/lib/authFetch";
@@ -52,7 +52,6 @@ export function SettingsPanel({
 }) {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [memoryDraft, setMemoryDraft] = useState("");
-  const [personaDraft, setPersonaDraft] = useState("");
   const [saved, setSaved] = useState(false);
   const [memorySaving, setMemorySaving] = useState(false);
   const [memorySaveState, setMemorySaveState] = useState<"idle" | "saved" | "error">("idle");
@@ -64,7 +63,7 @@ export function SettingsPanel({
   const [identityLinkMessage, setIdentityLinkMessage] = useState("");
   const [environmentAccessSaving, setEnvironmentAccessSaving] = useState(false);
   const [environmentAccessError, setEnvironmentAccessError] = useState("");
-  const [activeCategory, setActiveCategory] = useState<"general" | "ai" | "appearance" | "accounts" | "privacy" | "data">("general");
+  const [activeCategory, setActiveCategory] = useState<"general" | "ai" | "appearance" | "accounts" | "data">("general");
   const [theme, setTheme] = useState<Theme>("dark");
   const [accent, setAccent] = useState<AccentColor>("cyan");
   const [appearanceSaving, setAppearanceSaving] = useState(false);
@@ -95,7 +94,6 @@ export function SettingsPanel({
     } else {
       setSettings(DEFAULT_SETTINGS);
       setMemoryDraft("");
-      setPersonaDraft("");
       setLoading(false);
     }
   }, [open, userId, loadGithubConnection]);
@@ -134,7 +132,6 @@ export function SettingsPanel({
       };
       setSettings(loaded);
       setMemoryDraft(loaded.memory_content);
-      setPersonaDraft(loaded.custom_persona);
     }
     setLoading(false);
   }
@@ -228,12 +225,6 @@ export function SettingsPanel({
     return { success: true };
   }
 
-  
-  async function handleSavePersona() {
-    setMemorySaving(true);
-    await saveSettings({ ...settings, custom_persona: personaDraft }, false);
-    setMemorySaving(false);
-  }
 
   async function handleSaveMemory() {
     setMemorySaving(true);
@@ -312,8 +303,6 @@ export function SettingsPanel({
 
   const memoryDirty = memoryDraft !== settings.memory_content;
 
-  const personaDirty = personaDraft !== settings.custom_persona;
-
 
   return (
     <div
@@ -333,11 +322,10 @@ export function SettingsPanel({
 
         <nav aria-label="Settings categories" className="sticky top-[57px] z-10 grid grid-cols-2 gap-2 border-b border-edge bg-panel/95 px-4 py-3 backdrop-blur sm:grid-cols-3">
           {([
-            ["general", "General", "Language and response style"],
-            ["ai", "AI Preferences", "Models and intelligent tools"],
+            ["general", "General", "Replies, model and notifications"],
+            ["ai", "AI & Tools", "Environment access and tools"],
             ["appearance", "Appearance", "Theme and accent colours"],
-            ["accounts", "Connected Accounts", "GitHub and environment access"],
-            ["privacy", "Privacy & Security", "Permissions and privacy"],
+            ["accounts", "Connected Accounts", "GitHub and repository"],
             ["data", "Data & History", "Memory and chat history"],
           ] as const).map(([id, label, description]) => (
             <button key={id} type="button" onClick={() => setActiveCategory(id)} aria-pressed={activeCategory === id}
@@ -352,201 +340,6 @@ export function SettingsPanel({
           <div className="p-5 text-sm text-ink-muted">Loading…</div>
         ) : (
           <div className="space-y-6 p-5">
-            {/* GitHub identity sign-in is separate from repository access. */}
-            <section hidden={activeCategory !== "accounts"}>
-              <div className="flex items-center gap-2 text-ink">
-                <Github className="h-4 w-4 text-cyan" />
-                <h3 className="font-display text-sm font-semibold">GitHub Sign-in</h3>
-              </div>
-              <p className="mt-1 text-xs text-ink-muted">Link GitHub to this signed-in KYVORIX account so you can use it to sign in next time. This is separate from repository permissions.</p>
-              <button onClick={handleLinkGithubSignIn} disabled={!userId || identityLinking} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-edge bg-void py-2.5 text-sm font-medium text-ink transition hover:border-cyan/40 disabled:opacity-50">
-                <Github className="h-4 w-4" /> {identityLinking ? "Opening GitHub…" : "Link GitHub sign-in"}
-              </button>
-              {identityLinkMessage && <p role="status" className="mt-2 text-xs text-ink-muted">{identityLinkMessage}</p>}
-            </section>
-
-            {/* GitHub Repository Connection */}
-            <section hidden={activeCategory !== "accounts"}>
-              <div className="flex items-center gap-2 text-ink">
-                <Github className="h-4 w-4 text-cyan" />
-                <h3 className="font-display text-sm font-semibold">GitHub</h3>
-              </div>
-              <p className="mt-1 text-xs text-ink-muted">
-                Connect your GitHub account so KYVORIX Craft V3 can read your repositories and propose code changes for your approval.
-              </p>
-
-              {!userId ? (
-                <p className="mt-2 text-xs text-ink-faint">Sign in to your KYVORIX account first to connect GitHub.</p>
-              ) : githubLoading ? (
-                <p className="mt-2 text-xs text-ink-faint">Checking connection…</p>
-              ) : githubUsername ? (
-                <>
-                  <div className="mt-2 flex items-center justify-between rounded-lg border border-edge bg-void px-3 py-2.5">
-                    <span className="text-sm text-ink">
-                      Connected as <span className="font-semibold">@{githubUsername}</span>
-                    </span>
-                    <button
-                      onClick={handleDisconnectGithub}
-                      className="text-xs font-medium text-red-500 hover:underline"
-                    >
-                      Disconnect
-                    </button>
-                  </div>
-                  {userId && <><RepoSelector userId={userId} /><EnvironmentRunnerSetup /></>}
-                </>
-              ) : (
-                <button
-                  onClick={handleConnectGithub}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-edge bg-void py-2.5 text-sm font-medium text-ink transition hover:border-cyan/40"
-                >
-                  <LogIn className="h-4 w-4" />
-                  Connect GitHub
-                </button>
-              )}
-            </section>
-
-            {/* Long-term Memory */}
-            <section hidden={activeCategory !== "data"} className="border-t border-edge pt-5">
-              <div className="flex items-center gap-2 text-ink">
-                <Brain className="h-4 w-4 text-cyan" />
-                <h3 className="font-display text-sm font-semibold">Long-term Memory</h3>
-              </div>
-              <p className="mt-1 text-xs text-ink-muted">
-                Add anything you want KYVORIX to always remember about you — your name, preferences, or context. Tap Save to store it permanently.
-              </p>
-              <textarea
-                value={memoryDraft}
-                onChange={(e) => {
-                  setMemoryDraft(e.target.value);
-                  setMemorySaveState("idle");
-                }}
-                placeholder="e.g. My name is Hasith, I'm a developer from Sri Lanka…"
-                rows={3}
-                className="mt-2 w-full resize-none rounded-lg border border-edge bg-void px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:border-cyan/50"
-              />
-              <button
-                onClick={handleSaveMemory}
-                disabled={!memoryDirty || memorySaving}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan py-2 text-sm font-semibold text-white transition hover:bg-cyan-dim disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Save className="h-4 w-4" />
-                {memorySaving
-                  ? "Saving…"
-                  : memorySaveState === "error"
-                  ? "Save failed — retry"
-                  : memorySaveState === "saved" || !memoryDirty
-                  ? "Saved"
-                  : "Save memory"}
-              </button>
-            </section>
-
-            <div hidden={activeCategory !== "accounts"}><PushNotificationToggle /></div>
-
-            {/* Command execution is denied by default and must also be checked server-side. */}
-            <section hidden={activeCategory !== "accounts"} className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-2">
-                  <Terminal className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
-                  <div>
-                    <h3 className="font-display text-sm font-semibold text-ink">Environment Access</h3>
-                    <p className="mt-1 text-xs leading-5 text-ink-muted">
-                      Allow KYVORIX to run approved development tasks in an isolated GitHub Actions runner. This does not authorize GitHub pushes, Main merges, or production deployments.
-                    </p>
-                    <p className="mt-1 text-[11px] text-ink-faint">Maximum runtime per task: 4 hours. Default: OFF.</p>
-                  </div>
-                </div>
-                <button
-                  onClick={handleToggleEnvironmentAccess}
-                  disabled={!userId || environmentAccessSaving}
-                  className={`relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    settings.environment_access_enabled ? "bg-cyan" : "bg-edge"
-                  }`}
-                  aria-label="Toggle Environment Access"
-                  aria-pressed={settings.environment_access_enabled}
-                >
-                  <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                      settings.environment_access_enabled ? "left-5" : "left-0.5"
-                    }`}
-                  />
-                </button>
-              </div>
-              {environmentAccessSaving && <p className="mt-2 text-xs text-ink-muted">Saving permission…</p>}
-              {environmentAccessError && <p role="alert" className="mt-2 text-xs text-red-500">{environmentAccessError}</p>}
-            </section>
-
-            {/* Web Search Grounding */}
-            <section hidden={activeCategory !== "ai"} className="flex items-center justify-between">
-              <div className="flex items-start gap-2">
-                <Globe className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-ink">Web Search Grounding</h3>
-                  <p className="text-xs text-ink-muted">Allow KYVORIX to search the web for fresh, up-to-date information when answering your questions.</p>
-                </div>
-              </div>
-              <button
-                onClick={() => saveSettings({ ...settings, search_grounding_enabled: !settings.search_grounding_enabled })}
-                className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
-                  settings.search_grounding_enabled ? "bg-cyan" : "bg-edge"
-                }`}
-                aria-label="Toggle web search grounding"
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                    settings.search_grounding_enabled ? "left-5" : "left-0.5"
-                  }`}
-                />
-              </button>
-            </section>
-
-            {/* Code Review Mode */}
-            <section hidden={activeCategory !== "ai"} className="flex items-center justify-between">
-              <div className="flex items-start gap-2">
-                <Code2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-ink">Code Review Mode</h3>
-                  <p className="text-xs text-ink-muted">When enabled, Craft V3 will provide deep code analysis — reviewing quality, bugs, and suggesting improvements for any code you share.</p>
-                </div>
-              </div>
-              <button
-                onClick={() => saveSettings({ ...settings, code_review_enabled: !settings.code_review_enabled })}
-                className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
-                  settings.code_review_enabled ? "bg-cyan" : "bg-edge"
-                }`}
-                aria-label="Toggle code review mode"
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                    settings.code_review_enabled ? "left-5" : "left-0.5"
-                  }`}
-                />
-              </button>
-            </section>
-
-            {/* Screen Share */}
-            <section hidden={activeCategory !== "privacy"} className="flex items-center justify-between">
-              <div className="flex items-start gap-2">
-                <ScreenShare className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-ink">Share screen with KYVORIX</h3>
-                  <p className="text-xs text-ink-muted">Allow KYVORIX to request screen access during chats.</p>
-                </div>
-              </div>
-              <button
-                onClick={() => saveSettings({ ...settings, screen_share_enabled: !settings.screen_share_enabled })}
-                className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
-                  settings.screen_share_enabled ? "bg-cyan" : "bg-edge"
-                }`}
-                aria-label="Toggle screen share permission"
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                    settings.screen_share_enabled ? "left-5" : "left-0.5"
-                  }`}
-                />
-              </button>
-            </section>
-
             {/* Response Length */}
             <section hidden={activeCategory !== "general"}>
               <div className="flex items-center gap-2 text-ink">
@@ -594,7 +387,7 @@ export function SettingsPanel({
             </section>
 
             {/* Default Model */}
-            <section hidden={activeCategory !== "ai"}>
+            <section hidden={activeCategory !== "general"}>
               <div className="flex items-center gap-2 text-ink">
                 <Cpu className="h-4 w-4 text-cyan" />
                 <h3 className="font-display text-sm font-semibold">Default Model</h3>
@@ -610,6 +403,91 @@ export function SettingsPanel({
                   </option>
                 ))}
               </select>
+            </section>
+
+            <div hidden={activeCategory !== "general"}><PushNotificationToggle /></div>
+
+            {/* Command execution is denied by default and must also be checked server-side. */}
+            <section hidden={activeCategory !== "ai"} className="rounded-xl border border-cyan/25 bg-cyan/5 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2">
+                  <Terminal className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-ink">Environment Access</h3>
+                    <p className="mt-1 text-xs leading-5 text-ink-muted">
+                      Allow KYVORIX to run approved development tasks in an isolated GitHub Actions runner. This does not authorize GitHub pushes, Main merges, or production deployments.
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-faint">Maximum runtime per task: 4 hours. Default: OFF.</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleToggleEnvironmentAccess}
+                  disabled={!userId || environmentAccessSaving}
+                  className={`relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    settings.environment_access_enabled ? "bg-cyan" : "bg-edge"
+                  }`}
+                  aria-label="Toggle Environment Access"
+                  aria-pressed={settings.environment_access_enabled}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                      settings.environment_access_enabled ? "left-5" : "left-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+              {environmentAccessSaving && <p className="mt-2 text-xs text-ink-muted">Saving permission…</p>}
+              {environmentAccessError && <p role="alert" className="mt-2 text-xs text-red-500">{environmentAccessError}</p>}
+              {activeCategory === "ai" && settings.environment_access_enabled && githubUsername && <EnvironmentRunnerSetup />}
+              {settings.environment_access_enabled && !githubLoading && !githubUsername && <p className="mt-2 text-[11px] text-ink-faint">Connect GitHub under Connected Accounts to finish the setup.</p>}
+            </section>
+
+            {/* Web Search Grounding */}
+            <section className={activeCategory === "ai" ? "flex items-center justify-between gap-3" : "hidden"}>
+              <div className="flex items-start gap-2">
+                <Globe className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-ink">Web Search Grounding</h3>
+                  <p className="text-xs text-ink-muted">Allow KYVORIX to search the web for fresh, up-to-date information when answering your questions.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => saveSettings({ ...settings, search_grounding_enabled: !settings.search_grounding_enabled })}
+                className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
+                  settings.search_grounding_enabled ? "bg-cyan" : "bg-edge"
+                }`}
+                aria-label="Toggle web search grounding"
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                    settings.search_grounding_enabled ? "left-5" : "left-0.5"
+                  }`}
+                />
+              </button>
+            </section>
+
+            {/* Code Review Mode */}
+            <section className={activeCategory === "ai" ? "flex items-center justify-between gap-3" : "hidden"}>
+              <div className="flex items-start gap-2">
+                <Code2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-cyan" />
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-ink">Code Review Mode</h3>
+                  <p className="text-xs text-ink-muted">When enabled, Craft V3 will provide deep code analysis — reviewing quality, bugs, and suggesting improvements for any code you share.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => saveSettings({ ...settings, code_review_enabled: !settings.code_review_enabled })}
+                className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
+                  settings.code_review_enabled ? "bg-cyan" : "bg-edge"
+                }`}
+                aria-label="Toggle code review mode"
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                    settings.code_review_enabled ? "left-5" : "left-0.5"
+                  }`}
+                />
+              </button>
             </section>
 
             {activeCategory === "appearance" && (
@@ -671,6 +549,94 @@ export function SettingsPanel({
                 {appearanceMessage && <p role="status" className="text-xs text-ink-muted">{appearanceMessage}</p>}
               </section>
             )}
+
+            {/* GitHub Repository Connection */}
+            <section hidden={activeCategory !== "accounts"}>
+              <div className="flex items-center gap-2 text-ink">
+                <Github className="h-4 w-4 text-cyan" />
+                <h3 className="font-display text-sm font-semibold">GitHub</h3>
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">
+                Connect your GitHub account so KYVORIX Craft V3 can read your repositories and propose code changes for your approval.
+              </p>
+
+              {!userId ? (
+                <p className="mt-2 text-xs text-ink-faint">Sign in to your KYVORIX account first to connect GitHub.</p>
+              ) : githubLoading ? (
+                <p className="mt-2 text-xs text-ink-faint">Checking connection…</p>
+              ) : githubUsername ? (
+                <>
+                  <div className="mt-2 flex items-center justify-between rounded-lg border border-edge bg-void px-3 py-2.5">
+                    <span className="text-sm text-ink">
+                      Connected as <span className="font-semibold">@{githubUsername}</span>
+                    </span>
+                    <button
+                      onClick={handleDisconnectGithub}
+                      className="text-xs font-medium text-red-500 hover:underline"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                  {userId && <RepoSelector userId={userId} />}
+                </>
+              ) : (
+                <button
+                  onClick={handleConnectGithub}
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-edge bg-void py-2.5 text-sm font-medium text-ink transition hover:border-cyan/40"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Connect GitHub
+                </button>
+              )}
+            </section>
+
+            {/* GitHub identity sign-in is separate from repository access. */}
+            <section hidden={activeCategory !== "accounts"} className="border-t border-edge pt-5">
+              <div className="flex items-center gap-2 text-ink">
+                <Github className="h-4 w-4 text-cyan" />
+                <h3 className="font-display text-sm font-semibold">GitHub Sign-in</h3>
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">Link GitHub to this signed-in KYVORIX account so you can use it to sign in next time. This is separate from repository permissions.</p>
+              <button onClick={handleLinkGithubSignIn} disabled={!userId || identityLinking} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-edge bg-void py-2.5 text-sm font-medium text-ink transition hover:border-cyan/40 disabled:opacity-50">
+                <Github className="h-4 w-4" /> {identityLinking ? "Opening GitHub…" : "Link GitHub sign-in"}
+              </button>
+              {identityLinkMessage && <p role="status" className="mt-2 text-xs text-ink-muted">{identityLinkMessage}</p>}
+            </section>
+
+            {/* Long-term Memory */}
+            <section hidden={activeCategory !== "data"}>
+              <div className="flex items-center gap-2 text-ink">
+                <Brain className="h-4 w-4 text-cyan" />
+                <h3 className="font-display text-sm font-semibold">Long-term Memory</h3>
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">
+                Add anything you want KYVORIX to always remember about you — your name, preferences, or context. Tap Save to store it permanently.
+              </p>
+              <textarea
+                value={memoryDraft}
+                onChange={(e) => {
+                  setMemoryDraft(e.target.value);
+                  setMemorySaveState("idle");
+                }}
+                placeholder="e.g. My name is Hasith, I'm a developer from Sri Lanka…"
+                rows={3}
+                className="mt-2 w-full resize-none rounded-lg border border-edge bg-void px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:border-cyan/50"
+              />
+              <button
+                onClick={handleSaveMemory}
+                disabled={!memoryDirty || memorySaving}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan py-2 text-sm font-semibold text-white transition hover:bg-cyan-dim disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Save className="h-4 w-4" />
+                {memorySaving
+                  ? "Saving…"
+                  : memorySaveState === "error"
+                  ? "Save failed — retry"
+                  : memorySaveState === "saved" || !memoryDirty
+                  ? "Saved"
+                  : "Save memory"}
+              </button>
+            </section>
 
             {/* Clear History */}
             <section hidden={activeCategory !== "data"} className="border-t border-edge pt-5">

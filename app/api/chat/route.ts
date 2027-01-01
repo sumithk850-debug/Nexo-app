@@ -1222,7 +1222,10 @@ async function handleChatRequest(req: NextRequest, progress: ProgressTrackerLike
           if (integration === "vercel" && (capStatus.vercel.state === "disconnected" || capStatus.vercel.state === "expired")) missingState = "disconnected";
           if (integration === "supabase" && (capStatus.supabase.state === "disconnected" || capStatus.supabase.state === "expired")) missingState = "disconnected";
           if (integration === "wikipedia" && capStatus.wikipedia.enabled === false) missingState = "disabled";
-          if (integration === "browser") {
+          // The live cloud browser works as soon as Environment Access is ON and GitHub is connected, so the
+          // extension pairing card is only for a request about the user's own open browser tab.
+          const liveBrowserReady = capStatus.environmentAccess === true && capStatus.github.connected;
+          if (integration === "browser" && intentActionKind !== "browse_live" && !(liveBrowserReady && intentActionKind !== "local_browser")) {
             if (capStatus.browserAutomation.enabled === false) missingState = "disabled";
             else if (capStatus.browserAutomation.connected === false) missingState = "disconnected";
           }

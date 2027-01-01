@@ -23,7 +23,7 @@
 - **Documents & Artifacts:** Real downloadable Excel (`.xlsx`) workbooks and PowerPoint (`.pptx`) presentations
 - **Voice:** Real-time Live Voice mode (`Nexo Live`)
 - **Autonomy & Orchestration:** Parallel Multi-Agent Sub-Workers (2–5 agents), Durable Background Missions & Task Graphs, Playbooks, Watchers, Self-Heal Loops
-- **Browser Automation:** Companion browser extension pairing & DOM Capture / Fix proposals
+- **Browser Automation:** Live browser on public websites (ON whenever Environment Access is ON and GitHub is connected; KYVORIX installs the runner itself); optional browser extension for the user's own tab & DOM Capture / Fix proposals
 - **Reliability & UX:** Live progress streaming, automatic continuation, background durable replies, quota checkpoints & resume, interactive clarification cards, chat folders, cross-chat Context Bridge, web push notifications
 - **User-Provided Tokens:** Safe ephemeral handling rules for GitHub/Vercel tokens shared by users (see Section 17)
 - **Request Routing (`/api/intent`):** A small model reads each message (any language) and decides whether it is an image request, a spreadsheet request, a browser action, or a large task for parallel workers; everything else is ordinary chat where the model chooses its own tools. No keyword lists route requests. If the router is unavailable the request simply proceeds as ordinary chat.

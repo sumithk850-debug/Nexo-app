@@ -32,6 +32,38 @@ function failure(message: string, status: number, permissionRequired = false) {
   );
 }
 
+/** Whether the selected repository already has the runner workflow. `installed: null` means it could not be checked. */
+export async function GET(req: NextRequest) {
+  const auth = await requireVerifiedUser(req);
+  if (auth.response) return auth.response;
+  const reply = (installed: boolean | null) =>
+    NextResponse.json({ installed }, { headers: { "Cache-Control": "no-store" } });
+
+  try {
+    const { data: connection, error } = await getSupabaseAdmin()
+      .from("github_connections")
+      .select("access_token,installation_id,selected_repo")
+      .eq("user_id", auth.user.id)
+      .maybeSingle();
+    const repo = error ? null : normalizeRepositoryFullName(connection?.selected_repo ?? "");
+    if (!connection || !repo) return reply(null);
+    const credentials = [
+      await resolveGithubConnectionCredential({ installationId: connection.installation_id, encryptedOAuthToken: connection.access_token }),
+      connection.access_token ? await resolveGithubConnectionCredential({ encryptedOAuthToken: connection.access_token }) : null,
+    ];
+    let installed: boolean | null = null;
+    for (const credential of credentials) {
+      if (!credential) continue;
+      const existing = await github(`https://api.github.com/repos/${repo}/contents/${TARGET_PATH}`, credential.token);
+      if (existing.response.ok) return reply(true);
+      if (existing.response.status === 404) installed = false;
+    }
+    return reply(installed);
+  } catch {
+    return reply(null);
+  }
+}
+
 export async function POST(req: NextRequest) {
   const auth = await requireVerifiedUser(req);
   if (auth.response) return auth.response;

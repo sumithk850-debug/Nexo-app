@@ -41,7 +41,7 @@ assert.ok(avatarRoute.includes("requireVerifiedUser"), "Avatar uploads must requ
 assert.ok(avatarRoute.includes("profile-avatars/${auth.user.id}/"), "Avatar storage paths must be scoped to the authenticated user");
 assert.ok(avatarRoute.includes("5 * 1024 * 1024"), "Avatar uploads must enforce the 5 MB limit");
 assert.ok(settings.includes('aria-label="Settings categories"'), "Settings must expose accessible category navigation");
-for (const category of ["General", "AI Preferences", "Appearance", "Connected Accounts", "Privacy & Security", "Data & History"]) {
+for (const category of ["General", "AI & Tools", "Appearance", "Connected Accounts", "Data & History"]) {
   assert.ok(settings.includes(category), `Settings category must remain available: ${category}`);
 }
 assert.ok(settings.includes("handleSaveAppearance"), "Appearance preferences must have a save action");

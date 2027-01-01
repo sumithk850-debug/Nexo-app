@@ -31,6 +31,7 @@ export async function buildCommandCapabilityContext(userId: string | undefined):
     return "\n\nCOMMAND RUNNER STATUS FOR THIS USER: Environment Access=" + (environmentAccess ? "ON" : "OFF")
       + ", GitHub=" + (githubConnected ? "connected" : "not connected")
       + ", selected repository=" + selectedRepository + "."
+      + " Live browser automation=" + (environmentAccess && githubConnected ? "ON (no pairing or manual runner setup needed)" : "OFF") + "."
       + (missing.length > 0
         ? " Still needed before a run can start: " + missing.join("; ") + ". Say so plainly, still answer that KYVORIX CAN do this, and do not pretend anything ran."
         : " Everything needed is in place, so the user can ask for a run at any time.");

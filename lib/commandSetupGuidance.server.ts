@@ -13,7 +13,7 @@ const SETUP_GUIDES: Record<string, Omit<CommandSetupGuidance, "setupRequired">> 
   environment_access_disabled: {
     title: "Environment Access is turned off",
     location: "Settings -> Environment Access",
-    navigation: "Open the sidebar (top-left menu on mobile) -> click Settings -> scroll to Environment Access.",
+    navigation: "Open the sidebar (top-left menu on mobile) -> click Settings -> open the AI & Tools tab -> Environment Access.",
     steps: [
       "Open Settings from the sidebar.",
       "Find the Environment Access toggle.",
