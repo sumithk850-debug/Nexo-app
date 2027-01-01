@@ -17,6 +17,7 @@ const CALLOUTS = {
   ERROR: { className: "kvx-callout-error", role: "alert" },
   WARNING: { className: "kvx-callout-warning", role: "note" },
   INFO: { className: "kvx-callout-info", role: "note" },
+  AI: { className: "kvx-callout-ai", role: "note" },
 } as const;
 
 /**
@@ -28,6 +29,7 @@ const CALLOUTS = {
  * > [!ERROR] The operation failed.
  * > [!WARNING] Check this before continuing.
  * > [!INFO] Additional context.
+ * > [!AI] The assistant's own recommendation.
  */
 export function remarkKyvorixCallouts() {
   return (tree: unknown) => {
@@ -37,7 +39,7 @@ export function remarkKyvorixCallouts() {
       if (node.type === "blockquote") {
         const paragraph = node.children.find((child) => child.type === "paragraph");
         const firstText = paragraph?.children?.find((child) => child.type === "text" && typeof child.value === "string");
-        const match = firstText?.value?.match(/^\s*\[!(SUCCESS|ERROR|WARNING|INFO)\]\s*/i);
+        const match = firstText?.value?.match(/^\s*\[!(SUCCESS|ERROR|WARNING|INFO|AI)\]\s*/i);
 
         if (match && firstText) {
           const kind = match[1].toUpperCase() as keyof typeof CALLOUTS;

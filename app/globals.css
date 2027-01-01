@@ -591,3 +591,26 @@ button, a, input, textarea, select {
 @media (prefers-reduced-motion: reduce) {
   .prose-kyvorix .kvx-callout { scroll-behavior: auto; }
 }
+
+/* Coloured labels, metric cards and step lists. Darker shades on light surfaces, brighter ones on dark. */
+.kvx-tone-red { --kvx-tone: 185 28 28; }
+.kvx-tone-green { --kvx-tone: 21 128 61; }
+.kvx-tone-yellow { --kvx-tone: 161 98 7; }
+.kvx-tone-blue { --kvx-tone: 29 78 216; }
+.kvx-tone-purple { --kvx-tone: 109 40 217; }
+.kvx-tone-grey { --kvx-tone: 71 85 105; }
+.dark .kvx-tone-red { --kvx-tone: 248 113 113; }
+.dark .kvx-tone-green { --kvx-tone: 74 222 128; }
+.dark .kvx-tone-yellow { --kvx-tone: 251 191 36; }
+.dark .kvx-tone-blue { --kvx-tone: 96 165 250; }
+.dark .kvx-tone-purple { --kvx-tone: 192 132 252; }
+.dark .kvx-tone-grey { --kvx-tone: 148 163 184; }
+.kvx-tone-ink { color: rgb(var(--kvx-tone)); }
+.kvx-tone-fill { background: rgb(var(--kvx-tone)); }
+.kvx-badge { display: inline-block; border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.85em; font-weight: 700; color: rgb(var(--kvx-tone)); background: rgb(var(--kvx-tone) / 0.13); }
+.kvx-card { border: 1px solid rgb(var(--kvx-tone) / 0.28); background: rgb(var(--kvx-tone) / 0.1); }
+.kvx-step { border: 1px solid rgb(var(--kvx-tone) / 0.4); background: rgb(var(--kvx-tone) / 0.05); }
+.prose-kyvorix .kvx-callout-ai {
+  --kvx-callout-accent: 147 51 234;
+  --kvx-callout-surface: 147 51 234 / 0.08;
+}

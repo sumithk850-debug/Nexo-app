@@ -68,6 +68,7 @@ import { EPHEMERAL_TOKEN_REQUEST_HEADER, EPHEMERAL_TOKEN_USED_HEADER, ephemeralK
 import { requireCraftV5Access } from "@/lib/craftV5Trial.server";
 import { createToolCallStreamMarker, encodeHeaderJson, getToolDisplayLabel } from "@/lib/toolCallDisplay";
 import { stripRawToolCallText } from "@/lib/toolTextGuard";
+import { RICH_PRESENTATION_GUIDE } from "@/lib/richBlocks";
 import { TASK_SUMMARY_RULE, withLiveProgress, type ProgressTrackerLike } from "@/lib/progressStream.server";
 import { detectProgressLanguage } from "@/lib/progressSteps";
 import { verifyWebResearchContext } from "@/lib/webResearchSignature.server";
@@ -193,7 +194,8 @@ RESPONSE PRESENTATION (MANDATORY FOR EVERY KYVORIX MODEL):
 - For multi-step answers, lead with a brief conclusion, then use headings and concise bullets or numbered steps. Use a table only when it makes the distinction clearer.
 - Do not emit raw HTML such as <br>, <table>, <tr>, or <td>. Use normal Markdown paragraphs, blank lines, lists, and pipe tables.
 - Keep Sinhala and English text in natural reading order. Do not pad text with extra whitespace for visual alignment.
-- Do not put status markers, code diffs, or long code blocks inside tables.`;
+- Do not put status markers, code diffs, or long code blocks inside tables.
+${RICH_PRESENTATION_GUIDE}`;
 
 const SUPABASE_VERCEL_INTEGRATION_PROTOCOL = `
 

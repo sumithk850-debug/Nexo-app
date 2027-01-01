@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ComponentProps, useCallback, createCo
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkKyvorixCallouts } from "@/lib/responseCallouts";
+import { parseCards, parseSteps, parseToneHref, speakableRichBlocks } from "@/lib/richBlocks";
+import { MetricCards, StepList } from "./RichBlocks";
 import type { ChatMessage } from "@/lib/types";
 import { getPublicModel } from "@/lib/models";
 import { Signal } from "./Signal";
@@ -237,6 +239,8 @@ const markdownComponents = {
     return <li className="pl-0.5 leading-relaxed">{children}</li>;
   },
   a({ href, children }: ComponentProps<"a">) {
+    const tone = parseToneHref(href);
+    if (tone) return <span className={`kvx-tone-${tone.tone} ${tone.kind === "badge" ? "kvx-badge" : "kvx-tone-ink font-semibold"}`}>{children}</span>;
     const safeHref = typeof href === "string" && !/^(?:javascript|data|vbscript):/i.test(href.trim()) ? href : undefined;
     if (!safeHref) return <span>{children}</span>;
     const external = /^https?:\/\//i.test(safeHref);
@@ -248,6 +252,17 @@ const markdownComponents = {
   pre(props: { children?: React.ReactNode; className?: string }) {
     const child = props.children;
     const codeNode = child as React.ReactElement<{ className?: string; children?: React.ReactNode; node?: { data?: { meta?: string } } }> | undefined;
+    const language = codeNode?.props?.className;
+    if (language === "language-kvx-cards" || language === "language-kvx-steps") {
+      const source = String(codeNode?.props?.children ?? "");
+      if (language === "language-kvx-cards") {
+        const cards = parseCards(source);
+        if (cards.length > 0) return <MetricCards cards={cards} />;
+      } else {
+        const steps = parseSteps(source);
+        if (steps.length > 0) return <StepList steps={steps} />;
+      }
+    }
     return (
       <CodeBlock className={codeNode?.props?.className} meta={codeNode?.props?.node?.data?.meta}>{codeNode?.props?.children}</CodeBlock>
     );
@@ -296,7 +311,7 @@ function normalizeMarkdownForDisplay(content: string) {
 }
 
 function toSpeakableText(content: string) {
-  return stripGitHubActionBlocks(stripVercelReadToolBlocks(stripVercelReadBlocks(stripSupabaseReadToolBlocks(stripSupabaseReadBlocks(content)))))
+  return speakableRichBlocks(stripGitHubActionBlocks(stripVercelReadToolBlocks(stripVercelReadBlocks(stripSupabaseReadToolBlocks(stripSupabaseReadBlocks(content))))))
     .replace(/```[\s\S]*?```/g, " Code block omitted. ")
     .replace(/!?(\[[^\]]*\])\([^)]*\)/g, "$1")
     .replace(/[#>*_`~]/g, " ")
