@@ -145,7 +145,7 @@ const readySnapshot = formatLiveCapabilitySnapshot({
 assert.ok(readySnapshot.includes("All core integrations and Environment Access are ready."));
 
 // 5. Modular Master Documentation Library (22 chapters) + progressive loading & pagination.
-assert.equal(MASTER_GUIDE_DOCS.length, 22, "Master Guide must define 22 chapters (index + 00..20)");
+assert.equal(MASTER_GUIDE_DOCS.length, 23, "Master Guide must define 23 chapters (index + 00..21)");
 const masterIndex = formatMasterGuideIndex();
 assert.ok(masterIndex.length < DEFAULT_GUIDE_CHUNK_CHARS, "master_index must fit cleanly inside one tool call chunk");
 assert.equal(getMasterGuideMeta("../SKILL"), null, "Path traversal must be rejected");

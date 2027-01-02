@@ -1343,13 +1343,19 @@ export default function ChatPage() {
     const branchName = `kyvorix/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
     setPendingApproval({ messageId, actions, commitMessage, branchName, status: "pending" });
     try {
-      const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting"; rawDiff?: string }[] = [];
+      const filesToCommit: { filePath: string; content: string; type: "editing" | "creating" | "deleting"; rawDiff?: string; rawEditBlock?: string }[] = [];
       const seen = new Set<string>();
       for (const action of actions.filter((item) => item.type !== "reading")) {
         if (!action.filePath || seen.has(action.filePath)) throw new Error(`Duplicate or invalid file path: ${action.filePath || "(empty)"}`);
         seen.add(action.filePath);
         if (action.type === "deleting") {
           filesToCommit.push({ filePath: action.filePath, content: "", type: "deleting" });
+          continue;
+        }
+        if (action.editRaw) {
+          // Send targeted SEARCH/REPLACE edit blocks directly; the server fetches
+          // the latest blob, applies anchors strictly, and validates the full file.
+          filesToCommit.push({ filePath: action.filePath, content: "", rawEditBlock: action.editRaw, type: "editing" });
           continue;
         }
         if (action.diffRaw) {
@@ -1397,7 +1403,7 @@ export default function ChatPage() {
         `- Files prepared: ${filesToCommit.length}`,
         `- Target: ${branchName} (isolated feature branch; main remains unchanged)`,
         aiReviewed ? "- AI review: the required Correctness, Security, Regression, and Tests review was present." : "- AI review: none. These are the app files exactly as you previewed them.",
-        "- Diff validation: complete-file replacements and unified patches use the same server-side reconstruction, syntax, integrity, and round-trip validation pipeline against the verified repository snapshot.",
+        "- Diff validation: targeted SEARCH/REPLACE edits, unified patches, and new-file bodies use the same server-side reconstruction, SHA freshness, syntax, integrity, and round-trip validation pipeline against the verified repository snapshot.",
         "- Server validation: repository access, write permission, file paths, and base commit snapshot verified.",
         "- Automated tests: not run against this unpushed snapshot; GitHub checks will run after the branch is pushed.",
         "",

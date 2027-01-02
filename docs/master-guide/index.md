@@ -2,7 +2,7 @@
 
 **Status:** `Implemented` (Documentation Foundation & On-Demand Progressive Loader)
 
-> This modular library consolidates KYVORIX AI's capabilities, architecture, autonomous agent blueprint, permission model, recovery architecture, workflows, and verification strategy into 22 focused chapters so the model loads **only the exact slice it needs** with zero token waste.
+> This modular library consolidates KYVORIX AI's capabilities, architecture, autonomous agent blueprint, permission model, recovery architecture, workflows, and verification strategy into 23 focused chapters so the model loads **only the exact slice it needs** with zero token waste.
 
 ## Progressive Loading Protocol
 
@@ -51,6 +51,7 @@ Every response stays strictly inside the model's `maxResultChars` window (defaul
 | `18-api-reference` | API Route Reference | `Reference` | Full domain-grouped API route directory |
 | `19-workflows` | End-to-End Workflows | `Reference` | Mermaid sequence/flow charts |
 | `20-testing-scenarios` | Test Scenarios & 8-Phase Roadmap | `Reference` | Acceptance matrix & implementation phases |
+| `21-github-edit-supervision` | GitHub Edit Supervision & Patch Protocol | `Implemented` | Targeted SEARCH/REPLACE, server reconstruction, SHA & error codes |
 
 ## Master System Map
 

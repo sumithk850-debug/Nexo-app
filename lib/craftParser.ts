@@ -18,6 +18,10 @@ export interface FileAction {
   diffHunk?: DiffHunk;
   diffRaw?: string;
   isDiff?: boolean;
+  // For editing: targeted SEARCH/REPLACE edit blocks (```edit:path).
+  // Reconstructed server-side into the complete verified file before approval.
+  editRaw?: string;
+  isTargetedEdit?: boolean;
 }
 
 export interface ParsedCraftResponse {
@@ -54,7 +58,7 @@ const CODE_BLOCK_WITH_PATH = /```([A-Za-z0-9#_+-]+):([^\n`]+)\n([\s\S]*?)```/g;
 // is a valid language token), so parseCraftResponse processes code blocks
 // first and marks them as diffs via the DIFF_BLOCK_WITH_PATH pass — the
 // diff pass must run on the raw text independently (see below).
-const CODE_BLOCK_WITH_PATH_NONDIFF = /```(?:(?!diff)[A-Za-z0-9#_+-]+):([^\n`]+)\n([\s\S]*?)```/g;
+const CODE_BLOCK_WITH_PATH_NONDIFF = /```(?:(?!diff:|edit:)[A-Za-z0-9#_+-]+):([^\n`]+)\n([\s\S]*?)```/g;
 
 // Matches diff blocks tagged like:
 //   ```diff:src/components/Auth.tsx
@@ -64,6 +68,7 @@ const CODE_BLOCK_WITH_PATH_NONDIFF = /```(?:(?!diff)[A-Za-z0-9#_+-]+):([^\n`]+)\
 // which is how Craft V3's system prompt instructs it to propose EDITS —
 // only the changed lines, never the full file.
 const DIFF_BLOCK_WITH_PATH = /```diff:([^\n`]+)\n([\s\S]*?)```/g;
+const EDIT_BLOCK_WITH_PATH = /```edit:([^\n`]+)\n([\s\S]*?)```/g;
 
 // Matches the task-completion report block:
 //   ```task-summary
@@ -248,6 +253,26 @@ export function parseCraftResponse(text: string): ParsedCraftResponse {
       diffRaw: rawDiff,
       isDiff: true,
       linesChanged: changedCount,
+    });
+  }
+
+  // 1c. Pull targeted SEARCH/REPLACE edit blocks (```edit:path).
+  // Preferred over rewriting large existing files; reconstructed server-side.
+  const editRegex = new RegExp(EDIT_BLOCK_WITH_PATH);
+  while ((match = editRegex.exec(text)) !== null) {
+    const [, path, rawEdit] = match;
+    const trimmedPath = path.trim();
+    if (seenPaths.has(trimmedPath)) continue;
+    if (!rawEdit.trim()) continue;
+    seenPaths.add(trimmedPath);
+
+    fileActions.push({
+      type: "editing",
+      filePath: trimmedPath,
+      language: detectLanguageFromPath(trimmedPath),
+      editRaw: rawEdit,
+      isTargetedEdit: true,
+      linesChanged: countLines(rawEdit),
     });
   }
 

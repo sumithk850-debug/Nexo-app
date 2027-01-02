@@ -2,14 +2,15 @@ import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createInstallationAccessToken, githubApiHeaders, resolveGithubConnectionCredential } from "@/lib/githubApp.server";
 import { requireVerifiedUser } from "@/lib/requestAuth.server";
-import { runFileEditPipeline, type FileEditIssue } from "@/lib/fileEditEngine";
+import { verifyAndReconstructProposalFiles, type ProposalFileInput } from "@/lib/githubChangeVerifier.server";
+import type { TargetedEditOperation } from "@/lib/githubEditGuard";
 
 export const runtime = "nodejs";
 
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 type ChangeKind = "editing" | "creating" | "deleting";
-type ProposalFile = { filePath: string; content: string; type: ChangeKind; rawDiff?: string };
+type ProposalFile = ProposalFileInput;
 
 function db() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -61,16 +62,41 @@ export async function POST(req: NextRequest) {
     const filePath = typeof raw?.filePath === "string" ? raw.filePath.trim() : "";
     const content = typeof raw?.content === "string" ? raw.content : "";
     const rawDiff = typeof raw?.rawDiff === "string" ? raw.rawDiff : undefined;
+    const rawEditBlock = typeof raw?.rawEditBlock === "string" ? raw.rawEditBlock : undefined;
+    const edits = Array.isArray(raw?.edits)
+      ? raw.edits.filter((item): item is TargetedEditOperation =>
+          Boolean(item) && typeof item === "object" &&
+          typeof (item as { search?: unknown }).search === "string" &&
+          typeof (item as { replace?: unknown }).replace === "string")
+      : undefined;
+    const hasEdits = Boolean(edits && edits.length > 0);
+    const expectedBlobSha = typeof raw?.expectedBlobSha === "string" && /^[0-9a-f]{7,64}$/i.test(raw.expectedBlobSha.trim())
+      ? raw.expectedBlobSha.trim()
+      : undefined;
+    const allowLargeDeletion = raw?.allowLargeDeletion === true;
     if (!safePath(filePath) || seen.has(filePath)) return json({ error: "Each proposed file path must be safe and unique." }, 400);
     if (!["editing", "creating", "deleting"].includes(raw?.type)) return json({ error: "Unsupported file change type." }, 400);
-    if (rawDiff && (raw.type !== "editing" || content.length > 0)) {
-      return json({ error: "A file edit must provide either complete updated content or one unified diff, not both." }, 400);
+    const patchSourceCount = (rawDiff ? 1 : 0) + (rawEditBlock ? 1 : 0) + (hasEdits ? 1 : 0);
+    if (patchSourceCount > 1 || (patchSourceCount > 0 && (raw.type !== "editing" || content.length > 0))) {
+      return json({ error: "A file edit must provide exactly one format: targeted edits, a unified diff, or complete updated content." }, 400);
     }
     if (raw.type !== "deleting" && Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) return json({ error: "A proposed file is too large." }, 400);
     if (rawDiff && Buffer.byteLength(rawDiff, "utf8") > MAX_FILE_BYTES) return json({ error: "A proposed patch is too large." }, 400);
-    if (raw.type === "editing" && !rawDiff && !content.trim()) return json({ error: "An edit requires complete updated file content or a unified diff." }, 400);
+    if (rawEditBlock && Buffer.byteLength(rawEditBlock, "utf8") > MAX_FILE_BYTES) return json({ error: "A proposed edit block is too large." }, 400);
+    if (raw.type === "editing" && patchSourceCount === 0 && !content.trim()) {
+      return json({ error: "An edit requires targeted SEARCH/REPLACE edits, a unified diff, or complete updated file content." }, 400);
+    }
     seen.add(filePath);
-    files.push({ filePath, content, type: raw.type, ...(rawDiff ? { rawDiff } : {}) });
+    files.push({
+      filePath,
+      content,
+      type: raw.type,
+      ...(rawDiff ? { rawDiff } : {}),
+      ...(rawEditBlock ? { rawEditBlock } : {}),
+      ...(hasEdits ? { edits } : {}),
+      ...(expectedBlobSha ? { expectedBlobSha } : {}),
+      ...(allowLargeDeletion ? { allowLargeDeletion } : {}),
+    });
   }
 
   const supabase = db();
@@ -110,75 +136,20 @@ export async function POST(req: NextRequest) {
     }, 403);
   }
 
-  const branch = encodeURIComponent(repoData.default_branch);
-  const ref = await gh(`${api}/git/ref/heads/${branch}`, credential.token);
-  if (!ref.response.ok) return json({ error: "The repository branch could not be read." }, 409);
-  const refData = JSON.parse(ref.text) as { object?: { sha?: string } };
-  const baseCommitSha = refData.object?.sha;
-  if (!baseCommitSha) return json({ error: "GitHub did not return the current branch commit." }, 409);
-  const commit = await gh(`${api}/git/commits/${baseCommitSha}`, credential.token);
-  if (!commit.response.ok) return json({ error: "The repository base commit could not be read." }, 409);
-  const baseTreeSha = (JSON.parse(commit.text) as { tree?: { sha?: string } }).tree?.sha;
-  if (!baseTreeSha) return json({ error: "GitHub did not return the current repository tree." }, 409);
-
-  const tree = await gh(`${api}/git/trees/${baseTreeSha}?recursive=1`, credential.token);
-  if (!tree.response.ok) return json({ error: "The repository tree could not be verified." }, 409);
-  const treeData = JSON.parse(tree.text) as { truncated?: boolean; tree?: Array<{ path: string; type: string; sha: string }> };
-  if (treeData.truncated || !Array.isArray(treeData.tree)) return json({ error: "The repository is too large to verify safely." }, 409);
-  const existing = new Map(treeData.tree.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry.sha]));
-  for (const file of files) {
-    if ((file.type === "editing" || file.type === "deleting") && !existing.has(file.filePath)) return json({ error: `File no longer exists: ${file.filePath}` }, 409);
-    if (file.type === "creating" && existing.has(file.filePath)) return json({ error: `File already exists: ${file.filePath}` }, 409);
-  }
-
-  const validationFailures: Array<{ filePath: string; errors: FileEditIssue[] }> = [];
-  const validationSummary: Array<{ filePath: string; mode: ChangeKind; hunkCount: number; addedLines: number; removedLines: number; warnings: FileEditIssue[] }> = [];
-  for (const file of files) {
-    let originalContent = "";
-    if (file.type === "editing" || file.type === "deleting") {
-      const sha = existing.get(file.filePath);
-      if (sha) {
-        const blob = await gh(`${api}/git/blobs/${sha}`, credential.token);
-        if (!blob.response.ok) {
-          return json({ error: `Could not read original file for validation: ${file.filePath}` }, 409);
-        }
-        const decoded = decodeGitHubBlob(blob.text);
-        if (decoded === null) {
-          return json({ error: `Could not decode original file content for validation: ${file.filePath}` }, 409);
-        }
-        originalContent = decoded;
-      }
-    }
-    const pipeline = runFileEditPipeline({
-      filePath: file.filePath,
-      mode: file.type,
-      originalContent,
-      updatedContent: file.content,
-      rawDiff: file.rawDiff,
-    });
-    if (!pipeline.readyToPush) {
-      validationFailures.push({ filePath: file.filePath, errors: pipeline.errors });
-    } else {
-      // Persist only the reconstructed complete file. The original patch is
-      // never sent to the commit stage as a second, independent edit path.
-      file.content = pipeline.normalizedUpdated;
-      delete file.rawDiff;
-      validationSummary.push({
-        filePath: file.filePath,
-        mode: file.type,
-        hunkCount: pipeline.stats.hunkCount,
-        addedLines: pipeline.stats.addedLines,
-        removedLines: pipeline.stats.removedLines,
-        warnings: pipeline.warnings,
-      });
-    }
-  }
-  if (validationFailures.length > 0) {
+  const verification = await verifyAndReconstructProposalFiles({
+    apiBase: api,
+    defaultBranch: repoData.default_branch,
+    files,
+    ghFetch: (url, init) => gh(url, credential!.token, init),
+    decodeBlob: decodeGitHubBlob,
+  });
+  if (!verification.ok || !verification.files || !verification.baseCommitSha || !verification.baseTreeSha) {
     return json({
-      error: `Full-file validation failed. No proposal was saved. ${validationFailures.slice(0, 3).map((failure) => `${failure.filePath}: ${failure.errors[0]?.message ?? "invalid"}`).join(" | ")}`,
-      validationFailures,
-    }, 422);
+      error: verification.error ?? "Repository file verification failed.",
+      ...(verification.validationFailures ? { validationFailures: verification.validationFailures } : {}),
+    }, verification.status);
   }
+  const { baseCommitSha, baseTreeSha, files: verifiedFiles, validationSummary } = verification;
 
   const { data, error } = await supabase.from("github_write_proposals").insert({
     user_id: verified.user.id,
@@ -187,7 +158,7 @@ export async function POST(req: NextRequest) {
     base_tree_sha: baseTreeSha,
     default_branch: repoData.default_branch,
     commit_message: (typeof body.commitMessage === "string" && body.commitMessage.trim() ? body.commitMessage.trim() : "Prepared repository update").slice(0, 500),
-    files,
+    files: verifiedFiles,
     target_mode: mode,
     target_branch: mode === "pr" ? body.branchName : null,
   }).select("id, expires_at").single();

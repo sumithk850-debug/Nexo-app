@@ -164,6 +164,13 @@ export const MASTER_GUIDE_DOCS = [
     status: "Reference",
     summary: "Acceptance matrix, recovery/permission test scenarios, and the 8-phase implementation roadmap.",
   },
+  {
+    id: "21-github-edit-supervision",
+    filename: "21-github-edit-supervision.md",
+    title: "GitHub Edit Supervision & Targeted Patch Protocol",
+    status: "Implemented",
+    summary: "Targeted SEARCH/REPLACE edits, server-side full-file reconstruction, SHA freshness, and error recovery.",
+  },
 ] as const;
 
 export type MasterGuideDocId = (typeof MASTER_GUIDE_DOCS)[number]["id"];
