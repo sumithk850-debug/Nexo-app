@@ -307,7 +307,7 @@
 
 Whenever **any** developer or AI agent adds, modifies, renames, or retires a KYVORIX capability, API route, native tool, quota limit, integration, or approval rule:
 
-1. **Update `/SKILL.md` in the same commit/PR** — never leave a capability undocumented or a retired capability marked active.
+1. **Update `/SKILL.md` and the matching chapter in `/docs/master-guide/` in the same commit/PR** (load on demand via `kyvorix_capability_guide` with `master_index` / `master_doc` / `anchor` / `offset` pagination) — never leave a capability undocumented or a retired capability marked active.
 2. **Document:** what it does, when to use it, route/tool name, prerequisites/limits, approval/risk level, and what it **cannot** do.
 3. **Never add secrets, tokens, or internal underlying provider/model names** to `SKILL.md`.
 4. **Run the verification test:**

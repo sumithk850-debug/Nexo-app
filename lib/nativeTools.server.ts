@@ -646,7 +646,7 @@ async function executeNativeTool(name: string, rawArgs: unknown, userId?: string
       if (items.length === 0) return { ok: false, error: "Send at least one item with a title and status." };
       return { ok: true, items, unfinished: unfinishedPlanItems(items).length };
     }
-    if (name === "kyvorix_capability_guide") return await runCapabilityGuide(args.sections, userId);
+    if (name === "kyvorix_capability_guide") return await runCapabilityGuide(args, userId, context.maxResultChars);
     if (name === "kyvorix_daily_news") {
       const edition = await getTodayNewsContext();
       if (!edition) return { ok: false, error: "Today's verified edition is temporarily unavailable." };

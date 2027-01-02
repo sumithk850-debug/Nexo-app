@@ -90,7 +90,7 @@ const DOCUMENTATION: Record<string, Omit<ToolDocumentation, "name">> = {
   kyvorix_capability_guide: {
     version: TOOL_DOCUMENTATION_VERSION,
     purpose: "Read KYVORIX's own capability manifest, a step-by-step runbook, or the signed-in user's live setup status.",
-    workflow: [...COMMON_WORKFLOW, "Request only the sections needed (at most four). Use live_status or command_runner_status for what is connected right now, and the manifest or a runbook for what KYVORIX can do and how to do it."],
+    workflow: [...COMMON_WORKFLOW, "Load only what is needed: use master_index to locate a chapter, headings_only=true to pick an anchor, or anchor to load one subsection. Use live_status/command_runner_status for real-time readiness and runbook_A..G for workflows. If has_more is true, call again with offset=next_offset to read the remaining part."],
     safety: [...COMMON_SAFETY, "Read-only. Never reveal secrets, tokens or internal provider names from any section."],
     evidence: "Returned sections prove KYVORIX's documented capabilities and the user's setup at call time, not that any action succeeded.",
     risk: "read_only",

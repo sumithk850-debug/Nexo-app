@@ -2,7 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   outputFileTracingIncludes: {
-    "/api/chat": ["./SKILL.md"],
+    "/api/chat": ["./SKILL.md", "./docs/master-guide/**/*.md"],
+    "/api/native-tools": ["./SKILL.md", "./docs/master-guide/**/*.md"],
+    "/api/internal/sub-agent": ["./SKILL.md", "./docs/master-guide/**/*.md"],
   },
   async headers() {
     return [

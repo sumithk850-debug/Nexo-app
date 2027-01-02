@@ -12,13 +12,18 @@ export const WEB_FETCH_TOOL: NativeToolDefinition = {
 };
 export const CAPABILITY_GUIDE_TOOL: NativeToolDefinition = {
   name: "kyvorix_capability_guide",
-  description: "Read KYVORIX's own capability guide and this user's live setup. Call it when you need exact facts instead of guessing: what KYVORIX can and cannot do (full_manifest), a step-by-step operating runbook (runbook_A Vercel/production failures, runbook_B GitHub, runbook_C Supabase, runbook_D command runner, runbook_E web research, runbook_F user-pasted tokens, runbook_G artifacts/Excel/PowerPoint/voice/browser), what is connected and enabled right now (live_status), or whether the command runner is ready (command_runner_status). Read-only; it never changes anything and never returns a secret.",
+  description: "Read KYVORIX's own capability guide, modular Master Documentation Library, and this user's live setup without wasting tokens. Call it when you need exact facts instead of guessing. For quick overview use sections (full_manifest, runbook_A..runbook_G, live_status, command_runner_status, master_index). For deep docs, load one chapter via master_doc (optionally headings_only=true to inspect anchors first, or anchor to load only one subsection). Responses are token-bounded; if has_more is true, call again with offset=next_offset to read the remaining chunks. Read-only; never changes anything and never returns a secret.",
   parameters: {
     type: "object",
     properties: {
-      sections: { type: "array", items: { type: "string", enum: ["full_manifest", "runbook_A", "runbook_B", "runbook_C", "runbook_D", "runbook_E", "runbook_F", "runbook_G", "live_status", "command_runner_status"] }, description: "One to four sections to read." },
+      sections: { type: "array", items: { type: "string", enum: ["full_manifest", "runbook_A", "runbook_B", "runbook_C", "runbook_D", "runbook_E", "runbook_F", "runbook_G", "live_status", "command_runner_status", "master_index"] }, description: "Optional: one to four sections to read." },
+      master_doc: { type: "string", description: "Optional: one whitelisted Master Guide chapter ID from master_index (e.g. 09-error-recovery, 03-orchestration, 15-checkpoints)." },
+      anchor: { type: "string", description: "Optional: heading anchor slug inside master_doc to load only that subsection." },
+      headings_only: { type: "boolean", description: "Optional: when true with master_doc, return only its heading outline and anchors." },
+      offset: { type: "number", description: "Optional: character offset (0-based) to continue reading a paged section or chapter using next_offset from the previous call." },
+      max_chars: { type: "number", description: "Optional: soft chunk size cap (1000-7000 chars, default 5500) to keep token usage minimal." },
     },
-    required: ["sections"],
+    required: [],
     additionalProperties: false,
   },
 };
